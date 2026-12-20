@@ -1481,7 +1481,7 @@ test('ThemedSelect static invariants: sw.js v89 precache order, index.html scrip
   const sw = readRel('sw.js');
   const cacheMatch = sw.match(/const\s+CACHE_NAME\s*=\s*['"]([^'"]+)['"]/);
   assert.ok(cacheMatch, 'sw.js must define CACHE_NAME');
-  assert.equal(cacheMatch[1], 'my-journey-v115');
+  assert.equal(cacheMatch[1], 'my-journey-v595');
 
   const swI18nIdx = sw.indexOf("'./js/i18n.js'");
   const swThemedIdx = sw.indexOf("'./js/themed-select.js'");

@@ -14,6 +14,7 @@ window.QuickCapture = (function() {
       expanded: false,
       category: '',
       shouldRestoreFocus: false,
+      onCreated: null,
       title: '',
       dueDate: '',
       dateMode: 'none',
@@ -31,7 +32,7 @@ window.QuickCapture = (function() {
     };
   }
 
-  const sheetDrafts = { task: '', goal: '' };
+  const sheetDrafts = { task: null, goal: null };
   const inlinePersist = {
     task: createEmptyInlinePersist(),
     goal: createEmptyInlinePersist()
@@ -87,11 +88,14 @@ window.QuickCapture = (function() {
   let sheetEl = null;
   let sheetCtx = null;
   let isSheetOpen = false;
+  let stopPendingGoalFieldReveal = null;
+  let stopSheetUndoPlacement = null;
   let restoreFocusEl = null;
   let mainInertApplied = false;
   let sheetDocKeydownHandler = null;
   let sheetDocClickHandler = null;
   let localeChangeHandler = null;
+  let sheetDraftAuthHandler = null;
   let inlineInstances = { task: null, goal: null };
 
   function t(key, fallback, params) {
@@ -312,6 +316,7 @@ window.QuickCapture = (function() {
       kind: kind === 'goal' ? 'goal' : 'task',
       isSheet: Boolean(isSheet),
       source: '',
+      onCreated: null,
       dueDate: '',
       dateMode: 'none', // 'none' | 'manual' | 'parsed' | 'smart-today'
       priority: 'medium',
@@ -329,6 +334,85 @@ window.QuickCapture = (function() {
       rootEl: null,
       refs: {}
     };
+  }
+
+  function sheetDraftOwner() {
+    const auth = typeof window !== 'undefined' && window.Auth;
+    const user = auth && typeof auth.getUser === 'function' && auth.getUser();
+    return user && user.id ? user.id : null;
+  }
+
+  function captureSheetDraft(ctx) {
+    const refs = ctx.refs;
+    const title = refs.titleInput.value || '';
+    if (!title.trim() || ctx.draftOwner !== sheetDraftOwner()) {
+      sheetDrafts[ctx.kind] = null;
+      return;
+    }
+    const draft = {
+      owner: ctx.draftOwner,
+      title,
+      manualDate: ctx.dateMode === 'manual' ? ctx.dueDate : '',
+      ignoredRanges: ctx.ignoredRanges.map((range) => ({ ...range }))
+    };
+    if (ctx.kind === 'task') {
+      draft.desc = refs.descInput ? refs.descInput.value : '';
+      draft.noteOpen = ctx.noteOpen;
+      draft.category = ctx.category;
+      draft.dateCleared = Boolean(ctx.dateCleared);
+      draft.manualPriority = ctx.priorityMode === 'manual' ? ctx.priority : '';
+    } else {
+      draft.detailsOpen = ctx.detailsOpen;
+      draft.goalDesc = refs.goalDesc ? refs.goalDesc.value : '';
+      draft.goalPitfalls = refs.goalPitfalls ? refs.goalPitfalls.value : '';
+      draft.goalCat = refs.goalCat ? refs.goalCat.value : '';
+      const rows = refs.milestonesContainer ? refs.milestonesContainer.querySelectorAll('.milestone-input') : [];
+      draft.milestones = Array.from(rows, (input) => ({ id: input.dataset.id, text: input.value }));
+    }
+    sheetDrafts[ctx.kind] = draft;
+  }
+
+  function clearSheetDraftsAfterAccountChange() {
+    const owner = sheetDraftOwner();
+    Object.keys(sheetDrafts).forEach((kind) => {
+      if (sheetDrafts[kind] && sheetDrafts[kind].owner !== owner) sheetDrafts[kind] = null;
+    });
+    if (isSheetOpen && sheetCtx && sheetCtx.draftOwner !== owner) close();
+  }
+
+  function restoreSheetDraft(ctx) {
+    ctx.draftOwner = sheetDraftOwner();
+    const draft = sheetDrafts[ctx.kind];
+    if (!draft || draft.owner !== ctx.draftOwner) {
+      sheetDrafts[ctx.kind] = null;
+      return '';
+    }
+    const refs = ctx.refs;
+    ctx.ignoredRanges = draft.ignoredRanges.map((range) => ({ ...range }));
+    if (draft.manualDate) {
+      ctx.dueDate = draft.manualDate;
+      ctx.dateMode = 'manual';
+    }
+    if (ctx.kind === 'task') {
+      if (refs.descInput) refs.descInput.value = draft.desc;
+      ctx.noteOpen = draft.noteOpen;
+      ctx.category = draft.category;
+      ctx.dateCleared = draft.dateCleared;
+      if (draft.manualPriority) {
+        ctx.priority = draft.manualPriority;
+        ctx.priorityMode = 'manual';
+      }
+    } else {
+      ctx.detailsOpen = draft.detailsOpen;
+      if (refs.goalDesc) refs.goalDesc.value = draft.goalDesc;
+      if (refs.goalPitfalls) refs.goalPitfalls.value = draft.goalPitfalls;
+      if (refs.goalCat) refs.goalCat.value = draft.goalCat;
+      draft.milestones.forEach((row) => {
+        const input = addMilestoneRow(ctx, row.text, { animate: false });
+        if (input && row.id) input.dataset.id = row.id;
+      });
+    }
+    return draft.title;
   }
 
   function clearParseTimer(ctx) {
@@ -447,6 +531,13 @@ window.QuickCapture = (function() {
       } else {
         chipBtn.textContent = labelText;
       }
+      const valueLabel = tsVal || qcLbl;
+      if (valueLabel && sel && sel.id && isActive) {
+        valueLabel.id = sel.id + (tsVal ? '-value-label' : '-fallback-value-label');
+        chipBtn.setAttribute('aria-describedby', valueLabel.id);
+      } else {
+        chipBtn.removeAttribute('aria-describedby');
+      }
       if (chipBtn.classList) {
         chipBtn.classList.toggle('is-active', isActive);
         chipBtn.classList.toggle('is-parsed', isParsed);
@@ -457,7 +548,7 @@ window.QuickCapture = (function() {
       removeBtn.hidden = !isParsed;
       if (removeBtn.style) removeBtn.style.display = isParsed ? '' : 'none';
       if (typeof removeBtn.setAttribute === 'function') {
-        removeBtn.setAttribute('aria-label', t('quick_capture.remove_match', 'Keep as text'));
+        removeBtn.setAttribute('aria-label', t('quick_capture.keep_priority_as_text', 'Keep priority marker as text'));
       }
     }
   }
@@ -488,10 +579,13 @@ window.QuickCapture = (function() {
       removeBtn.hidden = !showRemove;
       if (removeBtn.style) removeBtn.style.display = showRemove ? '' : 'none';
       if (typeof removeBtn.setAttribute === 'function') {
-        removeBtn.setAttribute(
-          'aria-label',
-          isParsed ? t('quick_capture.remove_match', 'Keep as text') : t('quick_capture.clear', 'Clear')
-        );
+        const keepAsText = ctx.kind === 'task'
+          ? t('quick_capture.keep_date_as_text', 'Keep date phrase as text')
+          : t('quick_capture.remove_match', 'Keep as text');
+        const clearName = ctx.kind === 'task' && isSmartToday
+          ? t('quick_capture.clear_due_date', 'Clear due date')
+          : t('quick_capture.clear', 'Clear');
+        removeBtn.setAttribute('aria-label', isParsed ? keepAsText : clearName);
       }
     }
 
@@ -523,7 +617,7 @@ window.QuickCapture = (function() {
       removeBtn.hidden = !hasCat;
       if (removeBtn.style) removeBtn.style.display = hasCat ? '' : 'none';
       if (typeof removeBtn.setAttribute === 'function') {
-        removeBtn.setAttribute('aria-label', t('quick_capture.clear', 'Clear'));
+        removeBtn.setAttribute('aria-label', t('quick_capture.clear_category', 'Clear category'));
       }
     }
   }
@@ -798,6 +892,9 @@ window.QuickCapture = (function() {
           window.Goals.render();
         }
       }
+      if ((addedId || removedId) && window.Progress && typeof window.Progress.refreshGoalsProgressList === 'function') {
+        window.Progress.refreshGoalsProgressList();
+      }
     } else {
       if (window.Tasks) {
         if (addedId && typeof window.Tasks.markRecentlyAdded === 'function') {
@@ -823,12 +920,11 @@ window.QuickCapture = (function() {
     if (ctx.refs.titleInput) {
       ctx.refs.titleInput.value = '';
     }
-    if (ctx.isSheet) {
-      sheetDrafts[ctx.kind] = '';
-    }
+    if (ctx.isSheet) sheetDrafts[ctx.kind] = null;
 
     ctx.dueDate = '';
     ctx.dateMode = 'none';
+    ctx.dateCleared = false;
     ctx.parsedDateMatch = null;
     ctx.ignoredRanges = [];
 
@@ -857,6 +953,7 @@ window.QuickCapture = (function() {
 
   function submitCtx(ctx) {
     if (!ctx || !ctx.refs || !ctx.refs.titleInput) return false;
+    if (ctx.isSheet && ctx.draftOwner !== sheetDraftOwner()) return false;
     clearParseTimer(ctx);
 
     const rawTitle = ctx.refs.titleInput.value || '';
@@ -873,6 +970,16 @@ window.QuickCapture = (function() {
     const savedKind = ctx.kind;
     const savedCategory = ctx.category;
     const createdId = created && created.id ? created.id : null;
+    const capture = ctx.isSheet ? ctx : inlinePersist[savedKind];
+    const onCreated = capture.onCreated;
+    if (onCreated && !createdId) {
+      if (window.App && typeof window.App.showToast === 'function') {
+        window.App.showToast(t('braindump.save_error', 'Could not save. Try again.'), 'error');
+      }
+      return false;
+    }
+    capture.onCreated = null;
+    if (onCreated) onCreated();
 
     resetContextAfterSave(ctx);
 
@@ -904,6 +1011,7 @@ window.QuickCapture = (function() {
         ? t('quick_capture.goal_added', 'Goal added')
         : t('quick_capture.task_added', 'Task added');
       window.App.showToast(toastMsg, 'success', {
+        source: ctx.isSheet ? 'quick-capture-sheet-save' : undefined,
         actionLabel: t('common.undo', 'Undo'),
         onAction: () => {
           if (createdId && window.MJStorage && typeof window.MJStorage.deleteItem === 'function') {
@@ -915,9 +1023,84 @@ window.QuickCapture = (function() {
           }
         }
       });
+      if (ctx.isSheet) watchSheetUndoPlacement(ctx);
     }
 
     return true;
+  }
+
+  function watchSheetUndoPlacement(ctx) {
+    if (stopSheetUndoPlacement) stopSheetUndoPlacement();
+    if (typeof window.MutationObserver !== 'function' || typeof window.ResizeObserver !== 'function' ||
+        sheetCtx !== ctx || !isSheetOpen || !sheetEl) return;
+    const stack = document.getElementById('toast-container');
+    const header = document.getElementById('mobile-header');
+    if (!stack || !header) return;
+    const sheet = sheetEl;
+    const root = document.documentElement;
+    const viewport = window.visualViewport;
+    const clear = () => {
+      stack.classList.remove('qc-undo-above-sheet');
+      stack.style.removeProperty('--qc-undo-top');
+    };
+    const overlaps = (a, b) => b.width > 0 && b.height > 0 &&
+      a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+    const place = () => {
+      clear();
+      if (sheetCtx !== ctx || !sheet.classList.contains('active') ||
+          !stack.querySelector('[data-qc-sheet-save]')) {
+        stop();
+        return;
+      }
+      if (window.innerWidth > 768 || !root.classList.contains('kb-open') ||
+          !Array.prototype.every.call(stack.children, toast => toast.hasAttribute('data-qc-sheet-save'))) return;
+      const normal = stack.getBoundingClientRect();
+      const height = stack.offsetHeight;
+      if (!height || !Array.prototype.some.call(
+        sheet.querySelectorAll('.qc-sheet-close, .qc-title-input, .qc-add-btn'),
+        control => overlaps(normal, control.getBoundingClientRect())
+      )) return;
+      const safeInset = Math.max(0, parseFloat(window.getComputedStyle(header).paddingTop) || 0);
+      const viewportTop = viewport ? Math.max(0, viewport.offsetTop || 0) : 0;
+      const top = Math.floor(sheet.getBoundingClientRect().top - 8 - height);
+      if (top < viewportTop + safeInset + 8) return;
+      stack.style.setProperty('--qc-undo-top', top + 'px');
+      stack.classList.add('qc-undo-above-sheet');
+    };
+    let frame = null;
+    const schedule = () => {
+      if (frame !== null) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = null;
+        place();
+      });
+    };
+    const mutations = new window.MutationObserver(schedule);
+    const resize = new window.ResizeObserver(schedule);
+    function stop() {
+      mutations.disconnect();
+      resize.disconnect();
+      if (frame !== null) window.cancelAnimationFrame(frame);
+      window.removeEventListener('resize', schedule);
+      if (viewport) {
+        viewport.removeEventListener('resize', schedule);
+        viewport.removeEventListener('scroll', schedule);
+      }
+      clear();
+      if (stopSheetUndoPlacement === stop) stopSheetUndoPlacement = null;
+    }
+    stopSheetUndoPlacement = stop;
+    mutations.observe(stack, { childList: true });
+    mutations.observe(root, { attributes: true, attributeFilter: ['class', 'style'] });
+    mutations.observe(sheet, { attributes: true, attributeFilter: ['class'] });
+    resize.observe(sheet);
+    resize.observe(stack);
+    window.addEventListener('resize', schedule);
+    if (viewport) {
+      viewport.addEventListener('resize', schedule);
+      viewport.addEventListener('scroll', schedule);
+    }
+    place();
   }
 
   function renderCategoryPills(ctx) {
@@ -941,6 +1124,155 @@ window.QuickCapture = (function() {
     });
   }
 
+  function syncPopoverLabel(ctx) {
+    if (!ctx || !ctx.refs || !ctx.refs.popover || !ctx.openPopoverKind) return;
+    const popover = ctx.refs.popover;
+    if (typeof popover.setAttribute !== 'function') return;
+    const label = ctx.openPopoverKind === 'category'
+      ? t('quick_capture.category', 'Category')
+      : ctx.kind === 'goal'
+        ? t('goals.deadline', 'Target Deadline')
+        : t('quick_capture.due', 'Due date');
+    popover.setAttribute('aria-label', label);
+  }
+
+  function revealInSharedOptions(ctx, target, keepVisible, allowKeyboard) {
+    if (!ctx.isSheet || !target || typeof window === 'undefined' ||
+        typeof window.getComputedStyle !== 'function' ||
+        (!allowKeyboard && document.documentElement.classList.contains('kb-open'))) return;
+    const popover = ctx.refs.popover;
+    const options = popover.parentElement;
+    if (!options || !options.classList.contains('qc-sheet-options') || !options.contains(target) ||
+        !options.clientHeight || options.scrollHeight <= options.clientHeight ||
+        window.getComputedStyle(options).overflowY !== 'auto') return;
+    const top = options.getBoundingClientRect().top + options.clientTop;
+    const bottom = top + options.clientHeight;
+    const bounds = target.getBoundingClientRect();
+    if (!bounds.height) return;
+    let shift = 0;
+    if (bounds.top < top || bounds.height > options.clientHeight) {
+      shift = Math.floor(bounds.top - top);
+    } else if (bounds.bottom > bottom) {
+      shift = Math.ceil(bounds.bottom - bottom);
+    }
+    // Keep the Details disclosure visible on especially short sheets.
+    if (shift > 0 && keepVisible) {
+      shift = Math.min(shift, Math.max(0, Math.floor(keepVisible.getBoundingClientRect().top - top)));
+    }
+    if (shift) options.scrollTop += shift;
+  }
+
+  function revealSheetWritingField(sheet, input) {
+    if (!sheet || !input || document.activeElement !== input || !sheet.contains(input)) return;
+    for (let scroller = input.parentElement; scroller && scroller !== sheet; scroller = scroller.parentElement) {
+      if (!scroller.clientHeight || scroller.scrollHeight <= scroller.clientHeight) continue;
+      const overflowY = window.getComputedStyle(scroller).overflowY;
+      if (overflowY !== 'auto' && overflowY !== 'scroll') continue;
+      const rect = input.getBoundingClientRect();
+      const top = scroller.getBoundingClientRect().top + scroller.clientTop;
+      const bottom = top + scroller.clientHeight;
+      if (rect.height > scroller.clientHeight || rect.top < top) {
+        scroller.scrollTop += Math.floor(rect.top - top);
+      } else if (rect.bottom > bottom) {
+        scroller.scrollTop += Math.ceil(rect.bottom - bottom);
+      }
+    }
+  }
+
+  function revealGoalFieldAfterKeyboard(ctx, sheet, field) {
+    if (stopPendingGoalFieldReveal) stopPendingGoalFieldReveal();
+    if (!ctx.isSheet || ctx.kind !== 'goal' || typeof MutationObserver !== 'function') return;
+    const root = document.documentElement;
+    const options = field.closest('.qc-sheet-options');
+    const keyboardOpen = () => root.classList.contains('kb-open');
+    const isCurrent = () => isOpen() && sheetCtx === ctx && sheet === sheetEl &&
+      document.activeElement === field && options && sheet.contains(options) && options.contains(field) &&
+      field.getClientRects().length && options.getClientRects().length;
+    if (keyboardOpen() || !isCurrent()) return;
+
+    const startY = options.scrollTop;
+    const observer = new MutationObserver(schedule);
+    const expiry = setTimeout(stop, 1500);
+    let timer;
+    let stopped = false;
+
+    function stop() {
+      if (stopped) return;
+      stopped = true;
+      clearTimeout(expiry);
+      clearTimeout(timer);
+      observer.disconnect();
+      field.removeEventListener('blur', stop);
+      sheet.removeEventListener('touchmove', stop, true);
+      sheet.removeEventListener('wheel', stop, true);
+      options.removeEventListener('scroll', onScroll);
+      if (stopPendingGoalFieldReveal === stop) stopPendingGoalFieldReveal = null;
+    }
+
+    function onScroll() {
+      if (options.scrollTop !== startY) stop();
+    }
+
+    function schedule() {
+      if (stopped) return;
+      clearTimeout(timer);
+      if (!isCurrent()) return stop();
+      if (!keyboardOpen()) return;
+      timer = setTimeout(() => {
+        if (!isCurrent() || !keyboardOpen() || options.scrollTop !== startY) return stop();
+        stop();
+        // This helper scrolls only overflow ancestors inside the sheet.
+        revealSheetWritingField(sheet, field);
+      }, 100);
+    }
+
+    stopPendingGoalFieldReveal = stop;
+    field.addEventListener('blur', stop);
+    sheet.addEventListener('touchmove', stop, { capture: true, passive: true });
+    sheet.addEventListener('wheel', stop, { capture: true, passive: true });
+    options.addEventListener('scroll', onScroll);
+    observer.observe(root, { attributes: true, attributeFilter: ['class', 'style', 'data-native-kb-inset'] });
+    observer.observe(sheet, { childList: true, subtree: true });
+    schedule();
+  }
+
+  function bindMilestoneKeyboardReveal(ctx, input) {
+    if (!ctx.isSheet || ctx.kind !== 'goal') return;
+    input.addEventListener('focus', () => revealGoalFieldAfterKeyboard(ctx, sheetEl, input));
+  }
+
+  function stopSheetPopoverReveal(ctx) {
+    if (ctx.sheetPopoverObserver) {
+      ctx.sheetPopoverObserver.disconnect();
+      ctx.sheetPopoverObserver = null;
+    }
+    ctx.refs.popover.classList.remove('qc-sheet-options-popover-open');
+  }
+
+  function watchSheetPopoverReveal(ctx, kind, target) {
+    const popover = ctx.refs.popover;
+    const options = popover.parentElement;
+    popover.classList.add('qc-sheet-options-popover-open');
+    let revealedDue = false;
+    const reveal = () => {
+      if (sheetCtx !== ctx || ctx.openPopoverKind !== kind ||
+          !document.documentElement.classList.contains('kb-open')) return;
+      if (kind === 'category') {
+        if (document.activeElement !== target) return;
+      } else {
+        if (revealedDue || ctx.refs.popoverDuePane.contains(document.activeElement) ||
+            typeof target.getClientRects !== 'function' || !target.getClientRects().length) return;
+        revealedDue = true;
+      }
+      revealInSharedOptions(ctx, target, null, true);
+    };
+    if (options && typeof window.ResizeObserver === 'function') {
+      ctx.sheetPopoverObserver = new window.ResizeObserver(reveal);
+      ctx.sheetPopoverObserver.observe(options);
+    }
+    reveal();
+  }
+
   function openPopover(ctx, popKind) {
     if (!ctx || !ctx.refs || !ctx.refs.popover) return;
     if (ctx.openPopoverKind === popKind) {
@@ -952,11 +1284,19 @@ window.QuickCapture = (function() {
       window.ThemedSelect.close({ restoreFocus: false });
     }
 
+    if (ctx.isSheet && ctx.openPopoverKind) stopSheetPopoverReveal(ctx);
+
     const popover = ctx.refs.popover;
     const duePane = ctx.refs.popoverDuePane;
     const catPane = ctx.refs.popoverCatPane;
 
     ctx.openPopoverKind = popKind;
+    syncPopoverLabel(ctx);
+    const raisesInline = (ctx.kind === 'goal' && popKind === 'due') ||
+      (ctx.kind === 'task' && (popKind === 'due' || popKind === 'category'));
+    if (!ctx.isSheet && raisesInline && ctx.rootEl && ctx.rootEl.classList) {
+      ctx.rootEl.classList.add('is-inline-popover-open');
+    }
     popover.hidden = false;
     if (popover.style) popover.style.display = '';
     if (popover.classList) popover.classList.add('active');
@@ -983,11 +1323,16 @@ window.QuickCapture = (function() {
       if (ctx.refs.popoverDateInput) {
         ctx.refs.popoverDateInput.value = ctx.dueDate || '';
       }
+      const todayBtn = duePane && duePane.querySelector('[data-due-preset="today"]');
+      revealInSharedOptions(ctx, todayBtn);
+      if (ctx.isSheet && todayBtn) watchSheetPopoverReveal(ctx, 'due', todayBtn);
     } else if (popKind === 'category') {
       renderCategoryPills(ctx);
       if (ctx.refs.popoverCatInput) {
         ctx.refs.popoverCatInput.value = ctx.category || '';
         focusSafe(ctx.refs.popoverCatInput, { preventScroll: true });
+        revealInSharedOptions(ctx, ctx.refs.popoverCatInput);
+        if (ctx.isSheet && ctx.kind === 'task') watchSheetPopoverReveal(ctx, 'category', ctx.refs.popoverCatInput);
       }
     }
   }
@@ -996,6 +1341,10 @@ window.QuickCapture = (function() {
     if (!ctx || !ctx.refs || !ctx.refs.popover) return;
     const prevKind = ctx.openPopoverKind;
     ctx.openPopoverKind = null;
+    if (ctx.isSheet && prevKind) stopSheetPopoverReveal(ctx);
+    if (!ctx.isSheet && ctx.rootEl && ctx.rootEl.classList) {
+      ctx.rootEl.classList.remove('is-inline-popover-open');
+    }
 
     const popover = ctx.refs.popover;
     popover.hidden = true;
@@ -1020,8 +1369,10 @@ window.QuickCapture = (function() {
 
     if (restoreFocusToTrigger) {
       if (prevKind === 'due' && ctx.refs.dueChipBtn) {
+        revealInSharedOptions(ctx, ctx.refs.dueChipBtn);
         focusSafe(ctx.refs.dueChipBtn, { preventScroll: true });
       } else if (prevKind === 'category' && ctx.refs.catChipBtn) {
+        revealInSharedOptions(ctx, ctx.refs.catChipBtn);
         focusSafe(ctx.refs.catChipBtn, { preventScroll: true });
       }
     }
@@ -1047,20 +1398,23 @@ window.QuickCapture = (function() {
     inp.className = 'input milestone-input';
     inp.setAttribute('dir', 'auto');
     inp.setAttribute('data-id', id);
-    inp.setAttribute('placeholder', t('goals.milestone_placeholder', 'Milestone'));
+    const label = t('goals.milestone_placeholder', 'Milestone');
+    inp.setAttribute('placeholder', label);
+    inp.setAttribute('aria-label', label);
     inp.value = initialText || '';
     if (inp.style) inp.style.flex = '1';
 
     const rmBtn = document.createElement('button');
     rmBtn.type = 'button';
     rmBtn.className = 'btn btn-icon remove-ms-btn';
-    rmBtn.setAttribute('aria-label', t('common.delete', 'Delete'));
+    rmBtn.setAttribute('aria-label', t('goals.remove_milestone', 'Remove milestone'));
     rmBtn.innerHTML = '<i data-lucide="x" aria-hidden="true"></i>';
 
     row.appendChild(inp);
     row.appendChild(rmBtn);
     msContainer.appendChild(row);
     createIconsSafe(row);
+    if (!opts.deferKeyboardReveal) bindMilestoneKeyboardReveal(ctx, inp);
     return inp;
   }
 
@@ -1106,11 +1460,17 @@ window.QuickCapture = (function() {
       };
     };
 
+    const isCurrentSheet = () => isOpen() && sheetCtx === ctx && ctx.draftOwner === sheetDraftOwner();
+    const focusTitle = () => {
+      const title = ctx.refs.titleInput;
+      if (!isNodeInDocument(title) || (ctx.isSheet && !isCurrentSheet())) return;
+      focusSafe(title, { preventScroll: ctx.isSheet });
+    };
     const applyPlan = (planUpdate) => {
+      if (ctx.isSheet && !isCurrentSheet()) return;
       const refs = ctx.refs;
       if (refs.titleInput && planUpdate && planUpdate.title) {
         refs.titleInput.value = planUpdate.title;
-        if (ctx.isSheet) sheetDrafts.goal = planUpdate.title;
         syncAddButton(ctx);
       }
       if (refs.goalPitfalls && planUpdate && planUpdate.pitfalls) {
@@ -1126,12 +1486,17 @@ window.QuickCapture = (function() {
     };
 
     if (typeof window !== 'undefined' && window.Goals && typeof window.Goals.launchGoalPlanner === 'function') {
-      window.Goals.launchGoalPlanner({ getValues, applyPlan });
+      const plannerContext = { getValues, applyPlan, focusTitle };
+      if (ctx.isSheet) {
+        plannerContext.isCurrentGoalForm = isCurrentSheet;
+      }
+      window.Goals.launchGoalPlanner(plannerContext);
       return;
     }
 
     const vals = getValues();
     if (!vals.title) {
+      focusTitle();
       if (typeof window !== 'undefined' && window.App && typeof window.App.showToast === 'function') {
         window.App.showToast(t('goals.enter_title_first', 'Please enter a goal title first.'), 'warning');
       }
@@ -1149,7 +1514,7 @@ window.QuickCapture = (function() {
     }
   }
 
-  function buildPopoverHtml(kind) {
+  function buildPopoverHtml(kind, prefix) {
     const duePaneHtml = `
       <div class="qc-popover-due" hidden>
         <button type="button" class="qc-popover-option" data-due-preset="today">${escapeHtml(t('quick_capture.today', 'Today'))}</button>
@@ -1173,7 +1538,7 @@ window.QuickCapture = (function() {
       </div>
     ` : '';
 
-    return `<div class="qc-popover" role="dialog" hidden>${duePaneHtml}${catPaneHtml}</div>`;
+    return `<div id="${prefix}-picker" class="qc-popover" role="dialog" hidden>${duePaneHtml}${catPaneHtml}</div>`;
   }
 
   function buildChipsHtml(kind, prefix) {
@@ -1182,7 +1547,7 @@ window.QuickCapture = (function() {
       return `
         <div class="qc-chips-row">
           <span class="qc-chip-group qc-due-group">
-            <button type="button" class="qc-chip qc-chip-due" aria-haspopup="dialog" aria-expanded="false">
+            <button type="button" class="qc-chip qc-chip-due" aria-haspopup="dialog" aria-expanded="false" aria-controls="${prefix}-picker">
               <i data-lucide="calendar" aria-hidden="true"></i>
               <span class="qc-chip-label">${escapeHtml(t('goals.deadline', 'Target Deadline'))}</span>
             </button>
@@ -1200,11 +1565,11 @@ window.QuickCapture = (function() {
     return `
       <div class="qc-chips-row">
         <span class="qc-chip-group qc-due-group">
-          <button type="button" class="qc-chip qc-chip-due" aria-haspopup="dialog" aria-expanded="false">
+          <button type="button" class="qc-chip qc-chip-due" aria-haspopup="dialog" aria-expanded="false" aria-controls="${prefix}-picker">
             <i data-lucide="calendar" aria-hidden="true"></i>
             <span class="qc-chip-label">${escapeHtml(t('quick_capture.due', 'Due date'))}</span>
           </button>
-          <button type="button" class="qc-chip-remove qc-due-remove" hidden aria-label="${escapeHtml(t('quick_capture.remove_match', 'Keep as text'))}">x</button>
+          <button type="button" class="qc-chip-remove qc-due-remove" hidden aria-label="${escapeHtml(t('quick_capture.keep_date_as_text', 'Keep date phrase as text'))}">x</button>
         </span>
         <span class="qc-chip-group qc-priority-group">
           <select id="${selectId}" class="qc-priority-select" style="width: auto;" aria-label="${escapeHtml(t('quick_capture.priority', 'Priority'))}">
@@ -1216,16 +1581,16 @@ window.QuickCapture = (function() {
             <i data-lucide="flag" aria-hidden="true"></i>
             <span class="qc-chip-label">${escapeHtml(t('quick_capture.priority', 'Priority'))}</span>
           </button>
-          <button type="button" class="qc-chip-remove qc-priority-remove" hidden aria-label="${escapeHtml(t('quick_capture.remove_match', 'Keep as text'))}">x</button>
+          <button type="button" class="qc-chip-remove qc-priority-remove" hidden aria-label="${escapeHtml(t('quick_capture.keep_priority_as_text', 'Keep priority marker as text'))}">x</button>
         </span>
         <span class="qc-chip-group qc-category-group">
-          <button type="button" class="qc-chip qc-chip-category" aria-haspopup="dialog" aria-expanded="false">
+          <button type="button" class="qc-chip qc-chip-category" aria-haspopup="dialog" aria-expanded="false" aria-controls="${prefix}-picker">
             <i data-lucide="tag" aria-hidden="true"></i>
             <span class="qc-chip-label">${escapeHtml(t('quick_capture.category', 'Category'))}</span>
           </button>
-          <button type="button" class="qc-chip-remove qc-category-remove" hidden aria-label="${escapeHtml(t('quick_capture.clear', 'Clear'))}">x</button>
+          <button type="button" class="qc-chip-remove qc-category-remove" hidden aria-label="${escapeHtml(t('quick_capture.clear_category', 'Clear category'))}">x</button>
         </span>
-        <button type="button" class="qc-chip qc-chip-note" aria-expanded="false">
+        <button type="button" class="qc-chip qc-chip-note" aria-expanded="false" aria-controls="${prefix}-desc-panel">
           <i data-lucide="file-text" aria-hidden="true"></i>
           <span class="qc-chip-label">${escapeHtml(t('quick_capture.note', 'Note'))}</span>
         </button>
@@ -1253,13 +1618,13 @@ window.QuickCapture = (function() {
         <div class="qc-milestones-block">
           <div class="qc-milestones-header">
             <span>${escapeHtml(t('goals.milestones', 'Milestones'))}</span>
-            <button type="button" id="btn-ai-goal-plan" class="btn btn-secondary btn-sm qc-ai-goal-plan-btn">
+            <button type="button" class="btn btn-secondary btn-sm qc-ai-goal-plan-btn">
               <i data-lucide="sparkles" aria-hidden="true"></i>
               <span>${escapeHtml(t('goals.ai_action_planner', 'AI Action Planner'))}</span>
             </button>
           </div>
           <div id="${msId}" class="qc-milestones-container"></div>
-          <button type="button" id="add-milestone-btn" class="btn btn-secondary btn-sm qc-add-milestone-btn">${escapeHtml(t('goals.add_milestone', 'Add Milestone'))}</button>
+          <button type="button" class="btn btn-secondary btn-sm qc-add-milestone-btn">${escapeHtml(t('goals.add_milestone', 'Add Milestone'))}</button>
         </div>
       </div>
     `;
@@ -1267,7 +1632,7 @@ window.QuickCapture = (function() {
 
   function buildTaskDescHtml(prefix) {
     return `
-      <div class="qc-desc-wrap" hidden>
+      <div id="${prefix}-desc-panel" class="qc-desc-wrap" hidden>
         <textarea id="${prefix}-desc" class="textarea qc-desc-textarea" rows="3" dir="auto" placeholder="${escapeHtml(t('tasks.description_placeholder', 'Description'))}" aria-label="${escapeHtml(t('tasks.description_placeholder', 'Description'))}"></textarea>
       </div>
     `;
@@ -1310,10 +1675,26 @@ window.QuickCapture = (function() {
     if (!rootEl || !ctx) return;
     const refs = ctx.refs;
 
+    if (!ctx.isSheet) {
+      const onInlinePopoverEscape = (e) => {
+        if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.key !== 'Escape') return;
+        const kind = ctx.openPopoverKind;
+        if (kind !== 'due' && kind !== 'category') return;
+        const opener = kind === 'due' ? refs.dueChipBtn : refs.catChipBtn;
+        if (e.currentTarget !== opener && e.currentTarget !== refs.popover) return;
+        e.preventDefault();
+        e.stopPropagation();
+        closePopover(ctx, true);
+      };
+      if (refs.dueChipBtn) refs.dueChipBtn.addEventListener('keydown', onInlinePopoverEscape);
+      if (refs.catChipBtn) refs.catChipBtn.addEventListener('keydown', onInlinePopoverEscape);
+      if (refs.popover) refs.popover.addEventListener('keydown', onInlinePopoverEscape);
+    }
+
     if (refs.titleInput) {
       refs.titleInput.addEventListener('input', () => {
         if (ctx.isSheet) {
-          sheetDrafts[ctx.kind] = refs.titleInput.value || '';
+          if (!(refs.titleInput.value || '').trim()) sheetDrafts[ctx.kind] = null;
         } else {
           syncInlinePersist(ctx);
         }
@@ -1322,9 +1703,8 @@ window.QuickCapture = (function() {
       });
 
       refs.titleInput.addEventListener('keydown', (e) => {
-        if (!e) return;
+        if (!e || e.isComposing || e.keyCode === 229) return;
         if (e.key === 'Enter') {
-          if (e.isComposing || e.keyCode === 229) return;
           if (typeof e.preventDefault === 'function') e.preventDefault();
           submitCtx(ctx);
           return;
@@ -1382,6 +1762,7 @@ window.QuickCapture = (function() {
         const val = refs.popoverDateInput.value || '';
         ctx.dueDate = val;
         ctx.dateMode = val ? 'manual' : 'none';
+        if (ctx.isSheet && ctx.kind === 'task') ctx.dateCleared = !val;
         ctx.parsedDateMatch = null;
         syncDueChipUI(ctx);
         syncInlinePersist(ctx);
@@ -1412,6 +1793,11 @@ window.QuickCapture = (function() {
     if (refs.goalPitfalls) {
       refs.goalPitfalls.addEventListener('input', () => syncInlinePersist(ctx));
     }
+    if (ctx.isSheet && ctx.kind === 'goal') {
+      [refs.goalDesc, refs.goalPitfalls, refs.goalCat].forEach(field => {
+        if (field) field.addEventListener('focus', () => revealGoalFieldAfterKeyboard(ctx, rootEl, field));
+      });
+    }
     if (refs.goalCat) {
       refs.goalCat.addEventListener('input', () => syncInlinePersist(ctx));
     }
@@ -1427,9 +1813,8 @@ window.QuickCapture = (function() {
         syncInlinePersist(ctx);
       });
       refs.popoverCatInput.addEventListener('keydown', (e) => {
-        if (!e) return;
+        if (!e || e.isComposing || e.keyCode === 229) return;
         if (e.key === 'Enter') {
-          if (e.isComposing || e.keyCode === 229) return;
           if (typeof e.preventDefault === 'function') e.preventDefault();
           if (typeof e.stopPropagation === 'function') e.stopPropagation();
           ctx.category = (refs.popoverCatInput.value || '').trim();
@@ -1470,7 +1855,10 @@ window.QuickCapture = (function() {
         return;
       }
 
-      if (target.closest('.qc-due-remove')) {
+      const dueRemove = target.closest('.qc-due-remove');
+      if (dueRemove) {
+        const restoreFocus = e.detail === 0 && document.activeElement === dueRemove;
+        if (ctx.isSheet && ctx.kind === 'task') ctx.dateCleared = true;
         if (typeof e.stopPropagation === 'function') e.stopPropagation();
         if (ctx.dateMode === 'parsed' && ctx.parsedDateMatch) {
           ctx.ignoredRanges.push({
@@ -1489,10 +1877,16 @@ window.QuickCapture = (function() {
           syncDueChipUI(ctx);
           syncInlinePersist(ctx);
         }
+        if (restoreFocus && dueRemove.hidden && isNodeInDocument(refs.dueChipBtn) &&
+            (document.activeElement === document.body || document.activeElement === dueRemove)) {
+          focusSafe(refs.dueChipBtn, { preventScroll: true });
+        }
         return;
       }
 
-      if (target.closest('.qc-priority-remove')) {
+      const priorityRemove = target.closest('.qc-priority-remove');
+      if (priorityRemove) {
+        const restoreFocus = e.detail === 0 && document.activeElement === priorityRemove;
         if (typeof e.stopPropagation === 'function') e.stopPropagation();
         if (ctx.priorityMode === 'parsed' && ctx.parsedPriorityMatch) {
           ctx.ignoredRanges.push({
@@ -1511,16 +1905,27 @@ window.QuickCapture = (function() {
           syncPriorityChipUI(ctx);
           syncInlinePersist(ctx);
         }
+        const priorityChip = refs.priorityChipBtn || refs.priorityFallbackBtn;
+        if (restoreFocus && priorityRemove.hidden && isNodeInDocument(priorityChip) &&
+            (document.activeElement === document.body || document.activeElement === priorityRemove)) {
+          focusSafe(priorityChip, { preventScroll: true });
+        }
         return;
       }
 
-      if (target.closest('.qc-category-remove')) {
+      const categoryRemove = target.closest('.qc-category-remove');
+      if (categoryRemove) {
         if (typeof e.stopPropagation === 'function') e.stopPropagation();
+        const restoreFocus = e.detail === 0 && document.activeElement === categoryRemove;
         ctx.category = '';
         if (!ctx.isSheet) inlinePersist[ctx.kind].category = '';
         if (refs.popoverCatInput) refs.popoverCatInput.value = '';
         syncCategoryChipUI(ctx);
         syncInlinePersist(ctx);
+        if (restoreFocus && categoryRemove.hidden && isNodeInDocument(refs.catChipBtn) &&
+            (document.activeElement === document.body || document.activeElement === categoryRemove)) {
+          focusSafe(refs.catChipBtn, { preventScroll: true });
+        }
         return;
       }
 
@@ -1544,6 +1949,10 @@ window.QuickCapture = (function() {
         syncInlinePersist(ctx);
         if (ctx.noteOpen && refs.descInput) {
           focusSafe(refs.descInput, { preventScroll: true });
+          const options = ctx.isSheet && refs.descInput.closest('.qc-sheet-options');
+          if (options && options.scrollTop > 0 && options.scrollHeight > options.clientHeight) {
+            options.scrollTop = 0;
+          }
         }
         return;
       }
@@ -1553,6 +1962,7 @@ window.QuickCapture = (function() {
         ctx.detailsOpen = !ctx.detailsOpen;
         closePopover(ctx, false);
         syncGoalDetailsUI(ctx);
+        if (ctx.detailsOpen) revealInSharedOptions(ctx, refs.goalDesc, refs.detailsToggleBtn);
         syncInlinePersist(ctx);
         return;
       }
@@ -1561,6 +1971,7 @@ window.QuickCapture = (function() {
       if (presetBtn) {
         if (typeof e.stopPropagation === 'function') e.stopPropagation();
         const preset = presetBtn.getAttribute('data-due-preset');
+        if (ctx.isSheet && ctx.kind === 'task') ctx.dateCleared = preset === 'clear';
         if (preset === 'today') {
           ctx.dueDate = addDaysLocal(0);
           ctx.dateMode = 'manual';
@@ -1604,11 +2015,27 @@ window.QuickCapture = (function() {
         return;
       }
 
-      if (target.closest('.qc-add-milestone-btn') || target.closest('#add-milestone-btn')) {
+      if (target.closest('.qc-add-milestone-btn')) {
         if (typeof e.stopPropagation === 'function') e.stopPropagation();
-        const msInp = addMilestoneRow(ctx, '');
+        const msInp = addMilestoneRow(ctx, '', { deferKeyboardReveal: true });
         syncInlinePersist(ctx);
-        if (msInp) focusSafe(msInp, { preventScroll: true });
+        if (msInp) {
+          focusSafe(msInp, { preventScroll: true });
+          if (ctx.isSheet) {
+            revealSheetWritingField(rootEl, msInp);
+            revealGoalFieldAfterKeyboard(ctx, rootEl, msInp);
+            bindMilestoneKeyboardReveal(ctx, msInp);
+          } else if (document.activeElement === msInp && typeof msInp.getBoundingClientRect === 'function') {
+            const viewportHeight = document.documentElement.clientHeight;
+            const scroller = document.scrollingElement;
+            if (scroller && viewportHeight) {
+              const rect = msInp.getBoundingClientRect();
+              // Round away subpixel clipping and leave room for the focus ring.
+              if (rect.top < 0) scroller.scrollTop += Math.floor(rect.top) - 3;
+              else if (rect.bottom > viewportHeight) scroller.scrollTop += Math.ceil(rect.bottom - viewportHeight) + 3;
+            }
+          }
+        }
         return;
       }
 
@@ -1616,12 +2043,29 @@ window.QuickCapture = (function() {
       if (rmMsBtn) {
         if (typeof e.stopPropagation === 'function') e.stopPropagation();
         const row = rmMsBtn.parentElement;
+        const milestones = refs.milestonesContainer;
+        const restoreFocus = e.detail === 0 && document.activeElement === rmMsBtn &&
+          row && milestones && row.parentElement === milestones;
+        const rows = restoreFocus ? Array.from(milestones.querySelectorAll('.qc-milestone-row')) : [];
+        const index = rows.indexOf(row);
         if (row && typeof row.remove === 'function') row.remove();
         syncInlinePersist(ctx);
+        if (index >= 0 && document.activeElement === document.body) {
+          const adjacent = rows.slice(index + 1).concat(rows.slice(0, index).reverse());
+          const candidates = adjacent.map(candidate => candidate.querySelector('.milestone-input'));
+          candidates.push(rootEl.querySelector('.qc-add-milestone-btn'));
+          const target = candidates.find(candidate => candidate && !candidate.disabled &&
+            rootEl.contains(candidate) && !candidate.closest('[hidden], [inert], [aria-hidden="true"]') &&
+            candidate.getClientRects().length && window.getComputedStyle(candidate).visibility === 'visible');
+          if (target) {
+            focusSafe(target, { preventScroll: true });
+            if (document.activeElement === target) revealInSharedOptions(ctx, target);
+          }
+        }
         return;
       }
 
-      if (target.closest('.qc-ai-goal-plan-btn') || target.closest('#btn-ai-goal-plan')) {
+      if (target.closest('.qc-ai-goal-plan-btn')) {
         if (typeof e.stopPropagation === 'function') e.stopPropagation();
         handleAiGoalPlanClick(ctx);
         return;
@@ -1671,6 +2115,7 @@ window.QuickCapture = (function() {
     if (ctx.rootEl.classList) ctx.rootEl.classList.remove('is-expanded');
     if (typeof ctx.rootEl.removeAttribute === 'function') ctx.rootEl.removeAttribute('data-qc-restored');
     inlinePersist[ctx.kind].expanded = false;
+    inlinePersist[ctx.kind].onCreated = null;
     if (ctx.refs.titleInput && typeof ctx.refs.titleInput.blur === 'function') {
       ctx.refs.titleInput.blur();
     }
@@ -1692,7 +2137,7 @@ window.QuickCapture = (function() {
         <div class="qc-inline-extras">
           ${k === 'task' ? buildTaskDescHtml(prefix) : ''}
           ${buildChipsHtml(k, prefix)}
-          ${buildPopoverHtml(k)}
+          ${buildPopoverHtml(k, prefix)}
           ${k === 'goal' ? buildGoalDetailsHtml(prefix) : ''}
         </div>
       </div>
@@ -1800,6 +2245,11 @@ window.QuickCapture = (function() {
         if (target.closest('.themed-select-popover, .themed-select-scrim, .modal-overlay.active, .toast, #add-task-btn, #add-goal-btn, .empty-state-cta')) {
           return;
         }
+        // The original Dashboard click still bubbles after the destination Add handler.
+        const addTrigger = target.closest('.getting-started-item:not(.is-done), [data-dashboard-add]');
+        if (addTrigger && addTrigger.getAttribute('data-navigate') === (k === 'task' ? 'tasks' : 'goals')) {
+          return;
+        }
       }
       if (ctx.openPopoverKind) {
         closePopover(ctx, false);
@@ -1831,6 +2281,7 @@ window.QuickCapture = (function() {
     const titleEl = (ctx && ctx.refs && ctx.refs.titleInput)
       || (typeof document !== 'undefined' && typeof document.getElementById === 'function' ? document.getElementById(titleId) : null);
     if (ctx) {
+      inlinePersist[k].onCreated = options && typeof options.onCreated === 'function' ? options.onCreated : null;
       expandInline(ctx);
     } else if (titleEl && typeof titleEl.closest === 'function') {
       const host = titleEl.closest('.quick-capture-inline');
@@ -1879,7 +2330,9 @@ window.QuickCapture = (function() {
       const inHandleOrHeader = target && typeof target.closest === 'function'
         && Boolean(target.closest('.qc-sheet-handle, .qc-sheet-header') && !target.closest('button'));
       if (!inHandleOrHeader) {
-        if (sheet.scrollTop > 2) {
+        const options = target && typeof target.closest === 'function'
+          ? target.closest('.qc-sheet-options') : null;
+        if (sheet.scrollTop > 2 || (options && options.scrollHeight > options.clientHeight)) {
           dragging = false;
           return;
         }
@@ -2011,6 +2464,7 @@ window.QuickCapture = (function() {
     const placeholderFallback = k === 'goal' ? 'Add a goal' : 'Add a task';
     const placeholder = t(placeholderKey, placeholderFallback);
 
+    if (stopPendingGoalFieldReveal) stopPendingGoalFieldReveal();
     sheetEl.setAttribute('data-qc-kind', k);
     sheetEl.innerHTML = `
       <div class="qc-sheet-handle" aria-hidden="true"></div>
@@ -2027,10 +2481,12 @@ window.QuickCapture = (function() {
           <span class="qc-add-btn-text" data-i18n="quick_capture.add">${escapeHtml(t('quick_capture.add', 'Add'))}</span>
         </button>
       </div>
-      ${k === 'task' ? buildTaskDescHtml('qc-sheet') : ''}
-      ${buildChipsHtml(k, 'qc-sheet')}
-      ${buildPopoverHtml(k)}
-      ${k === 'goal' ? buildGoalDetailsHtml('qc-sheet') : ''}
+      <div class="qc-sheet-options">
+        ${k === 'task' ? buildTaskDescHtml('qc-sheet') : ''}
+        ${buildChipsHtml(k, 'qc-sheet')}
+        ${buildPopoverHtml(k, 'qc-sheet')}
+        ${k === 'goal' ? buildGoalDetailsHtml('qc-sheet') : ''}
+      </div>
     `;
 
     sheetCtx = createContextState(k, true);
@@ -2079,7 +2535,7 @@ window.QuickCapture = (function() {
 
     sheetDocKeydownHandler = (e) => {
       if (!isSheetOpen || !e) return;
-      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
       if (typeof window !== 'undefined' && window.ThemedSelect && typeof window.ThemedSelect.isOpen === 'function' && window.ThemedSelect.isOpen()) {
         return;
       }
@@ -2127,12 +2583,14 @@ window.QuickCapture = (function() {
   }
 
   function closeSheetDOM(options) {
+    if (stopSheetUndoPlacement) stopSheetUndoPlacement();
+    if (stopPendingGoalFieldReveal) stopPendingGoalFieldReveal();
     const opts = options || {};
     if (sheetCtx) {
+      sheetCtx.onCreated = null;
       clearParseTimer(sheetCtx);
       if (sheetCtx.refs && sheetCtx.refs.titleInput) {
-        const raw = sheetCtx.refs.titleInput.value || '';
-        sheetDrafts[sheetCtx.kind] = raw.trim() ? raw : '';
+        captureSheetDraft(sheetCtx);
       }
       if (typeof window !== 'undefined' && window.ThemedSelect && typeof window.ThemedSelect.isOpen === 'function' && window.ThemedSelect.isOpen(sheetCtx.refs.prioritySelect)) {
         window.ThemedSelect.close({ restoreFocus: false });
@@ -2224,12 +2682,14 @@ window.QuickCapture = (function() {
         }
         syncPrioritySelectOptions(sheetCtx);
         syncAllChips(sheetCtx);
+        syncPopoverLabel(sheetCtx);
       }
       ['task', 'goal'].forEach((k) => {
         const ctx = inlineInstances[k];
         if (!ctx || !ctx.rootEl || !isNodeInDocument(ctx.rootEl)) return;
         syncPrioritySelectOptions(ctx);
         syncAllChips(ctx);
+        syncPopoverLabel(ctx);
       });
     };
     window.addEventListener('myjourney:locale-changed', localeChangeHandler);
@@ -2247,9 +2707,9 @@ window.QuickCapture = (function() {
     const hasCreateLayer = typeof window !== 'undefined' && window.App && typeof window.App.hasLayer === 'function' && window.App.hasLayer('create-menu');
 
     if (isSheetOpen && sheetCtx && sheetCtx.refs && sheetCtx.refs.titleInput) {
-      const prevRaw = sheetCtx.refs.titleInput.value || '';
-      sheetDrafts[sheetCtx.kind] = prevRaw.trim() ? prevRaw : '';
+      captureSheetDraft(sheetCtx);
       clearParseTimer(sheetCtx);
+      if (sheetCtx.openPopoverKind) stopSheetPopoverReveal(sheetCtx);
     }
 
     if (!isSheetOpen) {
@@ -2269,22 +2729,20 @@ window.QuickCapture = (function() {
     clearCreateMenuStateIfOpen();
     renderSheetBody(kind);
     sheetCtx.source = source;
+    sheetCtx.onCreated = typeof options.onCreated === 'function' ? options.onCreated : null;
 
-    const draftTitle = sheetDrafts[kind] || '';
-    if (sheetCtx.refs.titleInput) {
-      sheetCtx.refs.titleInput.value = draftTitle;
-    }
-
+    const draftTitle = restoreSheetDraft(sheetCtx);
     if (kind === 'task') {
       const activeSec = source || getActiveSection();
       const shouldDefaultToday = source === 'today'
         || ((source === 'tasks' || activeSec === 'tasks') && isTasksTodayExpanded());
-      if (shouldDefaultToday) {
+      if (shouldDefaultToday && sheetCtx.dateMode !== 'manual' && !sheetCtx.dateCleared) {
         sheetCtx.dueDate = getLocalDateStr();
         sheetCtx.dateMode = 'smart-today';
       }
     }
 
+    if (sheetCtx.refs.titleInput) sheetCtx.refs.titleInput.value = draftTitle;
     if (draftTitle.trim()) {
       applyLiveParse(sheetCtx);
     } else {
@@ -2312,6 +2770,10 @@ window.QuickCapture = (function() {
 
     attachSheetDocListeners();
     ensureLocaleListener();
+    if (!sheetDraftAuthHandler && typeof window.addEventListener === 'function') {
+      sheetDraftAuthHandler = clearSheetDraftsAfterAccountChange;
+      window.addEventListener('myjourney:auth-changed', sheetDraftAuthHandler);
+    }
 
     if (typeof window !== 'undefined' && window.MobileNav && typeof window.MobileNav.syncFormOpen === 'function') {
       window.MobileNav.syncFormOpen();
@@ -2360,10 +2822,13 @@ window.QuickCapture = (function() {
         inlineInstances[k] = null;
       }
       inlinePersist[k] = createEmptyInlinePersist();
-      sheetDrafts[k] = '';
     });
 
     detachSheetDocListeners();
+    if (sheetDraftAuthHandler && typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+      window.removeEventListener('myjourney:auth-changed', sheetDraftAuthHandler);
+      sheetDraftAuthHandler = null;
+    }
     if (localeChangeHandler && typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
       window.removeEventListener('myjourney:locale-changed', localeChangeHandler);
       localeChangeHandler = null;
@@ -2374,6 +2839,8 @@ window.QuickCapture = (function() {
     } else if (mainInertApplied) {
       setMainInert(false);
     }
+    sheetDrafts.task = null;
+    sheetDrafts.goal = null;
     if (typeof document !== 'undefined' && document.body && document.body.classList) {
       document.body.classList.remove('quick-capture-open', 'qc-sheet-open');
     }

@@ -524,6 +524,8 @@ function createFakeDOM(htmlSource) {
       }).join('');
     }
     set innerHTML(html) {
+      // Replacing a focused descendant returns document focus to the body.
+      if (activeElement && activeElement !== this && this.contains(activeElement)) activeElement = null;
       this.childNodes.forEach((n) => { n.parentNode = null; });
       this.childNodes = [];
       parseHTMLInto(String(html || ''), this);
@@ -677,17 +679,19 @@ function createFakeDOM(htmlSource) {
   function makeEventObj(rawEvt, target) {
     return {
       type: rawEvt.type,
+      detail: rawEvt.detail,
       bubbles: rawEvt.bubbles !== false,
       key: rawEvt.key,
       keyCode: rawEvt.keyCode || 0,
       isComposing: Boolean(rawEvt.isComposing),
+      repeat: Boolean(rawEvt.repeat),
       ctrlKey: Boolean(rawEvt.ctrlKey),
       metaKey: Boolean(rawEvt.metaKey),
       altKey: Boolean(rawEvt.altKey),
       shiftKey: Boolean(rawEvt.shiftKey),
       target,
       currentTarget: null,
-      defaultPrevented: false,
+      defaultPrevented: Boolean(rawEvt.defaultPrevented),
       _propagationStopped: false,
       preventDefault() { this.defaultPrevented = true; },
       stopPropagation() { this._propagationStopped = true; },
@@ -1304,9 +1308,12 @@ test('QuickCapture: layer lifecycle, Create Menu no App.navigate, handleFabClick
     const dueRemove = sheet.querySelector('.qc-due-remove');
     assert.equal(dueChip.classList.contains('is-active'), true);
     assert.equal(dueRemove.hidden, false, 'Smart Today chip must show clear x button');
+    assert.equal(dueRemove.getAttribute('aria-label'), 'Clear due date');
 
-    // Remove smart-today chip -> clears dueDate
-    dueRemove.click();
+    // Keyboard Clear removes smart Today and moves focus to the date chip.
+    dueRemove.focus();
+    dueRemove.dispatchEvent({ type: 'click', detail: 0, bubbles: true });
+    assert.ok(doc.activeElement === dueChip);
     assert.equal(dueChip.classList.contains('is-active'), false);
     assert.equal(dueRemove.hidden, true);
 
@@ -1373,13 +1380,485 @@ test('QuickCapture: layer lifecycle, Create Menu no App.navigate, handleFabClick
     h.flushTimers(); // run 120ms debounce live parse
     assert.equal(doc.querySelector('#quick-capture-sheet .qc-chip-due').classList.contains('is-parsed'), true);
 
-    doc.querySelector('#quick-capture-sheet .qc-due-remove').click();
-    assert.equal(doc.querySelector('#quick-capture-sheet .qc-chip-due').classList.contains('is-active'), false);
+    const keepDateAsText = doc.querySelector('#quick-capture-sheet .qc-due-remove');
+    assert.equal(keepDateAsText.getAttribute('aria-label'), 'Keep date phrase as text');
+    keepDateAsText.focus();
+    keepDateAsText.dispatchEvent({ type: 'click', detail: 0, bubbles: true });
+    const currentDueChip = doc.querySelector('#quick-capture-sheet .qc-chip-due');
+    assert.ok(doc.activeElement === currentDueChip);
+    assert.equal(currentDueChip.classList.contains('is-active'), false);
     doc.getElementById('qc-sheet-add').click();
 
     const savedIgnored = h.storage.getData('mj_tasks').find((t) => t.title === 'Buy milk tomorrow');
     assert.ok(savedIgnored, 'Clicking x on parsed chip must ignore token and keep "tomorrow" in title');
     assert.equal(savedIgnored.dueDate, '');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Mobile Task draft restores optional fields across dismissal and sheet replacement, then clears on save', () => {
+  const h = createQuickCaptureHarness({ innerWidth: 390 });
+  try {
+    const { QuickCapture } = h.window;
+    const q = (selector) => h.document.querySelector('#quick-capture-sheet ' + selector);
+    const input = (selector, value) => {
+      const el = q(selector);
+      el.value = value;
+      el.dispatchEvent({ type: 'input', bubbles: true });
+    };
+    QuickCapture.open({ kind: 'task', source: 'dashboard' });
+    const notePanelId = q('.qc-chip-note').getAttribute('aria-controls');
+    assert.equal(notePanelId, 'qc-sheet-desc-panel');
+    assert.ok(h.document.getElementById(notePanelId) === q('.qc-desc-wrap'));
+    assert.equal(q('.qc-desc-wrap').hidden, true);
+    input('.qc-title-input', 'Task draft');
+    q('.qc-chip-note').click();
+    input('.qc-desc-textarea', 'Note draft');
+    q('.qc-chip-category').click();
+    input('.qc-category-input', 'Task category');
+    q('.qc-category-input').dispatchEvent({ type: 'keydown', key: 'Enter', bubbles: true });
+    q('.qc-chip-due').click();
+    q('[data-due-preset="tomorrow"]').click();
+    q('.qc-priority-select').value = 'high';
+    q('.qc-priority-select').dispatchEvent({ type: 'change', bubbles: true });
+    QuickCapture.close();
+    QuickCapture.open({ kind: 'task', source: 'today' });
+    assert.equal(q('.qc-title-input').value, 'Task draft');
+    assert.equal(h.document.activeElement, q('.qc-title-input'));
+    assert.equal(q('.qc-chip-note').getAttribute('aria-expanded'), 'true');
+    assert.equal(q('.qc-desc-textarea').value, 'Note draft');
+    assert.ok(h.document.getElementById(q('.qc-chip-note').getAttribute('aria-controls')) === q('.qc-desc-wrap'));
+    assert.equal(q('.qc-desc-wrap').hidden, false);
+    assert.equal(q('.qc-priority-select').value, 'high');
+    QuickCapture.open({ kind: 'goal', source: 'dashboard' });
+    assert.equal(q('.qc-title-input').value, '');
+    QuickCapture.open({ kind: 'task', source: 'today' });
+    q('.qc-add-btn').click();
+    const rows = h.storage.getData('mj_tasks');
+    assert.equal(rows.length, 1);
+    assert.deepEqual([rows[0].title, rows[0].description, rows[0].category, rows[0].dueDate, rows[0].priority],
+      ['Task draft', 'Note draft', 'Task category', shiftLocalDateStr(1), 'high']);
+    QuickCapture.close();
+    QuickCapture.open({ kind: 'task', source: 'dashboard' });
+    assert.equal(q('.qc-title-input').value, '');
+    assert.equal(q('.qc-desc-textarea').value, '');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Mobile Task draft preserves ignored tokens and clears on account change while open or closed', () => {
+  const h = createQuickCaptureHarness({ innerWidth: 390 });
+  try {
+    const { QuickCapture } = h.window;
+    const q = (selector) => h.document.querySelector('#quick-capture-sheet ' + selector);
+    let id = 'first';
+    h.window.Auth = { getUser: () => ({ id }) };
+    const switchAccount = (next) => {
+      id = next;
+      h.window.dispatchEvent({ type: 'myjourney:auth-changed' });
+    };
+    QuickCapture.open({ kind: 'task', source: 'dashboard' });
+    q('.qc-title-input').value = 'Buy milk tomorrow';
+    q('.qc-title-input').dispatchEvent({ type: 'input', bubbles: true });
+    h.flushTimers();
+    q('.qc-due-remove').click();
+    QuickCapture.close();
+    QuickCapture.open({ kind: 'task', source: 'today' });
+    assert.equal(q('.qc-chip-due').classList.contains('is-active'), false);
+    q('.qc-add-btn').click();
+    assert.equal(h.storage.getData('mj_tasks')[0].title, 'Buy milk tomorrow');
+    assert.equal(h.storage.getData('mj_tasks')[0].dueDate, '');
+    q('.qc-title-input').value = 'First private draft';
+    q('.qc-desc-textarea').value = 'First private note';
+    switchAccount('second');
+    assert.equal(QuickCapture.isOpen(), false);
+    QuickCapture.open({ kind: 'task', source: 'dashboard' });
+    assert.equal(q('.qc-title-input').value, '');
+    assert.equal(q('.qc-desc-textarea').value, '');
+    q('.qc-title-input').value = 'Second private draft';
+    QuickCapture.close();
+    switchAccount('first');
+    switchAccount('second');
+    QuickCapture.open({ kind: 'task', source: 'dashboard' });
+    assert.equal(q('.qc-title-input').value, '');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Task Quick Capture reveals Category on resize and Due only once while each mobile pane is open', () => {
+  const h = createQuickCaptureHarness({ innerWidth: 320 });
+  try {
+    const { document: doc, window: win } = h;
+    const observers = [];
+    win.ResizeObserver = class {
+      constructor(callback) { this.callback = callback; observers.push(this); }
+      observe(target) { this.target = target; }
+      disconnect() { this.target = null; }
+    };
+    win.QuickCapture.open({ kind: 'task' });
+    const sheet = doc.getElementById('quick-capture-sheet');
+    const category = sheet.querySelector('.qc-chip-category');
+    const popover = sheet.querySelector('.qc-popover');
+    assert.equal(category.getAttribute('aria-controls'), 'qc-sheet-picker');
+    assert.equal(sheet.querySelector('.qc-chip-due').getAttribute('aria-controls'), 'qc-sheet-picker');
+    assert.ok(doc.getElementById('qc-sheet-picker') === popover);
+    category.click();
+    const options = sheet.querySelector('.qc-sheet-options');
+    const field = sheet.querySelector('.qc-category-input');
+    assert.equal(popover.classList.contains('qc-sheet-options-popover-open'), true);
+    assert.equal(observers.length, 1);
+    assert.equal(observers[0].target === options, true);
+    assert.equal(doc.activeElement === field, true);
+    Object.assign(options, { clientTop: 0, clientHeight: 100, scrollHeight: 240,
+      getBoundingClientRect: () => ({ top: 100 }) });
+    field.getBoundingClientRect = () => ({ top: 185, bottom: 224, height: 39 });
+    const initialStyle = win.getComputedStyle;
+    win.getComputedStyle = el => ({ ...initialStyle(el), overflowY: el === options ? 'auto' : 'visible' });
+    observers[0].callback();
+    assert.equal(options.scrollTop, 0, 'keyboard-closed view is unchanged');
+    doc.documentElement.classList.add('kb-open');
+    observers[0].callback();
+    assert.equal(options.scrollTop, 24, 'focused field is revealed in options, not the page');
+    assert.equal(doc.activeElement === field, true);
+    sheet.querySelector('.qc-chip-due').click();
+    assert.equal(observers[0].target, null, 'switching panes stops the observer');
+    assert.equal(popover.classList.contains('qc-sheet-options-popover-open'), true);
+    const today = sheet.querySelector('[data-due-preset="today"]');
+    today.getClientRects = () => [{}];
+    today.getBoundingClientRect = () => ({ top: 195, bottom: 245, height: 50 });
+    options.scrollTop = 0;
+    observers[1].callback();
+    assert.equal(options.scrollTop, 45, 'Today appears initially without shifting focus');
+    options.scrollTop = 94;
+    observers[1].callback();
+    assert.equal(options.scrollTop, 94, 'later updates do not pull the scroller away from the selected date options');
+    category.click();
+    assert.equal(observers[1].target, null);
+    assert.equal(observers.length, 3);
+    win.QuickCapture.open({ kind: 'goal' });
+    assert.equal(observers[2].target, null, 'replacing the sheet stops the old observer');
+    win.QuickCapture.open({ kind: 'task' });
+    sheet.querySelector('.qc-chip-category').click();
+    assert.equal(observers.length, 4);
+    win.QuickCapture.close();
+    assert.equal(observers[3].target, null, 'closing the sheet stops the observer');
+    win.QuickCapture.open({ kind: 'goal' });
+    sheet.querySelector('.qc-details-toggle').click();
+    const goalDetails = sheet.querySelector('.qc-goal-desc');
+    goalDetails.value = 'Existing details';
+    sheet.querySelector('.qc-chip-due').click();
+    const goalPopover = sheet.querySelector('.qc-popover');
+    assert.ok(doc.getElementById(sheet.querySelector('.qc-chip-due').getAttribute('aria-controls')) === goalPopover);
+    assert.equal(goalPopover.classList.contains('qc-sheet-options-popover-open'), true);
+    assert.equal(observers[4].target === sheet.querySelector('.qc-sheet-options'), true);
+    sheet.querySelector('.qc-chip-due').click();
+    assert.equal(observers[4].target, null, 'Goal deadline closes its own observer');
+    assert.equal(goalPopover.classList.contains('qc-sheet-options-popover-open'), false);
+    assert.equal(goalDetails.value, 'Existing details');
+
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Inline Goal Quick Capture only scrolls when a newly focused milestone exceeds the viewport', () => {
+  const h = createQuickCaptureHarness({ innerWidth: 1280 });
+  try {
+    const doc = h.document;
+    h.window.App.navigate('goals');
+    const root = doc.querySelector('.quick-capture-inline[data-qc-kind="goal"]');
+    root.querySelector('.qc-details-toggle').click();
+    const add = root.querySelector('.qc-add-milestone-btn');
+    const create = doc.createElement.bind(doc);
+    let bottom = 890;
+    doc.createElement = tag => {
+      const el = create(tag);
+      if (tag === 'input') el.getBoundingClientRect = () => ({ top: bottom - 50, bottom });
+      return el;
+    };
+    doc.documentElement.clientHeight = 900;
+    doc.scrollingElement = doc.documentElement;
+    add.click();
+    assert.equal(doc.scrollingElement.scrollTop, 0, 'fully visible fields do not move the page');
+    bottom = 928.4;
+    add.click();
+    const inputs = root.querySelectorAll('.milestone-input');
+    assert.equal(inputs.length, 2);
+    assert.equal(doc.activeElement === inputs[1], true);
+    assert.equal(doc.scrollingElement.scrollTop, 32, 'only the clipped amount plus space for the focus ring');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Goal Quick Capture reveals a new focused milestone inside its active mobile scroller', () => {
+  for (const shared of [false, true]) {
+    const h = createQuickCaptureHarness({ innerWidth: 320 });
+    try {
+      const { document: doc, window: win } = h;
+      win.QuickCapture.open({ kind: 'goal' });
+      const sheet = doc.getElementById('quick-capture-sheet');
+      sheet.querySelector('.qc-details-toggle').click();
+      const scroller = sheet.querySelector(shared ? '.qc-sheet-options' : '.qc-details-panel');
+      Object.assign(scroller, { clientTop: 2, clientHeight: 100, scrollHeight: 300,
+        getBoundingClientRect: () => ({ top: 20 }) });
+      const create = doc.createElement.bind(doc);
+      doc.createElement = tag => {
+        const el = create(tag);
+        if (tag === 'input') el.getBoundingClientRect = () => ({ top: 90, bottom: 137.3, height: 47.3 });
+        return el;
+      };
+      const style = win.getComputedStyle;
+      win.getComputedStyle = el => ({ ...style(el), overflowY: el === scroller ? 'auto' : 'visible' });
+      if (shared) doc.documentElement.classList.add('kb-open');
+      sheet.querySelector('.qc-add-milestone-btn').click();
+      const input = sheet.querySelector('.milestone-input');
+      assert.equal(doc.activeElement, input);
+      assert.equal(scroller.scrollTop, 16, 'scrolls only the clipped bottom amount, rounded up');
+      assert.equal(sheet.scrollTop, 0);
+      assert.equal(doc.body.scrollTop, 0);
+    } finally {
+      h.cleanup();
+    }
+  }
+});
+
+test('Goal Quick Capture preserves keyboard focus when a milestone row is removed', () => {
+  const h = createQuickCaptureHarness({ innerWidth: 390 });
+  try {
+    const { document: doc } = h;
+    h.window.QuickCapture.open({ kind: 'goal' });
+    const sheet = doc.getElementById('quick-capture-sheet');
+    const add = sheet.querySelector('.qc-add-milestone-btn');
+    const show = el => { el.getClientRects = () => [{}]; return el; };
+    const items = () => Array.from(sheet.querySelectorAll('.milestone-input'));
+    const remove = (index, detail) => {
+      const row = sheet.querySelectorAll('.qc-milestone-row')[index];
+      const button = row.querySelector('.remove-ms-btn');
+      assert.equal(button.getAttribute('aria-label'), 'Remove milestone');
+      const nativeRemove = row.remove.bind(row);
+      row.remove = () => { nativeRemove(); if (doc.activeElement === button) button.blur(); };
+      button.focus();
+      button.dispatchEvent({ type: 'click', detail, bubbles: true });
+    };
+    show(add);
+    sheet.querySelector('.qc-details-toggle').click();
+    for (const text of ['Start', 'Middle', 'End']) {
+      add.click();
+      const input = show(items().slice(-1)[0]);
+      input.value = text;
+    }
+    const [first, , last] = items();
+    remove(1, 0);
+    assert.equal(doc.activeElement === last, true, "next milestone receives focus");
+    assert.deepEqual(items().map(input => input.value), ['Start', 'End']);
+    remove(1, 1);
+    assert.equal(doc.activeElement, doc.body, 'pointer removal does not focus a text field');
+    assert.equal(items()[0], first);
+    remove(0, 0);
+    assert.equal(doc.activeElement === add, true, "Add milestone receives focus");
+    assert.equal(items().length, 0);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Mobile Goal draft restores optional details, milestone identity and title focus without reviving an old planner', () => {
+  const h = createQuickCaptureHarness({ innerWidth: 390 });
+  try {
+    const { QuickCapture } = h.window;
+    let owner = 'first';
+    h.window.Auth = { getUser: () => ({ id: owner }) };
+    const plans = [];
+    h.window.Goals.launchGoalPlanner = (ctx) => { plans.push(ctx); };
+    const q = (selector) => h.document.querySelector('#quick-capture-sheet ' + selector);
+    const openGoal = () => QuickCapture.open({ kind: 'goal', source: 'dashboard' });
+    const milestone = () => q('.qc-details-panel').querySelectorAll('.milestone-input');
+    openGoal();
+    q('.qc-title-input').value = 'Goal draft';
+    q('.qc-details-toggle').click();
+    q('.qc-goal-desc').value = 'Draft description';
+    q('.qc-goal-pitfalls').value = 'Draft pitfalls';
+    q('.qc-goal-cat').value = 'Draft category';
+    q('.qc-chip-due').click();
+    q('[data-due-preset="tomorrow"]').click();
+    q('.qc-add-milestone-btn').click();
+    milestone()[0].value = 'First milestone';
+    q('.qc-add-milestone-btn').click();
+    const ids = Array.from(milestone(), (el) => el.dataset.id);
+    q('.qc-ai-goal-plan-btn').click();
+    assert.equal(plans[0].isCurrentGoalForm(), true);
+    q('.qc-ai-goal-plan-btn').focus();
+    plans[0].focusTitle();
+    assert.equal(h.document.activeElement, q('.qc-title-input'));
+    QuickCapture.open({ kind: 'task', source: 'dashboard' });
+    assert.equal(q('.qc-title-input').value, '');
+    openGoal();
+    assert.equal(plans[0].isCurrentGoalForm(), false);
+    const currentPlanner = q('.qc-ai-goal-plan-btn');
+    currentPlanner.focus();
+    plans[0].focusTitle();
+    assert.equal(h.document.activeElement, currentPlanner);
+    q('.qc-title-input').focus();
+    plans[0].applyPlan({ title: 'Stale plan', milestones: ['Stale row'] });
+    assert.equal(q('.qc-title-input').value, 'Goal draft');
+    assert.equal(h.document.activeElement, q('.qc-title-input'));
+    assert.equal(q('.qc-details-toggle').getAttribute('aria-expanded'), 'true');
+    assert.deepEqual(Array.from(milestone(), (el) => [el.dataset.id, el.value]),
+      [[ids[0], 'First milestone'], [ids[1], '']]);
+    q('.qc-add-btn').click();
+    const rows = h.storage.getData('mj_goals');
+    assert.equal(rows.length, 1);
+    assert.deepEqual([rows[0].title, rows[0].description, rows[0].pitfalls, rows[0].category, rows[0].deadline],
+      ['Goal draft', 'Draft description', 'Draft pitfalls', 'Draft category', shiftLocalDateStr(1)]);
+    assert.deepEqual(rows[0].milestones, [{ id: ids[0], text: 'First milestone', completed: false }]);
+    QuickCapture.close();
+    openGoal();
+    assert.equal(q('.qc-title-input').value, '');
+    assert.equal(milestone().length, 0);
+    q('.qc-title-input').value = 'Old owner goal';
+    q('.qc-ai-goal-plan-btn').click();
+    owner = 'second';
+    h.window.dispatchEvent({ type: 'myjourney:auth-changed' });
+    assert.equal(plans[1].isCurrentGoalForm(), false);
+    assert.equal(QuickCapture.isOpen(), false);
+    openGoal();
+    plans[1].applyPlan({ title: 'Old owner planner' });
+    assert.equal(q('.qc-title-input').value, '');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Desktop and mobile checklist rows keep composing or already-handled Enter out of the add shortcut', () => {
+  for (const mobile of [false, true]) {
+    const h = createQuickCaptureHarness({ innerWidth: mobile ? 390 : 1280 });
+    try {
+      const doc = h.document;
+      if (mobile) h.window.BrainDump.openNewThoughtModal('checklist');
+      else {
+        h.window.App.navigate('braindump');
+        doc.getElementById('keep-bar-checklist-btn').click();
+      }
+      const root = doc.getElementById(mobile ? 'modal-view-braindump' : 'section-braindump');
+      const selector = mobile ? '.checklist-item-input' : '.composer-item-input';
+      const first = root.querySelector(selector);
+      first.value = 'Local checklist draft';
+      first.dispatchEvent({ type: 'input', bubbles: true });
+      first.focus();
+      const enter = flags => first.dispatchEvent({ type: 'keydown', key: 'Enter', bubbles: true, ...flags });
+      for (const flags of [{ isComposing: true }, { keyCode: 229 }, { defaultPrevented: true }]) {
+        assert.equal(enter(flags), !flags.defaultPrevented);
+        assert.equal(root.querySelectorAll(selector).length, 1);
+        assert.equal(doc.activeElement, first);
+        assert.equal(first.value, 'Local checklist draft');
+      }
+      assert.equal(enter({}), false);
+      if (mobile) h.flushTimers();
+      const items = root.querySelectorAll(selector);
+      assert.equal(items.length, 2);
+      assert.equal(items[0].dataset.itemId, first.dataset.itemId);
+      assert.ok(doc.activeElement === items[1], 'the new row receives focus');
+      assert.equal(h.storage.getData('mj_braindump').length, 0);
+    } finally {
+      h.cleanup();
+    }
+  }
+});
+
+test('Keyboard clearing a task category keeps Quick Capture focus in the draft', () => {
+  const h = createQuickCaptureHarness({ innerWidth: 390 });
+  try {
+    const { QuickCapture } = h.window;
+    QuickCapture.open({ kind: 'task', source: 'dashboard' });
+    const q = selector => h.document.querySelector('#quick-capture-sheet ' + selector);
+    const title = q('.qc-title-input');
+    const cat = q('.qc-chip-category');
+    const remove = q('.qc-category-remove');
+    const input = q('.qc-category-input');
+    title.value = 'Draft task';
+    const assignCategory = () => {
+      cat.click();
+      input.value = 'Draft category';
+      input.dispatchEvent({ type: 'keydown', key: 'Enter', bubbles: true });
+      assert.equal(remove.hidden, false);
+      assert.equal(remove.getAttribute('aria-label'), 'Clear category');
+    };
+    assignCategory();
+    remove.focus();
+    remove.dispatchEvent({ type: 'click', detail: 0, bubbles: true });
+    assert.equal(remove.hidden, true);
+    assert.ok(h.document.activeElement === cat);
+    assert.equal(cat.getAttribute('aria-expanded'), 'false');
+    assignCategory();
+    title.focus();
+    remove.dispatchEvent({ type: 'click', detail: 0, bubbles: true });
+    assert.ok(h.document.activeElement === title);
+    assert.equal(title.value, 'Draft task');
+    assert.equal(h.storage.getData('mj_tasks').length, 0);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Quick Capture leaves composing Escape to the input method, including the legacy IME code', () => {
+  const h = createQuickCaptureHarness({ innerWidth: 390 });
+  try {
+    const { QuickCapture } = h.window;
+    const q = (selector) => h.document.querySelector('#quick-capture-sheet ' + selector);
+    const escape = (target, flags) => target.dispatchEvent({ type: 'keydown', key: 'Escape', bubbles: true, ...flags });
+    for (const kind of ['task', 'goal']) {
+      QuickCapture.open({ kind, source: 'dashboard' });
+      const title = q('.qc-title-input');
+      title.value = 'Local draft';
+      for (const flags of [{ isComposing: true }, { keyCode: 229 }]) {
+        assert.equal(escape(title, flags), true);
+        assert.equal(QuickCapture.isOpen(), true);
+        assert.equal(title.value, 'Local draft');
+      }
+      if (kind === 'task') {
+        q('.qc-chip-category').click();
+        const input = q('.qc-category-input');
+        assert.equal(h.document.activeElement, input);
+        assert.equal(escape(input, { isComposing: true }), true);
+        assert.equal(h.document.activeElement, input);
+        assert.equal(QuickCapture.isOpen(), true);
+        assert.equal(escape(input, {}), false);
+        assert.equal(h.document.activeElement, q('.qc-chip-category'));
+        assert.equal(QuickCapture.isOpen(), true);
+      }
+      assert.equal(escape(title, {}), false);
+      assert.equal(QuickCapture.isOpen(), false);
+    }
+    assert.equal(h.storage.getData('mj_tasks').length, 0);
+    assert.equal(h.storage.getData('mj_goals').length, 0);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Mobile Quick Capture wraps Tab in both directions and leaves a higher modal in control', () => {
+  const h = createQuickCaptureHarness({ innerWidth: 390 });
+  try {
+    const { App, QuickCapture } = h.window;
+    const q = (selector) => h.document.querySelector('#quick-capture-sheet ' + selector);
+    const tab = (shiftKey = false) => h.document.dispatchEvent({ type: 'keydown', key: 'Tab', shiftKey, bubbles: true });
+    for (const [kind, last] of [['task', '.qc-chip-note'], ['goal', '.qc-details-toggle']]) {
+      QuickCapture.open({ kind, source: 'dashboard' });
+      q(last).focus();
+      tab();
+      assert.equal(h.document.activeElement, q('.qc-sheet-close'));
+      tab(true);
+      assert.equal(h.document.activeElement, q(last));
+      App.openModal('modal-settings');
+      tab();
+      assert.ok(h.document.getElementById('modal-settings').contains(h.document.activeElement));
+      App.closeModal('modal-settings');
+      QuickCapture.close();
+    }
   } finally {
     h.cleanup();
   }
@@ -1480,6 +1959,27 @@ test('QuickCapture save strips parsed date and priority, keeps clock times, and 
     assert.equal(plain.dueDate, '');
     assert.equal(plain.priority, 'medium');
 
+    const priorityText = 'Call dentist !high';
+    titleInput.value = priorityText;
+    titleInput.dispatchEvent({ type: 'input', bubbles: true });
+    h.flushTimers();
+    const priorityRemove = doc.querySelector('#quick-capture-sheet .qc-priority-remove');
+    assert.equal(priorityRemove.hidden, false);
+    assert.equal(priorityRemove.getAttribute('aria-label'), 'Keep priority marker as text');
+    const priorityTrigger = doc.querySelector('#quick-capture-sheet .themed-select-trigger');
+    const priorityValue = doc.getElementById(priorityTrigger.getAttribute('aria-describedby'));
+    assert.equal(priorityValue && priorityValue.textContent, 'High Priority');
+    priorityRemove.focus();
+    priorityRemove.dispatchEvent({ type: 'click', detail: 0, bubbles: true });
+    assert.equal(priorityRemove.hidden, true);
+    assert.ok(doc.activeElement === doc.querySelector('#quick-capture-sheet .themed-select-trigger'));
+    assert.equal(titleInput.value, priorityText);
+    assert.equal(priorityTrigger.getAttribute('aria-describedby'), null);
+    doc.getElementById('qc-sheet-add').click();
+    const savedPriorityText = h.storage.getData('mj_tasks').find(task => task.title === priorityText);
+    assert.ok(savedPriorityText);
+    assert.equal(savedPriorityText.priority, 'medium');
+
     QuickCapture.close();
     QuickCapture.open({ kind: 'goal', source: 'dashboard' });
     const goalTitle = doc.getElementById('qc-sheet-title');
@@ -1557,7 +2057,10 @@ test('Goals: empty pitfalls succeeds on create (QuickCapture & inline) and edit,
     doc.getElementById('qc-sheet-title').dispatchEvent({ type: 'input', bubbles: true });
     doc.querySelector('#quick-capture-sheet .qc-details-toggle').click();
     assert.equal(doc.getElementById('qc-sheet-goal-pitfalls').value, '');
-    doc.querySelector('#quick-capture-sheet #btn-ai-goal-plan').click();
+    assert.equal(doc.querySelector('#quick-capture-sheet .qc-add-milestone-btn').getAttribute('id'), null);
+    const capturePlanner = doc.querySelector('#quick-capture-sheet .qc-ai-goal-plan-btn');
+    assert.equal(capturePlanner.getAttribute('id'), null);
+    capturePlanner.click();
     await Promise.resolve();
     await Promise.resolve();
     assert.equal(planCalls.length, 1);
@@ -1638,6 +2141,224 @@ test('Toast: backward-compatible 2-arg showToast and 3-arg { actionLabel, onActi
 // ============================================================================
 // 4. Notes (Keep-style Composer, Autosave, Undo, Duplicate Warning, Lifecycle)
 // ============================================================================
+
+test('Task capture from an empty Done view reveals the saved task and consumes the origin', () => {
+  const h = createQuickCaptureHarness({ innerWidth: 1280 });
+  try {
+    const doc = h.document;
+    const { App, Tasks } = h.window;
+    const section = doc.getElementById('section-tasks');
+    const filter = name => section.querySelector(`.filter-btn[data-filter="${name}"]`).click();
+    const selected = () => section.querySelector('.filter-btn[aria-selected="true"]').dataset.filter;
+    const open = () => section.querySelector('.empty-state-cta').click();
+    const title = () => doc.getElementById('qc-inline-task-title');
+    const key = value => title().dispatchEvent({ type: 'keydown', key: value, bubbles: true });
+    App.navigate('tasks');
+    filter('done');
+    open();
+    assert.equal(selected(), 'done');
+    key('Escape');
+    assert.equal(selected(), 'done');
+    open();
+    title().value = 'Task from an empty Done view';
+    title().dispatchEvent({ type: 'input', bubbles: true });
+    Tasks.render();
+    const add = h.storage.addItem;
+    h.storage.addItem = () => null;
+    key('Enter');
+    assert.equal(selected(), 'done');
+    assert.equal(title().value, 'Task from an empty Done view');
+    assert.equal(h.storage.calls.add.length, 0);
+    h.storage.addItem = add;
+    key('Enter');
+    h.flushTimers();
+    assert.equal(selected(), 'todo');
+    assert.deepEqual(h.storage.calls.add.map(x => x.item.status), ['todo']);
+    filter('done');
+    title().value = 'Another normal task';
+    key('Enter');
+    h.flushTimers();
+    assert.equal(selected(), 'done');
+    open();
+    title().value = 'Draft after leaving Tasks';
+    title().dispatchEvent({ type: 'input', bubbles: true });
+    App.navigate('dashboard');
+    App.navigate('tasks');
+    key('Enter');
+    h.flushTimers();
+    assert.equal(selected(), 'done');
+    assert.equal(h.storage.calls.add.length, 3);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Goal capture from an empty Completed view reveals the saved goal and consumes the origin', () => {
+  const h = createQuickCaptureHarness({ innerWidth: 1280 });
+  try {
+    const doc = h.document;
+    const { App, Goals } = h.window;
+    const section = doc.getElementById('section-goals');
+    const filter = name => section.querySelector(`.filter-btn[data-filter="${name}"]`).click();
+    const selected = () => section.querySelector('.filter-btn[aria-selected="true"]').dataset.filter;
+    const open = () => section.querySelector('.empty-state-cta').click();
+    const title = () => doc.getElementById('qc-inline-goal-title');
+    const key = value => title().dispatchEvent({ type: 'keydown', key: value, bubbles: true });
+    App.navigate('goals');
+    filter('completed');
+    open();
+    assert.equal(selected(), 'completed');
+    key('Escape');
+    assert.equal(selected(), 'completed');
+    open();
+    title().value = 'Goal from an empty Completed view';
+    title().dispatchEvent({ type: 'input', bubbles: true });
+    Goals.render();
+    const add = h.storage.addItem;
+    h.storage.addItem = () => null;
+    key('Enter');
+    assert.equal(selected(), 'completed');
+    assert.equal(title().value, 'Goal from an empty Completed view');
+    assert.equal(h.storage.calls.add.length, 0);
+    h.storage.addItem = add;
+    key('Enter');
+    h.flushTimers();
+    assert.equal(selected(), 'active');
+    assert.deepEqual(h.storage.calls.add.map(x => x.item.status), ['active']);
+    filter('completed');
+    title().value = 'Another normal goal';
+    key('Enter');
+    h.flushTimers();
+    assert.equal(selected(), 'completed');
+    open();
+    title().value = 'Draft after leaving Goals';
+    title().dispatchEvent({ type: 'input', bubbles: true });
+    App.navigate('dashboard');
+    App.navigate('goals');
+    key('Enter');
+    h.flushTimers();
+    assert.equal(selected(), 'completed');
+    assert.equal(h.storage.calls.add.length, 3);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Empty Pinned and Archived creation reveals a normal note only after saving', () => {
+  const h = createQuickCaptureHarness({ innerWidth: 1280 });
+  try {
+    const doc = h.document;
+    const { App, BrainDump } = h.window;
+    const section = doc.getElementById('section-braindump');
+    const create = () => section.querySelector('.empty-state-cta').click();
+    App.navigate('braindump');
+    for (const filter of ['pinned', 'archived']) {
+      BrainDump.setFilter(filter);
+      create();
+      assert.equal(BrainDump.getFilter(), filter);
+      assert.equal(BrainDump.commitDesktopComposerIfNonEmpty().saved, false);
+      assert.equal(BrainDump.getFilter(), filter, 'a blank draft preserves the filter');
+      create();
+      doc.getElementById('thought-title').value = 'Note started in ' + filter;
+      assert.equal(BrainDump.commitDesktopComposerIfNonEmpty().saved, true);
+      assert.equal(BrainDump.getFilter(), 'all');
+      const latest = h.storage.calls.add[h.storage.calls.add.length - 1];
+      assert.equal(latest.item.pinned, false);
+      assert.equal(latest.item.archived, false);
+    }
+    BrainDump.setFilter('pinned');
+    doc.getElementById('keep-bar-trigger').click();
+    doc.getElementById('thought-title').value = 'Note from independent entry point';
+    assert.equal(BrainDump.commitDesktopComposerIfNonEmpty().saved, true);
+    assert.equal(BrainDump.getFilter(), 'pinned');
+    create();
+    doc.getElementById('thought-title').value = 'Draft after changing the view and back';
+    BrainDump.setFilter('archived');
+    BrainDump.setFilter('pinned');
+    assert.equal(BrainDump.commitDesktopComposerIfNonEmpty().saved, true);
+    assert.equal(BrainDump.getFilter(), 'pinned', 'a draft does not override a later filter choice');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Folder dialog delegates initial name focus to the modal scheduler', () => {
+  const html = readRel('index.html');
+  assert.match(html, /<input\b[^>]*\bid="folder-name-input"[^>]*\bdata-initial-focus\b/);
+  assert.doesNotMatch(readRel('js/braindump.js'), /getElementById\('folder-name-input'\)\.focus\(/);
+});
+
+test('Folder name Enter uses the existing save only for the active top Folder dialog', () => {
+  const h = createQuickCaptureHarness();
+  try {
+    const doc = h.document;
+    const { App, Folders } = h.window;
+    const form = doc.getElementById('modal-folder-form');
+    const name = doc.getElementById('folder-name-input');
+    const save = doc.getElementById('save-folder-btn');
+    const enter = flags => name.dispatchEvent({ type: 'keydown', key: 'Enter', bubbles: true, ...flags });
+    const count = () => Folders.getFolders().filter(f => f === 'New writing folder').length;
+    name.value = ' New writing folder ';
+    assert.equal(enter({}), true);
+    App.openModal(form.id);
+    name.focus();
+    for (const flags of [{ isComposing: true }, { keyCode: 229 }, { repeat: true }, { shiftKey: true },
+      { metaKey: true }, { ctrlKey: true }, { altKey: true }, { defaultPrevented: true }]) {
+      assert.equal(enter(flags), !flags.defaultPrevented);
+      assert.equal(count(), 0);
+      assert.equal(form.classList.contains('active'), true);
+    }
+    save.disabled = true;
+    assert.equal(enter({}), true);
+    assert.equal(count(), 0);
+    save.disabled = false;
+    App.openModal('modal-note-discard');
+    assert.equal(enter({}), true);
+    assert.equal(count(), 0);
+    App.closeModal('modal-note-discard');
+    assert.equal(enter({}), false);
+    h.flushTimers();
+    assert.equal(form.classList.contains('active'), false);
+    assert.equal(count(), 1);
+    assert.equal(enter({}), true);
+    assert.equal(count(), 1);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Notes (Keep-style): desktop composing Escape stays in the draft; ordinary Escape saves once', () => {
+  const h = createQuickCaptureHarness({ innerWidth: 1280 });
+  try {
+    const doc = h.document;
+    const { App, BrainDump } = h.window;
+    App.navigate('braindump');
+    doc.getElementById('keep-bar-trigger').click();
+    const title = doc.getElementById('thought-title');
+    title.value = 'Local composed note';
+    title.focus();
+    BrainDump.getQuillInstance().simulateUserInput('<p>Body fixture</p>', 'Body fixture');
+    const escape = flags => title.dispatchEvent({ type: 'keydown', key: 'Escape', bubbles: true, ...flags });
+    for (const flags of [{ isComposing: true }, { keyCode: 229 }, { defaultPrevented: true }]) {
+      assert.equal(escape(flags), !flags.defaultPrevented);
+      assert.equal(h.storage.calls.add.length, 0);
+      assert.equal(doc.getElementById('thought-title'), title);
+      assert.equal(doc.activeElement, title);
+      assert.equal(title.value, 'Local composed note');
+    }
+    assert.equal(escape({}), false);
+    assert.ok(doc.querySelector('#toast-container .toast-action'));
+    h.flushTimers();
+    const notes = h.storage.getData('mj_braindump');
+    assert.equal(notes.length, 1);
+    assert.equal(notes[0].title, 'Local composed note');
+    assert.equal(notes[0].text, 'Body fixture');
+    assert.equal(doc.getElementById('thought-title'), null);
+    assert.equal(doc.activeElement, doc.getElementById('keep-bar-trigger'));
+  } finally {
+    h.cleanup();
+  }
+});
 
 test('Notes (Keep-style): desktop markup has no #save-thought, Keep bar expands, Escape/Close/outside commit, Undo, checkDuplicate, and pagehide/visibilitychange', async () => {
   const h = createQuickCaptureHarness({
@@ -1804,7 +2525,7 @@ test('Static & privacy guards: TABLE_COLUMNS, zero console/emoji, 29 i18n keys a
   vm.runInNewContext(readRel('js/i18n.js'), i18nSandbox);
   const { I18n } = i18nSandbox;
 
-  const expected29Keys = [
+  const expectedKeys = [
     'common.undo',
     'quick_capture.add_task_placeholder',
     'quick_capture.add_goal_placeholder',
@@ -1817,6 +2538,8 @@ test('Static & privacy guards: TABLE_COLUMNS, zero console/emoji, 29 i18n keys a
     'quick_capture.next_week',
     'quick_capture.pick_date',
     'quick_capture.clear',
+    'quick_capture.clear_category',
+    'quick_capture.clear_due_date',
     'quick_capture.priority',
     'quick_capture.category',
     'quick_capture.new_category',
@@ -1825,6 +2548,8 @@ test('Static & privacy guards: TABLE_COLUMNS, zero console/emoji, 29 i18n keys a
     'quick_capture.hide_details',
     'quick_capture.pitfalls_optional',
     'quick_capture.remove_match',
+    'quick_capture.keep_date_as_text',
+    'quick_capture.keep_priority_as_text',
     'quick_capture.task_added',
     'quick_capture.goal_added',
     'quick_capture.note_saved',
@@ -1835,8 +2560,8 @@ test('Static & privacy guards: TABLE_COLUMNS, zero console/emoji, 29 i18n keys a
     'quick_capture.sheet_label_task',
     'quick_capture.sheet_label_goal'
   ];
-  assert.equal(expected29Keys.length, 29);
-  for (const key of expected29Keys) {
+  assert.equal(expectedKeys.length, 33);
+  for (const key of expectedKeys) {
     assert.ok(enJson[key] && enJson[key].trim().length > 0, `locales/en.json missing ${key}`);
     assert.ok(arJson[key] && arJson[key].trim().length > 0, `locales/ar.json missing ${key}`);
     assert.ok(/[\u0600-\u06FF]/.test(arJson[key]), `locales/ar.json ${key} must contain Arabic script`);
@@ -1844,10 +2569,10 @@ test('Static & privacy guards: TABLE_COLUMNS, zero console/emoji, 29 i18n keys a
     assert.equal(I18n.locales.ar[key], arJson[key], `js/i18n.js AR mismatch for ${key}`);
   }
 
-  // 5. sw.js CACHE_NAME === 'my-journey-v115' + ASSETS precaching & index.html script order
+  // 5. sw.js CACHE_NAME === 'my-journey-v595' + ASSETS precaching & index.html script order
   const swSrc = readRel('sw.js');
   const cacheMatch = swSrc.match(/const\s+CACHE_NAME\s*=\s*['"]([^'"]+)['"]/);
-  assert.ok(cacheMatch && cacheMatch[1] === 'my-journey-v115', 'sw.js CACHE_NAME must be my-journey-v115');
+  assert.ok(cacheMatch && cacheMatch[1] === 'my-journey-v595', 'sw.js CACHE_NAME must be my-journey-v595');
   assert.ok(swSrc.includes("'./js/quick-parse.js'"));
   assert.ok(swSrc.includes("'./js/quick-capture.js'"));
 

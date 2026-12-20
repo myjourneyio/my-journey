@@ -5,6 +5,315 @@
  * ============================================ */
 
 @media (max-width: 768px) {
+  #modal-ai-goal-planner {
+    padding-left: 0.5rem;
+    padding-right: 0.5rem;
+  }
+
+  #modal-ai-goal-planner > .modal-content {
+    width: 100% !important;
+  }
+
+  #modal-ai-goal-planner .modal-header {
+    padding: 0.65rem 0.75rem !important;
+    align-items: flex-start;
+  }
+
+  #modal-ai-goal-planner .modal-header > div:first-child {
+    flex: 1 1 auto;
+    min-width: 0;
+    align-items: flex-start !important;
+  }
+
+  #modal-ai-goal-planner .modal-header > div:first-child > div:first-child {
+    flex: 0 0 34px;
+  }
+
+  #modal-ai-goal-planner .modal-header > div:first-child > div:last-child {
+    min-width: 0;
+    overflow-wrap: break-word;
+  }
+
+  #modal-ai-goal-planner .modal-header > .modal-close {
+    flex: 0 0 auto;
+    min-width: 44px;
+    min-height: 44px;
+    margin-left: 0.4rem;
+  }
+
+  [dir="rtl"] #modal-ai-goal-planner .modal-header > .modal-close {
+    margin-left: 0;
+    margin-right: 0.4rem;
+  }
+
+  #modal-ai-goal-planner .modal-body {
+    padding-left: 1rem !important;
+    padding-right: 1rem !important;
+  }
+
+  #modal-ai-goal-planner .ai-goal-title-row {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 0.5rem !important;
+    padding-left: 0.5rem !important;
+    padding-right: 0.5rem !important;
+  }
+
+  #ai-goal-plan-title-input {
+    min-height: 44px;
+    padding-left: 0.5rem !important;
+    padding-right: 0.5rem !important;
+  }
+
+  #modal-ai-goal-planner .ai-goal-title-row > :last-child {
+    justify-self: start;
+    text-align: start !important;
+  }
+
+  #ai-goal-plan-milestones-list label {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  #ai-goal-plan-milestones-list label > input[type="checkbox"] {
+    flex-shrink: 0;
+  }
+
+  #ai-goal-plan-milestones-list label > span {
+    min-width: 0;
+    overflow-wrap: break-word;
+  }
+
+  #modal-ai-writing-preview {
+    padding-left: 0.5rem;
+    padding-right: 0.5rem;
+  }
+
+  #modal-ai-writing-preview > .modal-content {
+    width: 100% !important;
+  }
+
+  #modal-ai-writing-preview .modal-header {
+    padding: 0.65rem 0.75rem !important;
+    align-items: flex-start;
+  }
+
+  #modal-ai-writing-preview .modal-header > div:first-child {
+    flex: 1 1 auto;
+    min-width: 0;
+    align-items: flex-start !important;
+  }
+
+  #modal-ai-writing-preview .modal-header > div:first-child > div:first-child {
+    flex: 0 0 34px;
+  }
+
+  #modal-ai-writing-preview .modal-header > div:first-child > div:last-child {
+    min-width: 0;
+    overflow-wrap: break-word;
+  }
+
+  #modal-ai-writing-preview .modal-header > .modal-close {
+    flex: 0 0 auto;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  #modal-ai-writing-preview .modal-body {
+    padding: 0.75rem !important;
+  }
+
+  #modal-ai-actionable-tasks,
+  #modal-ai-organize-dump {
+    padding: 0.5rem;
+  }
+
+  #modal-ai-actionable-tasks > .modal-content,
+  #modal-ai-organize-dump > .modal-content {
+    width: 100% !important;
+    max-height: calc(100vh - 1rem);
+  }
+
+  #modal-ai-actionable-tasks .modal-header,
+  #modal-ai-actionable-tasks .modal-body,
+  #modal-ai-actionable-tasks .modal-footer,
+  #modal-ai-organize-dump .modal-header,
+  #modal-ai-organize-dump .modal-body,
+  #modal-ai-organize-dump .modal-footer {
+    padding: 0.6rem !important;
+  }
+
+  #modal-ai-actionable-tasks .modal-header,
+  #modal-ai-organize-dump .modal-header {
+    align-items: flex-start;
+    gap: 0.4rem;
+  }
+
+  #modal-ai-actionable-tasks .modal-header > div:first-child,
+  #modal-ai-organize-dump .modal-header > div:first-child {
+    min-width: 0;
+  }
+
+  #modal-ai-actionable-tasks .modal-header > div:first-child > div:first-child,
+  #modal-ai-organize-dump .modal-header > div:first-child > div:first-child {
+    display: none !important;
+  }
+
+  #modal-ai-actionable-tasks .modal-close,
+  #modal-ai-organize-dump .modal-close {
+    flex: 0 0 44px;
+  }
+
+  #modal-ai-actionable-tasks .modal-body > div:first-child {
+    margin-bottom: 0.5rem !important;
+  }
+
+  #modal-ai-organize-dump .ai-organize-review-empty,
+  #modal-ai-actionable-tasks .ai-task-review-empty {
+    padding: 0.5rem 0.75rem !important;
+  }
+
+  #modal-ai-organize-dump .ai-organize-review-empty > svg,
+  #modal-ai-actionable-tasks .ai-task-review-empty > svg {
+    width: 24px !important;
+    height: 24px !important;
+    margin-bottom: 0.25rem !important;
+  }
+
+  #modal-ai-organize-dump .modal-body > div:first-child {
+    margin-bottom: 0.5rem !important;
+    padding: 0.5rem !important;
+    overflow-wrap: break-word;
+  }
+
+  #modal-ai-organize-dump .modal-body > div:nth-child(2),
+  #modal-ai-organize-dump .modal-body > div:nth-child(2) > div {
+    flex-wrap: wrap;
+    gap: 0.35rem !important;
+  }
+
+  #modal-ai-organize-dump .modal-footer {
+    flex-direction: row !important;
+  }
+
+  #modal-ai-organize-dump .modal-footer > button {
+    width: auto !important;
+    min-width: 44px;
+    white-space: normal;
+  }
+
+  #modal-ai-organize-dump .ai-organize-item-card > div > div {
+    flex-wrap: wrap;
+  }
+
+  #modal-share-card .modal-body > .share-card-actions {
+      flex-wrap: wrap;
+      gap: 0 !important;
+      margin: -0.375rem;
+      min-width: 0;
+  }
+
+  #modal-share-card .share-card-actions > button {
+      box-sizing: border-box;
+      flex: 0 0 auto;
+      min-width: 44px;
+      min-height: 44px;
+      max-width: calc(100% - 0.75rem);
+      margin: 0.375rem;
+      height: auto;
+      white-space: normal;
+  }
+
+  #modal-share-card .share-card-actions > button > span {
+      min-width: 0;
+      max-width: 100%;
+      white-space: normal;
+      overflow-wrap: break-word;
+      word-break: break-word;
+  }
+
+  #modal-share-card .share-card-actions > button > :first-child {
+      flex-shrink: 0;
+  }
+
+  #share-card-footer {
+    flex-wrap: wrap;
+  }
+
+  #share-card-footer > div:first-child,
+  #share-card-footer > #share-card-url {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: break-word;
+  }
+
+  #share-card-footer > div:first-child {
+    flex-wrap: wrap;
+    gap: 0 !important;
+  }
+
+  #share-card-footer > div:first-child > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  #share-card-footer > div:first-child > * + * {
+    -webkit-margin-start: 6px;
+    margin-inline-start: 6px;
+  }
+
+  #share-card-footer > #share-card-url {
+    direction: ltr;
+    unicode-bidi: isolate;
+  }
+
+  .share-card-palette-panel {
+    padding: 10px 12px !important;
+    gap: 8px !important;
+  }
+
+  .share-card-palette-panel .share-card-palette-group,
+  .share-card-palette-panel .share-card-art-group,
+  .share-card-palette-panel #share-card-themes {
+    gap: 6px !important;
+  }
+
+  .share-card-palette-group,
+  .share-card-art-group,
+  #share-card-themes {
+    flex-wrap: wrap;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  #share-card-themes > .share-theme-dot {
+    flex-shrink: 0;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .share-card-art-group > .btn {
+    box-sizing: border-box;
+    min-width: 44px;
+    min-height: 44px;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .mobile-fab.calendar-active,
+  #section-calendar .empty-state-cta[data-empty-action="add-event"] {
+    display: none !important;
+  }
+
+  #calendar-mobile-add {
+    display: inline-flex;
+    min-width: 44px;
+    min-height: 44px;
+    max-width: 100%;
+    white-space: normal;
+  }
+
   html, body {
     overflow-x: clip !important;
     max-width: 100% !important;
@@ -14,6 +323,21 @@
     .app-container {
       overflow-x: hidden !important;
     }
+  }
+
+  /* Calendar: keep intrinsic field widths from expanding the grid tracks. */
+  #event-form-panel > .responsive-form-grid-pair > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  #event-form-panel #ev-date {
+    padding-left: 0.25rem;
+    padding-right: 0.25rem;
+  }
+
+  #event-form-panel > .responsive-form-grid-pair + div {
+    flex-wrap: wrap;
   }
 
   /* --------------------------------------------
@@ -48,13 +372,21 @@
 
   .mobile-header {
     height: calc(56px + env(safe-area-inset-top, 0px));
-    padding: env(safe-area-inset-top, 0px) 1rem 0 1rem;
+    padding: env(safe-area-inset-top, 0px) 8px 0;
     position: sticky;
     top: 0;
     z-index: 90;
     background: var(--bg-secondary);
     border-bottom: 1px solid var(--border);
     box-sizing: border-box;
+  }
+
+  /* Override the inline nowrap for English. Two 25px lines fit at Extra Large. */
+  .mobile-header .logo-text:lang(en) {
+    white-space: normal !important;
+    overflow-wrap: normal;
+    word-break: normal;
+    line-height: 1;
   }
 
   .mobile-header > div:last-child {
@@ -131,6 +463,9 @@
     transform: translateY(100%);
     opacity: 0;
     pointer-events: none;
+    visibility: hidden;
+    transition: transform var(--motion-in, 200ms) var(--ease-in-out, cubic-bezier(0.4, 0, 0.2, 1)),
+      opacity var(--motion-out, 180ms) ease, visibility 0s linear var(--motion-in, 200ms);
   }
 
   /* Toasts and in-app reminder fallbacks sit above the tab bar across inline gutters. */
@@ -157,6 +492,11 @@
   body.qc-sheet-open .toast-container,
   body.qc-sheet-open .toast-container.toast-inline-start {
     bottom: calc(var(--kb-inset, 0px) + min(calc(var(--qc-sheet-h, 240px) + 12px), calc(var(--vvh, 100dvh) - 120px - env(safe-area-inset-top, 0px)))) !important;
+  }
+
+  html.kb-open body.qc-sheet-open #toast-container.qc-undo-above-sheet {
+    top: var(--qc-undo-top);
+    bottom: auto !important;
   }
 
   .toast {
@@ -195,14 +535,15 @@
   }
 
   .mobile-tab-bar .tab-item {
-    flex: 1;
+    /* Share spare width after sizing each translated label at the selected font. */
+    flex: 1 1 auto;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     min-height: 48px;
     min-width: 44px;
-    padding: 0.35rem 0.2rem;
+    padding: 0.35rem 2px;
     background: none;
     border: none;
     color: var(--text-secondary);
@@ -221,8 +562,9 @@
 
   .mobile-tab-bar .tab-item span {
     max-width: 100%;
-    overflow-wrap: break-word;
-    overflow-wrap: anywhere;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     text-align: center;
   }
 
@@ -323,21 +665,26 @@
     min-height: 44px;
   }
 
-  .card-grid .stat-card h3 {
+  .card-grid .stat-card h3,
+  .card-grid .stat-card .dashboard-summary-count {
     font-size: 1.25rem !important;
     line-height: 1.2;
   }
 
-  .card-grid .stat-card p {
+  .card-grid .stat-card p,
+  .card-grid .stat-card .dashboard-summary-caption {
     font-size: 0.75rem !important;
   }
 
-  .card-grid .stat-card div:first-child {
+  .card-grid .stat-card div:first-child,
+  .card-grid .stat-card .dashboard-summary-icon {
     padding: 0.625rem !important;
   }
 
   .card-grid .stat-card div:first-child i,
-  .card-grid .stat-card div:first-child svg {
+  .card-grid .stat-card div:first-child svg,
+  .card-grid .stat-card .dashboard-summary-icon i,
+  .card-grid .stat-card .dashboard-summary-icon svg {
     width: 18px;
     height: 18px;
   }
@@ -494,6 +841,37 @@
     box-sizing: border-box;
   }
 
+  .tasks-swipe-row > .dashboard-task-preview,
+  .goals-swipe-row > .dashboard-goal-preview {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    font: inherit;
+    color: inherit;
+    text-align: inherit;
+  }
+
+  .habits-swipe-row > .dashboard-habit-preview {
+    font: inherit;
+    color: inherit;
+    text-align: inherit;
+  }
+
+  .dashboard-habit-preview .dashboard-habit-title {
+    font-family: var(--font-heading);
+    font-weight: 700;
+    line-height: 1.2;
+    color: var(--text-primary);
+  }
+
+  .habits-swipe-row > .dashboard-habit-preview:focus,
+  .tasks-swipe-row > .dashboard-task-preview:focus,
+  .goals-swipe-row > .dashboard-goal-preview:focus {
+    outline: 2px solid currentColor;
+    outline-offset: -4px;
+  }
+
   /* Main Notes section: Keep-style columns. List view stays a single column. */
   #section-braindump .braindump-grid:not(.braindump-list-view) {
     display: flex !important;
@@ -537,6 +915,29 @@
     display: flex !important;
   }
 
+  /* Leave room for the fixed FAB and tab bar in both Notes views. */
+  @media (max-height: 640px) {
+    #section-braindump .notes-empty-create {
+      -webkit-padding-before: 8px;
+      padding-block-start: 8px;
+      gap: 0;
+    }
+
+    #section-braindump .notes-empty-create > .empty-state-icon {
+      display: none;
+    }
+
+    #section-braindump .notes-empty-create > .empty-state-subtitle {
+      -webkit-margin-before: 0.25rem;
+      margin-block-start: 0.25rem;
+    }
+
+    #section-braindump .notes-empty-create > .empty-state-cta {
+      -webkit-margin-before: 0.5rem;
+      margin-block-start: 0.5rem;
+    }
+  }
+
   #section-braindump .braindump-grid:not(.braindump-list-view) .braindump-card {
     padding: 0.75rem !important;
     border-radius: 12px !important;
@@ -562,7 +963,7 @@
     min-height: 0;
   }
 
-  #section-braindump .braindump-grid:not(.braindump-list-view) .braindump-card-top:not(:has(.braindump-pin-badge)) {
+  #section-braindump .braindump-grid:not(.braindump-list-view) .braindump-bin-card > .braindump-card-top:not(:has(.braindump-pin-badge)) {
     height: 0 !important;
     margin: 0 !important;
     overflow: visible !important;
@@ -647,6 +1048,28 @@
     z-index: 6;
   }
 
+  /* In the mobile Notes list, title and pin lead; the snippet sits below. */
+  #section-braindump .braindump-list-item:not(.braindump-bin-card) .list-item-title {
+    flex: 1 1 0%;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: break-word;
+    line-height: 1.5;
+    max-height: 3em;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  #section-braindump .braindump-list-item:not(.braindump-bin-card) .list-pin-indicator {
+    align-self: flex-start;
+    margin-top: 0.35em;
+  }
+
+  #section-braindump .braindump-list-item:not(.braindump-bin-card) .list-item-snippet {
+    flex: 0 0 100%;
+  }
+
   #section-braindump .braindump-list-view .list-item-actions .btn-icon {
     width: 44px !important;
     height: 44px !important;
@@ -654,12 +1077,19 @@
     min-height: 44px !important;
   }
 
-  #section-braindump .braindump-grid:not(.braindump-list-view) .braindump-card h3,
-  #section-braindump .braindump-grid:not(.braindump-list-view) .braindump-card .braindump-content,
-  #section-braindump .braindump-grid:not(.braindump-list-view) .braindump-card .braindump-checklist-preview,
+  /* Reserve the fixed More target in the top row, not beside every line. */
+  #section-braindump .braindump-grid:not(.braindump-list-view) .braindump-card:not(.braindump-bin-card) > .braindump-card-top {
+    min-height: calc(44px - 0.75rem);
+    padding-right: 48px;
+    box-sizing: border-box;
+  }
+
+  #section-braindump .braindump-grid:not(.braindump-list-view) .braindump-bin-card h3,
+  #section-braindump .braindump-grid:not(.braindump-list-view) .braindump-bin-card .braindump-content,
+  #section-braindump .braindump-grid:not(.braindump-list-view) .braindump-bin-card .braindump-checklist-preview,
   #section-braindump .braindump-grid:not(.braindump-list-view) .braindump-pin-badge,
-  #section-braindump .braindump-grid:not(.braindump-list-view) .braindump-card .braindump-card-meta,
-  #section-braindump .braindump-grid:not(.braindump-list-view) .braindump-card > div:last-child {
+  #section-braindump .braindump-grid:not(.braindump-list-view) .braindump-bin-card .braindump-card-meta,
+  #section-braindump .braindump-grid:not(.braindump-list-view) .braindump-bin-card > div:last-child {
     padding-right: 48px;
     padding-left: 0;
   }
@@ -745,6 +1175,40 @@
     display: none !important;
   }
 
+  /* Let Notes modes wrap as a unit before filters need to scroll. */
+  #section-braindump .filter-bar {
+    flex-wrap: wrap !important;
+    overflow: visible !important;
+  }
+
+  #section-braindump .filter-bar > [role="tablist"] {
+    width: auto !important;
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  #section-braindump .filter-bar > [role="tablist"]:first-child {
+    overflow-x: auto;
+    padding: 4px;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  #section-braindump .filter-bar > [role="tablist"]:first-child::-webkit-scrollbar {
+    display: none;
+  }
+
+  #section-braindump .filter-bar > .view-toggle-container {
+    position: static;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+  }
+
+  #section-braindump .filter-bar button:focus {
+    outline: 2px solid currentColor;
+    outline-offset: -3px;
+  }
+
   .filter-bar .btn,
   .filter-bar button,
   .filter-bar .filter-btn {
@@ -753,6 +1217,73 @@
     min-width: 44px !important;
     min-height: 44px !important;
     touch-action: manipulation;
+  }
+
+  #section-goals .filter-bar {
+    flex-wrap: wrap !important;
+    overflow: visible !important;
+    white-space: normal !important;
+  }
+
+  #section-goals .filter-bar .filter-btn {
+    padding-left: 0.5rem;
+    padding-right: 0.5rem;
+  }
+
+  @media (max-height: 600px) {
+    #section-tasks .task-list > .empty-state-block {
+      padding: 4px 8px;
+      gap: 4px;
+    }
+
+    #section-tasks .task-list > .empty-state-block > .empty-state-icon[aria-hidden="true"] {
+      display: none;
+    }
+
+    #section-tasks .task-list > .empty-state-block > .empty-state-cta {
+      margin-top: 0;
+    }
+
+    #section-goals .card-grid > .empty-state-block {
+      padding: 4px 0;
+      gap: 4px;
+    }
+
+    #section-goals .card-grid > .empty-state-block > .empty-state-icon[aria-hidden="true"] {
+      display: none;
+    }
+  }
+
+  /* Keep the two full-width Tasks groups on separate lines. In a single
+     flex row the status buttons can overflow their group underneath Sort. */
+  #section-tasks .filter-bar {
+    display: block !important;
+    overflow: visible !important;
+    white-space: normal !important;
+  }
+
+  #section-tasks .filter-bar > [role="tablist"] {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-gap: 0.5rem !important;
+    margin-bottom: 0.5rem;
+  }
+
+  #section-tasks .filter-btn {
+    padding-left: 0.5rem;
+    padding-right: 0.5rem;
+    white-space: normal;
+  }
+
+  #section-tasks .filter-bar .themed-select,
+  #section-tasks .filter-bar .themed-select-trigger {
+    width: 100% !important;
+  }
+
+  #section-tasks .filter-bar .themed-select-value {
+    white-space: normal;
+    overflow-wrap: break-word;
+    overflow: visible;
   }
 
   /* --------------------------------------------
@@ -817,6 +1348,12 @@
 
   .task-item {
     padding: 0.875rem !important;
+  }
+
+  /* Keep the native hit box stationary through the compatibility click. */
+  .task-item.card:active,
+  .task-item .task-checkbox:active {
+    transform: none;
   }
 
   .task-checkbox {
@@ -943,6 +1480,116 @@
     align-items: stretch !important;
   }
 
+  #modal-folder-form {
+    padding: 8px;
+  }
+
+  #modal-folder-form .folder-modal-content {
+    width: 100% !important;
+    padding: 12px !important;
+    max-height: calc(100vh - 16px);
+    max-height: calc(100dvh - 16px);
+  }
+
+  #modal-folder-form .modal-close {
+    top: 8px;
+    right: 8px;
+  }
+
+  [dir="rtl"] #modal-folder-form .modal-close {
+    inset-inline-start: 8px !important;
+  }
+
+  #modal-folder-form .folder-modal-header {
+    padding-right: 48px;
+    gap: 8px;
+    margin-bottom: 0.75rem;
+  }
+
+  #modal-folder-form .folder-modal-header > div:last-child {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  /* Keep the name and actions usable when the mobile Folder dialog shrinks. */
+  .kb-open #modal-folder-form .folder-modal-content {
+    box-sizing: border-box;
+    padding: 8px 12px !important;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  .kb-open #modal-folder-form .folder-modal-header {
+    flex: 0 0 auto;
+    min-height: 44px;
+    margin: 0;
+    padding: 0 44px;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+  }
+
+  .kb-open #modal-folder-form .folder-modal-icon-badge,
+  .kb-open #modal-folder-form .folder-modal-subtitle {
+    display: none;
+  }
+
+  .kb-open #modal-folder-form .modal-close {
+    top: 8px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .kb-open #modal-folder-form .folder-modal-body {
+    flex: 1 1 auto;
+    min-height: 68px;
+    margin: 0;
+    padding: 0 5px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .kb-open #modal-folder-form .folder-input-label {
+    margin-bottom: 2px;
+    line-height: 1.2;
+  }
+
+  .kb-open #modal-folder-form .folder-input-wrapper {
+    margin-bottom: 8px;
+  }
+
+  .kb-open #modal-folder-form .folder-styled-input {
+    box-sizing: border-box;
+    min-height: 44px;
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+
+  .kb-open #modal-folder-form .folder-modal-footer {
+    flex: 0 0 auto;
+    padding-top: 4px;
+    gap: 0;
+  }
+
+  .kb-open #modal-folder-form .folder-modal-footer button {
+    flex: 1 1 0%;
+    min-width: 0;
+    min-height: 44px;
+    padding: 6px 8px;
+    justify-content: center;
+    white-space: normal;
+  }
+
+  .kb-open #modal-folder-form .folder-modal-cancel-btn {
+    margin-right: 8px;
+  }
+
+  [dir="rtl"].kb-open #modal-folder-form .folder-modal-cancel-btn {
+    margin-right: 0;
+    margin-left: 8px;
+  }
+
   #modal-view-braindump .braindump-view-modal-content {
     width: 100% !important;
     max-width: 100% !important;
@@ -1002,6 +1649,15 @@
     line-height: 1.3 !important;
     color: var(--text-primary) !important;
     min-height: 44px;
+    min-width: 0;
+    text-overflow: ellipsis;
+  }
+
+  #view-braindump-title:focus {
+    text-overflow: clip;
+    outline: 2px solid var(--accent-primary) !important;
+    outline-offset: 2px;
+    border-radius: var(--radius-xs);
   }
 
   #modal-view-braindump #view-braindump-title::placeholder {
@@ -1024,6 +1680,11 @@
     overflow-y: auto !important;
     display: flex !important;
     flex-direction: column !important;
+  }
+
+  /* Keep browser scroll anchoring from competing with the checklist row reveal. */
+  :root.kb-open #modal-view-braindump.active[data-type="checklist"] .modal-body.checklist-row-reflow {
+    overflow-anchor: none;
   }
 
   #modal-view-braindump #view-braindump-editor-container {
@@ -1220,23 +1881,27 @@
   }
 
   #modal-view-braindump .note-sheet-footer-actions {
-    gap: 4px;
+    gap: 2px;
     flex-shrink: 0;
   }
 
   #modal-view-braindump #view-folder-dropdown-container {
     min-width: 0;
-    flex: 1 1 auto;
+    /* Reserve room for the folder controls, not the intrinsic folder-name width. */
+    flex: 1 1 72px;
   }
 
   #modal-view-braindump #view-folder-dropdown-trigger {
-    min-width: 0;
+    min-width: 44px;
     max-width: 100%;
+    gap: 2px;
+    padding: 6px 5px;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
   #modal-view-braindump .ql-toolbar {
+    flex-shrink: 0 !important;
     flex-wrap: nowrap !important;
     overflow-x: auto !important;
     overflow-y: hidden !important;
@@ -1251,6 +1916,11 @@
     padding: 6px 0 !important;
     -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
+  }
+
+  #modal-view-braindump .ql-toolbar.ql-background-open {
+    overflow-x: visible !important;
+    overflow-y: visible !important;
   }
 
   #modal-view-braindump .ql-toolbar::-webkit-scrollbar {
@@ -1274,7 +1944,7 @@
     flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
-    gap: 0.5rem;
+    gap: 4px;
     z-index: 10;
     transform: translateY(calc(-1 * var(--kb-inset, 0px)));
     transition: none !important;
@@ -1353,9 +2023,9 @@
   #add-task-btn,
   #add-goal-btn,
   .braindump-quick-add-card,
-  #section-dashboard .dashboard-block button[data-navigate="tasks"],
-  #section-dashboard .dashboard-block button[data-navigate="goals"],
-  #section-dashboard .dashboard-block button[data-navigate="progress"] {
+  #section-dashboard .dashboard-block button[data-navigate="tasks"]:not(.dashboard-task-preview),
+  #section-dashboard .dashboard-block button[data-navigate="goals"]:not(.dashboard-goal-preview),
+  #section-dashboard .dashboard-block button[data-navigate="progress"]:not(.dashboard-habit-preview) {
     display: none !important;
   }
 
@@ -1390,7 +2060,13 @@
 
   .mobile-create-menu {
     position: fixed;
+    /* Follow the FAB above the tab bar, leaving 8px clear at both ends. */
+    --create-bottom: calc(56px + env(safe-area-inset-bottom, 0px) + 16px + var(--toast-stack-h, 0px) + 56px + 8px);
+    --create-top: calc(56px + env(safe-area-inset-top, 0px) + 8px);
     bottom: calc(56px + env(safe-area-inset-bottom, 0px) + 16px + 56px + 8px);
+    bottom: var(--create-bottom);
+    max-height: calc(100vh - var(--create-top) - var(--create-bottom));
+    overflow-y: auto;
     inset-inline-end: 16px;
     z-index: 97;
     background: var(--bg-secondary);
@@ -1410,6 +2086,12 @@
     transition: transform var(--motion-out, 150ms) var(--ease-in-out, cubic-bezier(0.3, 0, 1, 1)), opacity var(--motion-out, 150ms) var(--ease-in-out, cubic-bezier(0.3, 0, 1, 1)), visibility 0s linear var(--motion-out, 150ms);
   }
 
+  @supports (height: 100dvh) {
+    .mobile-create-menu {
+      max-height: calc(100dvh - var(--create-top) - var(--create-bottom));
+    }
+  }
+
   [dir="rtl"] .mobile-create-menu {
     transform-origin: bottom left;
   }
@@ -1419,10 +2101,13 @@
     pointer-events: auto;
     visibility: visible;
     transform: scale(1) translateY(0);
-    transition: transform var(--motion-in, 200ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1)), opacity var(--motion-in, 200ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1)), visibility 0s linear 0s;
+    transition: transform var(--motion-in, 200ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1)), opacity var(--motion-in, 200ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1)), visibility 0s linear 0s,
+      bottom var(--motion-in, 200ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1)),
+      max-height var(--motion-in, 200ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1));
   }
 
   .mobile-create-menu .create-menu-item {
+    flex-shrink: 0;
     opacity: 0;
     transform: translateY(6px);
   }
@@ -1508,13 +2193,25 @@
     flex-shrink: 0;
     gap: 0.5rem !important;
     max-height: 60%;
-    overflow-y: auto;
-    overflow-x: hidden;
+    overflow: hidden;
   }
 
   .search-header > div:first-child {
     gap: 0.5rem;
     min-width: 0;
+    flex: 0 0 auto;
+  }
+
+  .search-header-controls {
+    flex: 0 1 auto;
+    min-height: 0;
+    gap: 0.5rem;
+    /* Leave room for focus rings without moving control content. */
+    width: calc(100% + 8px);
+    margin: 0 -4px;
+    padding: 0 4px;
+    overflow-y: auto;
+    overflow-x: hidden;
   }
 
   .search-header > div:first-child > i,
@@ -1688,6 +2385,10 @@
     height: 44px;
   }
 
+  .goal-milestone-label {
+    min-height: 44px;
+  }
+
   .switch,
   input.ms-checkbox,
   #ai-search-toggle,
@@ -1783,7 +2484,7 @@
   #modal-settings .modal-settings-footer {
     min-height: 56px !important;
     flex-direction: row !important;
-    flex-wrap: nowrap !important;
+    flex-wrap: wrap;
     align-items: center !important;
     justify-content: space-between !important;
     padding: 6px 12px calc(6px + env(safe-area-inset-bottom, 0px)) !important;
@@ -1791,12 +2492,37 @@
 
   #modal-settings .modal-settings-footer > * {
     width: auto !important;
+    min-width: 0;
+    max-width: 100%;
   }
 
   #cancel-settings-btn,
   #save-settings-btn {
     min-height: 44px !important;
     height: 44px !important;
+  }
+
+  @media (max-width: 480px) {
+    #modal-settings .modal-settings-actions {
+      display: grid;
+      flex-basis: 100%;
+      grid-template-columns: minmax(44px, 2fr) minmax(44px, 3fr);
+      grid-column-gap: 8px;
+      align-items: stretch;
+    }
+
+    #cancel-settings-btn,
+    #save-settings-btn {
+      height: auto !important;
+      white-space: normal;
+      line-height: 1.4;
+      padding: 8px;
+      overflow-wrap: break-word;
+    }
+
+    #save-settings-text {
+      min-width: 0;
+    }
   }
 
   .theme-choice-grid {
@@ -1922,10 +2648,33 @@
     padding-bottom: 12px;
   }
 
+  .kb-open .quick-capture-sheet .qc-sheet-options {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .kb-open .qc-sheet-options > * {
+    flex-shrink: 0;
+  }
+
+  .kb-open .qc-sheet-options .qc-details-panel {
+    max-height: none;
+    overflow: visible;
+  }
+
   .qc-sheet-close,
   .qc-add-btn {
     min-width: 44px !important;
     min-height: 44px !important;
+  }
+
+  #quick-capture-sheet .qc-add-btn {
+    padding: 0 0.55rem;
+  }
+
+  #quick-capture-sheet .qc-add-btn > [aria-hidden="true"] {
+    display: none;
   }
 
   .qc-title-input,
@@ -1984,6 +2733,36 @@
     bottom: 58px;
   }
 
+  .kb-open .quick-capture-sheet > .qc-sheet-options > .qc-sheet-options-popover-open {
+    position: static;
+    align-self: stretch;
+    width: auto;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    overflow: visible;
+  }
+
+  /* Keep Task controls at their full size when the keyboard is closed. */
+  html:not(.kb-open) .quick-capture-sheet[data-qc-kind="task"] > .qc-sheet-options {
+    min-height: 0;
+  }
+
+  html:not(.kb-open) .quick-capture-sheet[data-qc-kind="task"] > .qc-sheet-options > :not(.qc-popover) {
+    flex-shrink: 0;
+  }
+
+  /* The optional menus must not cover the writing row or the chips. */
+  html:not(.kb-open) .quick-capture-sheet[data-qc-kind="task"] > .qc-sheet-options > .qc-popover,
+  html:not(.kb-open) .quick-capture-sheet[data-qc-kind="goal"] > .qc-sheet-options > .qc-popover {
+    position: static;
+    align-self: stretch;
+    width: auto;
+    max-width: none;
+    margin: 0;
+    min-height: 0;
+  }
+
   .qc-popover-option {
     min-height: 44px !important;
     padding: 10px 12px;
@@ -2001,6 +2780,20 @@
     padding-inline-end: 2px;
   }
 
+  /* Keep the Goal details scroller inside the space left by the fixed controls. */
+  html:not(.kb-open) .quick-capture-sheet[data-qc-kind="goal"] > .qc-sheet-options {
+    min-height: 0;
+  }
+
+  html:not(.kb-open) .quick-capture-sheet[data-qc-kind="goal"] > .qc-sheet-options > .qc-chips-row {
+    flex-shrink: 0;
+  }
+
+  html:not(.kb-open) .quick-capture-sheet[data-qc-kind="goal"] > .qc-sheet-options > .qc-details-panel {
+    min-height: 0;
+    max-height: none;
+  }
+
   .qc-details-panel .remove-ms-btn {
     min-width: 44px !important;
     min-height: 44px !important;
@@ -2010,5 +2803,34 @@
     min-height: 44px;
     padding: 0.4rem 0.85rem;
     font-size: 0.85rem;
+  }
+
+  @media (max-height: 560px) {
+    /* Keep the writing row fixed while all Task options share one scroll area. */
+    html:not(.kb-open) .quick-capture-sheet[data-qc-kind="task"] > .qc-sheet-options {
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+
+    html:not(.kb-open) .quick-capture-sheet[data-qc-kind="task"] > .qc-sheet-options > .qc-popover {
+      flex-shrink: 0;
+      max-height: none;
+      overflow-y: visible;
+    }
+  }
+
+  @media (max-height: 420px) {
+    /* Avoid squeezing the Goal menu and details into separate, tiny scroll areas. */
+    html:not(.kb-open) .quick-capture-sheet[data-qc-kind="goal"] > .qc-sheet-options {
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+
+    html:not(.kb-open) .quick-capture-sheet[data-qc-kind="goal"] > .qc-sheet-options > .qc-popover,
+    html:not(.kb-open) .quick-capture-sheet[data-qc-kind="goal"] > .qc-sheet-options > .qc-details-panel {
+      flex-shrink: 0;
+      max-height: none;
+      overflow-y: visible;
+    }
   }
 }

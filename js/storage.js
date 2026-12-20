@@ -913,6 +913,7 @@ window.MJStorage = (function() {
             });
             setData(key, existing);
           } else {
+            if (key === 'mj_journal' && window.Journal && window.Journal.discardDraft) window.Journal.discardDraft();
             setData(key, stampRestoredItems(incoming, nowIso));
           }
           isValid = true;
@@ -995,6 +996,7 @@ window.MJStorage = (function() {
     LOCAL_COLLECTION_KEYS.forEach(key => {
       cache[key] = [];
     });
+    if (window.Journal && window.Journal.discardDraft) window.Journal.discardDraft();
   }
 
   function listObjectStoreNames(db) {

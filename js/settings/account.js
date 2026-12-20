@@ -60,26 +60,41 @@ window.SettingsAccount = (function() {
     if (syncText) syncText.textContent = t('settings.sync_syncing');
 
     try {
-      if (window.Auth && window.Auth.syncBidirectional) {
-        await window.Auth.syncBidirectional();
-      } else {
-        if (window.Auth && window.Auth.uploadToCloud) {
-          await window.Auth.uploadToCloud();
+      let success = false;
+      try {
+        if (window.Auth && typeof window.Auth.syncBidirectional === 'function') {
+          const result = await window.Auth.syncBidirectional();
+          success = Boolean(result && result.success === true);
+        } else {
+          const upload = window.Auth && typeof window.Auth.uploadToCloud === 'function'
+            ? await window.Auth.uploadToCloud() : null;
+          const download = window.Auth && typeof window.Auth.syncFromCloud === 'function'
+            ? await window.Auth.syncFromCloud() : null;
+          success = Boolean(upload && upload.success === true && download && download.success === true);
         }
-        if (window.Auth && window.Auth.syncFromCloud) {
-          await window.Auth.syncFromCloud();
+      } catch (err) {
+        console.error('Cloud sync error:', err);
+      }
+      if (!success) {
+        if (window.App && typeof window.App.showToast === 'function') {
+          window.App.showToast(t('sync.retry_needed'), 'error');
         }
+        return;
       }
-      localStorage.setItem('mj_last_sync', new Date().toISOString());
-      updateSyncStatusDisplay();
-      updateStorageDisplay();
-      if (window.App && window.App.showToast) {
-        window.App.showToast('Cloud sync completed successfully', 'success');
-      }
-    } catch (err) {
-      console.error('Cloud sync error:', err);
-      if (window.App && window.App.showToast) {
-        window.App.showToast('Sync failed: ' + (err.message || 'Network error'), 'error');
+
+      try {
+        localStorage.setItem('mj_last_sync', new Date().toISOString());
+      } catch (err) { console.warn('Could not refresh local sync details'); }
+      try {
+        updateSyncStatusDisplay();
+      } catch (err) { console.warn('Could not refresh local sync details'); }
+      try {
+        if (window.Settings && typeof window.Settings.updateStorageDisplay === 'function') {
+          await window.Settings.updateStorageDisplay();
+        }
+      } catch (err) { console.warn('Could not refresh local sync details'); }
+      if (window.App && typeof window.App.showToast === 'function') {
+        window.App.showToast(t('sync.sync_success_toast'), 'success');
       }
     } finally {
       if (syncBtn) syncBtn.disabled = false;

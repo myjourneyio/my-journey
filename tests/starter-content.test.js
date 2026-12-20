@@ -137,7 +137,25 @@ test('seeds once on empty store and creates all required starter items', async (
 
   assert.strictEqual(StarterContent.isSeeded(), false);
 
-  const seeded = await StarterContent.init();
+  // Jan 31 at 23:59 in Los Angeles is already Feb 1 in UTC.
+  const originalTZ = process.env.TZ;
+  const RealDate = global.Date;
+  const fixedNow = RealDate.parse('2025-02-01T07:59:00Z');
+  let seeded;
+  try {
+    process.env.TZ = 'America/Los_Angeles';
+    global.Date = class extends RealDate {
+      constructor(...args) {
+        super(...(args.length ? args : [fixedNow]));
+      }
+      static now() { return fixedNow; }
+    };
+    seeded = await StarterContent.init();
+  } finally {
+    global.Date = RealDate;
+    if (originalTZ === undefined) delete process.env.TZ;
+    else process.env.TZ = originalTZ;
+  }
   assert.strictEqual(seeded, true, 'init() must return true on fresh empty store');
   assert.strictEqual(StarterContent.isSeeded(), true);
   assert.strictEqual(env.localStorageMock.getItem('starterSeeded'), 'true');
@@ -192,9 +210,7 @@ test('seeds once on empty store and creates all required starter items', async (
   assert.strictEqual(events.length, 1, 'Must seed 1 event');
   assert.strictEqual(events[0].isStarter, true);
   assert.strictEqual(events[0].title, 'Plan my week');
-  const tomorrow = new Date();
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  assert.strictEqual(events[0].date, tomorrow.toISOString().split('T')[0]);
+  assert.strictEqual(events[0].date, '2025-02-01');
 
   // Verify banner state
   assert.strictEqual(StarterContent.hasStarterItems(), true);
@@ -816,5 +832,5 @@ test('index.html loads starter-content.js and sw.js precaches it with bumped CAC
 
   assert.ok(html.includes('<script src="js/starter-content.js"></script>'), 'index.html must include script tag');
   assert.ok(sw.includes("'./js/starter-content.js'"), 'sw.js ASSETS must include ./js/starter-content.js');
-  assert.ok(sw.includes("const CACHE_NAME = 'my-journey-v115';"), 'sw.js CACHE_NAME must be my-journey-v115');
+  assert.ok(sw.includes("const CACHE_NAME = 'my-journey-v595';"), 'sw.js CACHE_NAME must be my-journey-v595');
 });

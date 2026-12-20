@@ -34,6 +34,29 @@ window.Tasks = (function() {
     return key ? t(key, cat) : cat;
   }
 
+  function getDueDateLabel(value) {
+    if (typeof value !== 'string') return value;
+    return window.Calendar && typeof window.Calendar.getDateLabel === 'function'
+      ? window.Calendar.getDateLabel(value) || value : value;
+  }
+
+  function getTaskDueDay(value) {
+    // Date-only strings already compare as local civil days. Normalize supported older timestamps.
+    if (typeof value !== 'string' || !value.includes('T')) return value;
+    return window.Calendar && typeof window.Calendar.getCalendarDateKey === 'function'
+      ? window.Calendar.getCalendarDateKey(value) || value : value;
+  }
+
+  function compareTaskDueDates(a, b) {
+    const calendar = window.Calendar;
+    if (calendar && typeof calendar.getCalendarDateKey === 'function') {
+      const dayA = calendar.getCalendarDateKey(a.dueDate);
+      const dayB = calendar.getCalendarDateKey(b.dueDate);
+      if (dayA && dayB && dayA !== dayB) return dayA < dayB ? -1 : 1;
+    }
+    return new Date(a.dueDate) - new Date(b.dueDate);
+  }
+
   function translateStatus(status) {
     if (status === 'todo') return t('tasks.status_todo', 'Todo');
     if (status === 'in-progress') return t('tasks.filter_inprogress', 'In Progress');
@@ -68,6 +91,16 @@ window.Tasks = (function() {
   }
 
   let currentFilter = 'all'; // all, todo, in-progress, done
+  let filterRevision = 0;
+
+  function selectFilter(filter) {
+    if (currentFilter !== filter) filterRevision++;
+    currentFilter = filter;
+  }
+
+  function leaveSection() {
+    filterRevision++;
+  }
   let currentSort = 'dueDate'; // dueDate, priority, createdAt
   let editingId = null;
 
@@ -77,7 +110,7 @@ window.Tasks = (function() {
     'group-tasks-done': false
   };
   let groupExpandedState = new Map(Object.entries(DEFAULT_GROUP_EXPANDED));
-  let pendingFocusTaskId = null;
+  let pendingCheckboxFocus = null;
   let skipNextDomSync = false;
 
   function isGroupExpanded(groupId) {
@@ -163,6 +196,22 @@ window.Tasks = (function() {
     return null;
   }
 
+  function restoreMobileCheckboxFocus(checkbox) {
+    const group = checkbox && checkbox.closest('.mobile-group-items');
+    const groupId = group ? group.id : 'group-tasks-done';
+    const target = [
+      checkbox,
+      container.querySelector(`.mobile-group-header[data-target="${groupId}"]`),
+      container.querySelector('.filter-btn[aria-selected="true"]'),
+      container.querySelector('.empty-state-cta'),
+      container.querySelector('#add-task-btn')
+    ].find(el => el && !el.disabled && el.getClientRects().length &&
+      window.getComputedStyle(el).visibility === 'visible');
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+
   function enhanceSelects() {
     if (typeof window !== 'undefined' && window.ThemedSelect && typeof window.ThemedSelect.enhance === 'function') {
       window.ThemedSelect.enhance(container);
@@ -193,7 +242,171 @@ window.Tasks = (function() {
     }
   }
 
-  function saveTaskFromForm() {
+  function recordInitialTaskValues(controls) {
+    controls.forEach(function (control) {
+      if (control && typeof control.setAttribute === 'function') {
+        control.setAttribute('data-initial-task-value', control.value);
+      }
+    });
+  }
+
+  function taskValueChanged(control) {
+    const initial = control && typeof control.getAttribute === 'function'
+      ? control.getAttribute('data-initial-task-value')
+      : null;
+    return typeof initial !== 'string' || control.value !== initial;
+  }
+
+  function revealReturnedTaskContext(card, pencil, keyboardCancel) {
+    if (!isMobileLayout() || document.activeElement !== pencil) return;
+    const title = card.querySelector('[data-task-title]');
+    const filter = container.querySelector('.filter-bar');
+    const scroller = document.scrollingElement || document.documentElement;
+    if (!title || !filter || !scroller) return;
+    const titleRect = title.getBoundingClientRect();
+    const pencilRect = pencil.getBoundingClientRect();
+    const filterRect = filter.getBoundingClientRect();
+    if (pencilRect.height <= 0 || filterRect.height <= 0) return;
+    const titleBehindFilter = titleRect.height > 0 &&
+        titleRect.top < filterRect.bottom && titleRect.bottom > filterRect.top &&
+        titleRect.left < filterRect.right && titleRect.right > filterRect.left;
+
+    const header = document.getElementById('mobile-header');
+    const headerRect = header ? header.getBoundingClientRect() : null;
+    const top = Math.max(filterRect.bottom, headerRect ? headerRect.bottom : 0) + 8;
+    const root = document.documentElement;
+    const vv = window.visualViewport;
+    const offset = vv ? Math.max(0, vv.offsetTop || 0) : 0;
+    const inset = Math.max(0, parseFloat(root.style.getPropertyValue('--kb-inset')) || 0);
+    const vvh = parseFloat(root.style.getPropertyValue('--vvh'));
+    let bottom = Math.min(window.innerHeight - inset,
+      vv && vv.height > 0 ? offset + vv.height : window.innerHeight,
+      root.classList.contains('kb-open') && vvh > 0 ? offset + vvh : window.innerHeight);
+    const tabBar = document.getElementById('mobile-tab-bar');
+    const toasts = document.getElementById('toast-container');
+    [tabBar, toasts && toasts.childElementCount ? toasts : null].forEach(overlay => {
+      if (!overlay) return;
+      const rect = overlay.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0 && rect.bottom > 0) {
+        // Cancel does not show a toast, so allow for the tab bar sliding back into view.
+        const topEdge = keyboardCancel && overlay === tabBar
+          ? Math.min(rect.top, window.innerHeight - rect.height) : rect.top;
+        bottom = Math.min(bottom, topEdge);
+      }
+    });
+    const shift = Math.ceil(top - Math.min(titleRect.top, pencilRect.top));
+    if (titleBehindFilter && shift > 0 && shift <= scroller.scrollTop &&
+        Math.max(titleRect.bottom, pencilRect.bottom) + shift <= bottom - 8) {
+      scroller.scrollTop -= shift;
+      return;
+    }
+    // Keep the keyboard return target reachable when the complete card context cannot fit.
+    const delta = Math.ceil(pencilRect.bottom - (bottom - 8));
+    if (delta > 0 && pencilRect.top - delta >= top &&
+        scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop >= delta) {
+      scroller.scrollTop += delta;
+      return;
+    }
+    if (pencilRect.width <= 0) return;
+    const overlapsPencil = rect => rect && rect.width > 0 && rect.height > 0 &&
+      pencilRect.left < rect.right && pencilRect.right > rect.left &&
+      pencilRect.top < rect.bottom && pencilRect.bottom > rect.top;
+    if (pencilRect.top >= offset && !overlapsPencil(filterRect) && !overlapsPencil(headerRect)) return;
+    const pencilShift = Math.ceil(Math.max(top, offset + 8) - pencilRect.top);
+    if (pencilShift > 0 && pencilShift <= scroller.scrollTop &&
+        pencilRect.bottom + pencilShift <= bottom - 8) {
+      scroller.scrollTop -= pencilShift;
+    }
+  }
+
+  function revealKeywordTask(id, restoreAfterHistory) {
+    if (!id || !container || !container.classList.contains('active') || container.querySelector('#task-title')) return;
+    const findCard = () => Array.from(container.querySelectorAll('.task-item[data-id]'))
+      .find(item => item.dataset.id === String(id));
+    let card = findCard();
+    const statuses = ['todo', 'in-progress', 'done'];
+    const captureOpen = () => container.querySelector('.quick-capture-inline.is-expanded') ||
+      (window.QuickCapture && typeof window.QuickCapture.isOpen === 'function' && window.QuickCapture.isOpen());
+    let group;
+    let changedFilter = false;
+    if (!card && statuses.includes(currentFilter) && !captureOpen()) {
+      const task = window.MJStorage.getItem('mj_tasks', id);
+      if (!task || !statuses.includes(task.status) || task.status === currentFilter) return;
+      selectFilter(task.status);
+      render();
+      changedFilter = true;
+      card = findCard();
+    } else {
+      group = card && isMobileLayout() && card.closest('.mobile-group-items.collapsed');
+      if (group) {
+        if (!group.id || !container.contains(group)) return;
+        const toggle = Array.from(container.querySelectorAll('.mobile-group-header.collapsed[data-target]'))
+          .find(button => button.dataset.target === group.id);
+        if (!toggle) return;
+        toggle.click();
+        if (group.classList.contains('collapsed')) return;
+      }
+    }
+    if (!card || !card.getClientRects().length) return;
+    const title = card.querySelector('[data-task-title]') || card;
+    if (!group && !changedFilter) {
+      if (captureOpen()) return;
+      const rect = title.getBoundingClientRect();
+      const x = rect.left + rect.width / 2;
+      const inset = Math.min(2, rect.height / 2);
+      if ([rect.top + inset, rect.top + rect.height / 2, rect.bottom - inset]
+          .every(y => title.contains(document.elementFromPoint(x, y)))) return;
+    }
+    try { card.focus({ preventScroll: true }); } catch (err) { card.focus(); }
+    const revealTitle = () => title.scrollIntoView({ block: 'center', inline: 'nearest' });
+    revealTitle();
+    if (!restoreAfterHistory || document.activeElement !== card) return;
+
+    // Same-section Search uses Back, which may restore the pre-search scroll.
+    const inputEvents = ['pointerdown', 'touchmove', 'wheel', 'keydown'];
+    let cancelled = false;
+    function cancel() {
+      cancelled = true;
+      window.removeEventListener('popstate', afterHistory);
+      inputEvents.forEach(type => document.removeEventListener(type, cancel, true));
+    }
+    function afterHistory() {
+      window.removeEventListener('popstate', afterHistory);
+      window.requestAnimationFrame(() => {
+        if (!cancelled && container.classList.contains('active') && document.activeElement === card &&
+            container.contains(card) && (!group || !group.classList.contains('collapsed'))) revealTitle();
+        cancel();
+      });
+    }
+    window.addEventListener('popstate', afterHistory);
+    inputEvents.forEach(type => document.addEventListener(type, cancel, true));
+    window.setTimeout(cancel, 1500);
+  }
+
+  function focusTaskPencil(id, revealAfterSave, keyboardCancel) {
+    const items = container.querySelectorAll('.task-item');
+    for (let i = 0; i < items.length; i++) {
+      if (items[i].dataset.id !== id) continue;
+      const pencil = items[i].querySelector('.edit-btn');
+      if (pencil && pencil.getClientRects().length &&
+          window.getComputedStyle(pencil).visibility === 'visible') {
+        pencil.focus();
+        if (revealAfterSave) {
+          const rect = pencil.getBoundingClientRect();
+          const x = rect.left + rect.width / 2;
+          const obscured = [rect.top + 2, rect.top + rect.height / 2, rect.bottom - 2]
+            .some(y => !pencil.contains(document.elementFromPoint(x, y)));
+          if (obscured) pencil.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+          revealReturnedTaskContext(items[i], pencil);
+        } else if (keyboardCancel) {
+          revealReturnedTaskContext(items[i], pencil, true);
+        }
+      }
+      break;
+    }
+  }
+
+  function saveTaskFromForm(keyboardSave) {
     if (!container) return;
     const titleEl = container.querySelector('#task-title');
     const title = titleEl ? titleEl.value.trim() : '';
@@ -206,28 +419,67 @@ window.Tasks = (function() {
     const priorityEl = container.querySelector('#task-priority');
     const priority = priorityEl ? priorityEl.value : 'medium';
 
-    if (!title) return window.App.showToast(t('tasks.title_required'), 'error');
+    if (!title) {
+      window.App.showToast(t('tasks.title_required'), 'error');
+      if (titleEl && document.activeElement !== titleEl) {
+        try { titleEl.focus({ preventScroll: true }); }
+        catch (err) { titleEl.focus(); }
+        const rect = titleEl.getBoundingClientRect();
+        const x = rect.left + rect.width / 2;
+        if ([rect.top + 2, rect.top + rect.height / 2, rect.bottom - 2]
+            .some(y => document.elementFromPoint(x, y) !== titleEl)) {
+          titleEl.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+        }
+      }
+      return;
+    }
 
     if (editingId) {
-      window.MJStorage.updateItem('mj_tasks', editingId, { title, description, category, dueDate, priority });
+      const updates = {};
+      if (taskValueChanged(titleEl)) updates.title = title;
+      if (taskValueChanged(descEl)) updates.description = description;
+      if (taskValueChanged(catEl)) updates.category = category;
+      if (taskValueChanged(priorityEl)) updates.priority = priority;
+      if (taskValueChanged(dueEl)) updates.dueDate = dueDate;
+      window.MJStorage.updateItem('mj_tasks', editingId, updates);
       window.App.showToast(t('tasks.task_updated'), 'success');
     } else {
       const created = window.MJStorage.addItem('mj_tasks', { title, description, category, dueDate, priority, status: 'todo', tags: [] });
       if (created && created.id) markRecentlyAdded(created.id);
       window.App.showToast(t('tasks.task_created'), 'success');
     }
+    const cancel = keyboardSave && container.querySelector('#cancel-task');
+    const returnId = editingId && cancel && cancel._returnToTask === editingId ? editingId : null;
     editingId = null;
-    withTransition(render);
+    if (!returnId) {
+      withTransition(render);
+      return;
+    }
+    withTransition(() => {
+      const restoreFocus = document.activeElement === keyboardSave &&
+        container.classList.contains('active') && container.contains(keyboardSave);
+      render();
+      if (restoreFocus) focusTaskPencil(returnId, true);
+    });
   }
 
-  function openAddTaskFlow() {
+  function openAddTaskFlow(fromEmptyState) {
     if (window.QuickCapture) {
+      const filter = currentFilter;
+      const revision = filterRevision;
+      const onCreated = fromEmptyState === true && (filter === 'done' || filter === 'in-progress')
+        ? () => {
+          if (container.classList.contains('active') && currentFilter === filter && filterRevision === revision) {
+            selectFilter('todo');
+          }
+        }
+        : null;
       if (isMobileLayout() && typeof window.QuickCapture.open === 'function') {
-        window.QuickCapture.open({ kind: 'task', source: 'tasks' });
+        window.QuickCapture.open(onCreated ? { kind: 'task', source: 'tasks', onCreated } : { kind: 'task', source: 'tasks' });
         return;
       }
       if (!isMobileLayout() && typeof window.QuickCapture.focusInline === 'function') {
-        window.QuickCapture.focusInline('task');
+        window.QuickCapture.focusInline('task', onCreated ? { preventScroll: true, onCreated } : undefined);
         return;
       }
     }
@@ -256,28 +508,98 @@ window.Tasks = (function() {
       return true;
     }
 
+    let keyboardCheckbox = null;
     container.addEventListener('click', function(e) {
+      if (e.target.classList && e.target.classList.contains('task-checkbox')) {
+        // Native Space activation sends a zero-detail click before change.
+        keyboardCheckbox = e.detail === 0 && document.activeElement === e.target ? e.target : null;
+      }
       if (e.target.closest('#export-tasks-csv-btn')) {
         if (window.Backup) window.Backup.exportTasksCSV();
       }
-      if (e.target.closest('#add-task-btn') || e.target.closest('.empty-state-cta[data-empty-action="add-task"]')) {
-        openAddTaskFlow();
+      const emptyAdd = e.target.closest('.empty-state-cta[data-empty-action="add-task"]');
+      if (e.target.closest('#add-task-btn') || emptyAdd) {
+        openAddTaskFlow(Boolean(emptyAdd));
         return;
       }
-      if (e.target.closest('#cancel-task')) {
-        withTransition(render);
+      const cancelTask = e.target.closest('#cancel-task');
+      if (cancelTask) {
+        if (e.detail === 0 && document.activeElement === cancelTask && cancelTask._returnToTask) {
+          withTransition(() => {
+            const returnId = document.activeElement === cancelTask &&
+              container.classList.contains('active') && container.contains(cancelTask)
+              ? cancelTask._returnToTask : null;
+            render();
+            if (returnId) focusTaskPencil(returnId, false, true);
+          });
+        } else {
+          withTransition(render);
+        }
       }
-      if (e.target.closest('.filter-btn')) {
-        currentFilter = e.target.closest('.filter-btn').dataset.filter;
-        withTransition(render);
+      const filterTab = e.target.closest('.filter-btn');
+      if (filterTab) {
+        selectFilter(filterTab.dataset.filter);
+        const keyboardActivation = e.detail === 0 && container.classList.contains('active');
+        withTransition(() => {
+          const restoreFocus = keyboardActivation && document.activeElement === filterTab;
+          render();
+          if (restoreFocus) {
+            const selected = container.querySelector('.filter-btn[aria-selected="true"]');
+            if (selected) selected.focus({ preventScroll: true });
+          }
+        });
       }
-      if (e.target.closest('#save-task')) {
-        saveTaskFromForm();
+      const saveTask = e.target.closest('#save-task');
+      if (saveTask) {
+        const keyboardSave = e.isTrusted && e.detail === 0 && document.activeElement === saveTask;
+        saveTaskFromForm(keyboardSave ? saveTask : null);
       }
-      if (e.target.closest('.edit-btn')) {
+      const editBtn = e.target.closest('.edit-btn');
+      if (editBtn) {
         e.stopPropagation();
-        editingId = e.target.closest('.task-item').dataset.id;
-        withTransition(renderForm);
+        const originId = e.target.closest('.task-item').dataset.id;
+        editingId = originId;
+        const renderPencilForm = () => {
+          renderForm();
+          const cancel = container.querySelector('#cancel-task');
+          if (cancel && editingId === originId) cancel._returnToTask = originId;
+        };
+        if (e.detail === 0 && document.activeElement === editBtn) {
+          withTransition(() => {
+            const focusHeading = document.activeElement === editBtn &&
+              container.classList.contains('active') && container.contains(editBtn);
+            renderPencilForm();
+            if (focusHeading) {
+              const heading = container.querySelector('.section-header h2.section-title');
+              if (heading) {
+                heading.setAttribute('tabindex', '-1');
+                heading.focus();
+              }
+            }
+          });
+        } else {
+          const pointer = e.detail > 0;
+          withTransition(() => {
+            renderPencilForm();
+            if (!pointer || !isMobileLayout() || editingId !== originId ||
+                !container.classList.contains('active')) return;
+            const title = container.querySelector('#task-title');
+            const header = document.getElementById('mobile-header');
+            const scroller = document.scrollingElement || document.documentElement;
+            if (!title || !scroller) return;
+            const rect = title.getBoundingClientRect();
+            const vv = window.visualViewport;
+            const offset = vv ? Math.max(0, vv.offsetTop || 0) : 0;
+            const top = Math.max(offset, header ? header.getBoundingClientRect().bottom : 0) + 8;
+            const inset = Math.max(0, parseFloat(document.documentElement.style.getPropertyValue('--kb-inset')) || 0);
+            const bottom = Math.min(window.innerHeight - inset,
+              vv && vv.height > 0 ? offset + vv.height : window.innerHeight) - 8;
+            if (bottom <= top) return;
+            const delta = rect.top < top ? Math.floor(rect.top - top) :
+              rect.bottom > bottom && rect.height <= bottom - top ? Math.ceil(rect.bottom - bottom) : 0;
+            if (delta) scroller.scrollTop += delta;
+          });
+        }
       }
       if (e.target.closest('.delete-btn')) {
         e.stopPropagation();
@@ -287,16 +609,29 @@ window.Tasks = (function() {
           withTransition(render, { removedId: id });
         });
       }
-      if (e.target.closest('.task-main-row') && !e.target.closest('button, input, select, a, .status-badge')) {
+      if (e.target.closest('.task-main-row') && !e.target.closest('button, input, select, a, .status-badge, .task-checkbox-target')) {
         toggleTaskDetails(e.target.closest('.task-item'));
       }
-      if (e.target.closest('.status-badge')) {
+      const badge = e.target.closest('.status-badge');
+      if (badge) {
         e.stopPropagation();
         const id = e.target.closest('.task-item').dataset.id;
         const task = window.MJStorage.getItem('mj_tasks', id);
         const cycle = { 'todo': 'in-progress', 'in-progress': 'done', 'done': 'todo' };
         window.MJStorage.updateItem('mj_tasks', id, { status: cycle[task.status] });
-        withTransition(render);
+        withTransition(() => {
+          const restoreFocus = e.detail === 0 && document.activeElement === badge &&
+            container.classList.contains('active');
+          render();
+          if (!restoreFocus || document.activeElement !== document.body ||
+              !container.classList.contains('active')) return;
+          const nextBadge = container.querySelector(`.task-item[data-id="${CSS.escape(id)}"] .status-badge`);
+          const collapsedGroup = nextBadge && nextBadge.closest('.mobile-group-items.collapsed');
+          const target = collapsedGroup
+            ? container.querySelector(`.mobile-group-header[data-target="${collapsedGroup.id}"]`)
+            : nextBadge || container.querySelector('.filter-btn[aria-selected="true"]');
+          if (target && target.getClientRects().length) target.focus();
+        });
       }
     });
 
@@ -313,13 +648,32 @@ window.Tasks = (function() {
         if (typeof window.MJStorage.getItem === 'function') {
           window.MJStorage.getItem('mj_tasks', id);
         }
-        pendingFocusTaskId = String(id);
+        pendingCheckboxFocus = { id: String(id), keyboard: keyboardCheckbox === e.target, origin: e.target };
+        keyboardCheckbox = null;
         window.MJStorage.updateItem('mj_tasks', id, { status: e.target.checked ? 'done' : 'todo' });
         withTransition(render);
       }
     });
 
     container.addEventListener('keydown', function(e) {
+      if (!e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey &&
+          ['ArrowLeft', 'ArrowRight', 'Home', 'End'].indexOf(e.key) !== -1 &&
+          e.target && typeof e.target.matches === 'function' &&
+          e.target.matches('[role="tablist"] > .filter-btn[role="tab"]')) {
+        const list = e.target.parentElement;
+        const tabs = Array.from(list.querySelectorAll('.filter-btn[role="tab"]'));
+        let next = 0;
+        if (e.key === 'End') next = tabs.length - 1;
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+          const rtl = getComputedStyle(list).direction === 'rtl';
+          const step = (e.key === 'ArrowRight') !== rtl ? 1 : -1;
+          next = (tabs.indexOf(e.target) + step + tabs.length) % tabs.length;
+        }
+        e.preventDefault();
+        if (tabs[next]) tabs[next].focus();
+        return;
+      }
+
       if ((e.key === 'Enter' || e.key === ' ') &&
           e.target &&
           e.target.classList &&
@@ -339,13 +693,14 @@ window.Tasks = (function() {
   function renderForm() {
     if (!container) return;
     syncGroupStateFromDom();
-    pendingFocusTaskId = null;
+    pendingCheckboxFocus = null;
     let task = editingId ? window.MJStorage.getItem('mj_tasks', editingId) : { title: '', description: '', category: '', dueDate: '', priority: 'medium' };
     
     const safeTitle = window.escapeHTML(task.title || '');
     const safeDesc = window.escapeHTML(task.description || '');
     const safeCat = window.escapeHTML(task.category || '');
-    const safeDue = window.escapeHTML(task.dueDate || '');
+    const editorDueDay = getTaskDueDay(task.dueDate) || '';
+    const safeDue = window.escapeHTML(editorDueDay);
 
     let html = `
       <div class="section-header">
@@ -381,6 +736,11 @@ window.Tasks = (function() {
         titleInput.addEventListener('keydown', function(e) {
           if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) {
             if (typeof e.preventDefault === 'function') e.preventDefault();
+            if (e.isTrusted && editingId && document.activeElement === titleInput &&
+                container.classList.contains('active') && container.contains(titleInput)) {
+              saveTaskFromForm(titleInput);
+              return;
+            }
             const saveBtn = container.querySelector('#save-task');
             if (saveBtn && typeof saveBtn.click === 'function') {
               saveBtn.click();
@@ -392,18 +752,46 @@ window.Tasks = (function() {
       }
     }
     const descInput = container.querySelector('#task-desc');
-    if (descInput) descInput.value = task.description || '';
+    if (descInput) {
+      descInput.value = task.description || '';
+      if (typeof descInput.addEventListener === 'function') {
+        descInput.addEventListener('focus', () => {
+          Promise.resolve().then(() => {
+            if (window.App && typeof window.App.revealTextareaOnKeyboard === 'function') {
+              window.App.revealTextareaOnKeyboard(descInput, container, isMobileLayout);
+            }
+          });
+        });
+      }
+    }
     const catInput = container.querySelector('#task-cat');
-    if (catInput) catInput.value = task.category || '';
+    if (catInput) {
+      catInput.value = task.category || '';
+      if (typeof catInput.addEventListener === 'function') {
+        catInput.addEventListener('focus', () => {
+          Promise.resolve().then(() => {
+            if (window.App && typeof window.App.revealTextareaOnKeyboard === 'function') {
+              window.App.revealTextareaOnKeyboard(catInput, container, isMobileLayout);
+            }
+          });
+        });
+      }
+    }
     const dueInput = container.querySelector('#task-due');
-    if (dueInput) dueInput.value = task.dueDate || '';
+    if (dueInput) dueInput.value = editorDueDay;
 
     enhanceSelects();
+    if (editingId) {
+      recordInitialTaskValues([titleInput, descInput, catInput, dueInput, container.querySelector('#task-priority')]);
+    }
     if (window.lucide) window.lucide.createIcons();
   }
 
   function render() {
     if (!container) return;
+    const keyboardOwnedFocus = pendingCheckboxFocus && pendingCheckboxFocus.keyboard &&
+      isMobileLayout() && container.classList.contains('active') &&
+      document.activeElement === pendingCheckboxFocus.origin;
     syncGroupStateFromDom();
 
     const prevContainerScroll = typeof container.scrollTop === 'number' ? container.scrollTop : 0;
@@ -426,7 +814,7 @@ window.Tasks = (function() {
       if (currentSort === 'dueDate') {
         if (!a.dueDate) return 1;
         if (!b.dueDate) return -1;
-        return new Date(a.dueDate) - new Date(b.dueDate);
+        return compareTaskDueDates(a, b);
       } else if (currentSort === 'priority') {
         const val = { 'high': 3, 'medium': 2, 'low': 1 };
         return val[b.priority] - val[a.priority];
@@ -453,10 +841,10 @@ window.Tasks = (function() {
 
       <div class="filter-bar" style="margin-bottom: 1rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
         <div style="display: flex; gap: 1rem;" role="tablist" aria-label="${window.escapeHTML(t('tasks.title', 'Tasks'))}">
-          <button type="button" class="btn filter-btn ${currentFilter === 'all' ? 'btn-primary' : 'btn-secondary'}" data-filter="all" role="tab" aria-selected="${currentFilter === 'all'}">${t('tasks.filter_all')}</button>
-          <button type="button" class="btn filter-btn ${currentFilter === 'todo' ? 'btn-primary' : 'btn-secondary'}" data-filter="todo" role="tab" aria-selected="${currentFilter === 'todo'}">${t('tasks.filter_todo')}</button>
-          <button type="button" class="btn filter-btn ${currentFilter === 'in-progress' ? 'btn-primary' : 'btn-secondary'}" data-filter="in-progress" role="tab" aria-selected="${currentFilter === 'in-progress'}">${t('tasks.filter_inprogress')}</button>
-          <button type="button" class="btn filter-btn ${currentFilter === 'done' ? 'btn-primary' : 'btn-secondary'}" data-filter="done" role="tab" aria-selected="${currentFilter === 'done'}">${t('tasks.filter_done')}</button>
+          <button type="button" class="btn filter-btn ${currentFilter === 'all' ? 'btn-primary' : 'btn-secondary'}" data-filter="all" role="tab" aria-selected="${currentFilter === 'all'}" tabindex="${currentFilter === 'all' ? 0 : -1}">${t('tasks.filter_all')}</button>
+          <button type="button" class="btn filter-btn ${currentFilter === 'todo' ? 'btn-primary' : 'btn-secondary'}" data-filter="todo" role="tab" aria-selected="${currentFilter === 'todo'}" tabindex="${currentFilter === 'todo' ? 0 : -1}">${t('tasks.filter_todo')}</button>
+          <button type="button" class="btn filter-btn ${currentFilter === 'in-progress' ? 'btn-primary' : 'btn-secondary'}" data-filter="in-progress" role="tab" aria-selected="${currentFilter === 'in-progress'}" tabindex="${currentFilter === 'in-progress' ? 0 : -1}">${t('tasks.filter_inprogress')}</button>
+          <button type="button" class="btn filter-btn ${currentFilter === 'done' ? 'btn-primary' : 'btn-secondary'}" data-filter="done" role="tab" aria-selected="${currentFilter === 'done'}" tabindex="${currentFilter === 'done' ? 0 : -1}">${t('tasks.filter_done')}</button>
         </div>
         <div>
           <select id="sort-select" class="select" aria-label="${window.escapeHTML(t('tasks.sort_by_aria', 'Sort tasks by'))}" style="width: auto;">
@@ -472,7 +860,8 @@ window.Tasks = (function() {
       <div class="task-list" style="display: flex; flex-direction: column; gap: 0.5rem;">
         ${(() => {
           function renderTask(taskItem) {
-            const isOverdue = taskItem.dueDate && taskItem.dueDate < todayStr && taskItem.status !== 'done';
+            const dueDay = getTaskDueDay(taskItem.dueDate);
+            const isOverdue = dueDay && dueDay < todayStr && taskItem.status !== 'done';
             const priorityColor = taskItem.priority === 'high' ? 'var(--priority-high)' : taskItem.priority === 'medium' ? 'var(--priority-medium)' : 'var(--priority-low)';
             const taskAriaLabel = window.escapeHTML(t('cards.open_task', 'Task: {title}', { title: taskItem.title || '' }));
             const expandedAttr = taskItem.description ? ' aria-expanded="false"' : '';
@@ -481,16 +870,21 @@ window.Tasks = (function() {
             const deleteLabel = window.escapeHTML(t('common.delete', 'Delete'));
             const categoryLabel = translateCategory(taskItem.category);
             const statusLabel = translateStatus(taskItem.status);
+            const statusAriaLabel = window.escapeHTML(t('tasks.cycle_status', '{status}. Change status for {title}', {
+              status: statusLabel, title: taskItem.title || ''
+            }));
             return `
             <div class="task-item card${taskItem.id === lastAddedTaskId ? ' item-new-appear' : ''}" data-id="${window.escapeHTML(taskItem.id)}" role="button" tabindex="0" aria-label="${taskAriaLabel}"${expandedAttr} style="padding: 1rem; border-inline-start: 4px solid ${priorityColor}; ${isOverdue ? 'background: rgba(255,82,82,0.05);' : ''} view-transition-name: task-${window.escapeHTML(taskItem.id)};">
               <div class="task-main-row" style="display: flex; align-items: center; gap: 1rem; cursor: pointer;">
-                <input type="checkbox" class="task-checkbox" ${taskItem.status === 'done' ? 'checked' : ''} aria-label="${toggleAriaLabel}" style="cursor: pointer; flex-shrink: 0;">
-                <div style="flex: 1; display: flex; align-items: center; gap: 1rem; flex-wrap: wrap;">
-                  <span style="font-weight: 500; font-size: 1.1rem; ${taskItem.status === 'done' ? 'text-decoration: line-through; opacity: 0.6;' : ''}" dir="auto">${window.escapeHTML(taskItem.title)}</span>
+                <label class="task-checkbox-target">
+                  <input type="checkbox" class="task-checkbox" ${taskItem.status === 'done' ? 'checked' : ''} aria-label="${toggleAriaLabel}" style="cursor: pointer; flex-shrink: 0;">
+                </label>
+                <div class="task-main-content" style="flex: 1; display: flex; align-items: center; gap: 1rem; flex-wrap: wrap;">
+                  <span data-task-title style="font-weight: 500; font-size: 1.1rem; ${taskItem.status === 'done' ? 'text-decoration: line-through; opacity: 0.6;' : ''}" dir="auto">${window.escapeHTML(taskItem.title)}</span>
                   ${sampleBadgeHtml(taskItem)}
-                  ${categoryLabel ? `<span class="tag" style="background: var(--bg-tertiary); padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.8rem;" dir="auto">${window.escapeHTML(categoryLabel)}</span>` : ''}
-                  ${taskItem.dueDate ? `<span class="tag ${isOverdue ? 'text-danger' : ''}" style="background: var(--bg-tertiary); padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.8rem; ${isOverdue ? 'color: var(--priority-high); font-weight: bold;' : ''}"><i data-lucide="calendar" style="width:12px;height:12px;"></i> ${window.escapeHTML(taskItem.dueDate)}</span>` : ''}
-                  <span class="status-badge ${window.escapeHTML(taskItem.status)}" style="background: var(--bg-tertiary); padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.8rem; text-transform: capitalize; cursor: pointer; user-select: none;">${window.escapeHTML(statusLabel)}</span>
+                  ${categoryLabel ? `<span class="tag task-category-tag" style="background: var(--bg-tertiary); padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.8rem;" dir="auto">${window.escapeHTML(categoryLabel)}</span>` : ''}
+                  ${taskItem.dueDate ? `<span class="tag ${isOverdue ? 'text-danger' : ''}" style="background: var(--bg-tertiary); padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.8rem; ${isOverdue ? 'color: var(--priority-high); font-weight: bold;' : ''}"><i data-lucide="calendar" style="width:12px;height:12px;"></i> <bdi dir="auto">${window.escapeHTML(getDueDateLabel(taskItem.dueDate))}</bdi></span>` : ''}
+                  <button type="button" aria-label="${statusAriaLabel}" class="status-badge ${window.escapeHTML(taskItem.status)}" style="line-height: inherit; background: var(--bg-tertiary); padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.8rem; text-transform: capitalize; cursor: pointer; user-select: none;">${window.escapeHTML(statusLabel)}</button>
                 </div>
                 <div style="display: flex; gap: 0.5rem; margin-inline-start: 1rem;">
                   <button class="btn-icon edit-btn" title="${editLabel}" aria-label="${editLabel} ${window.escapeHTML(taskItem.title)}" style="background:none;border:none;cursor:pointer;"><i data-lucide="edit-2"></i></button>
@@ -523,9 +917,18 @@ window.Tasks = (function() {
           }
 
           if (isMobileLayout() && currentFilter === 'all') {
-            const todayTasks = filtered.filter(t => t.status !== 'done' && t.dueDate && t.dueDate <= todayStr);
-            const upcomingTasks = filtered.filter(t => t.status !== 'done' && (!t.dueDate || t.dueDate > todayStr));
-            const doneTasks = filtered.filter(t => t.status === 'done');
+            const todayTasks = [];
+            const upcomingTasks = [];
+            const doneTasks = [];
+            filtered.forEach(task => {
+              if (task.status === 'done') {
+                doneTasks.push(task);
+                return;
+              }
+              const dueDay = getTaskDueDay(task.dueDate);
+              if (dueDay && dueDay <= todayStr) todayTasks.push(task);
+              else if (!dueDay || dueDay > todayStr) upcomingTasks.push(task);
+            });
 
             function renderMobileGroup(groupId, labelText, groupTasks) {
               if (!groupTasks || groupTasks.length === 0) return '';
@@ -575,10 +978,14 @@ window.Tasks = (function() {
       window.scrollTo(prevWinScrollX, prevWinScrollY);
     }
 
-    if (pendingFocusTaskId) {
-      const targetId = pendingFocusTaskId;
-      pendingFocusTaskId = null;
-      const checkbox = findTaskCheckboxById(targetId);
+    if (pendingCheckboxFocus) {
+      const { id, keyboard } = pendingCheckboxFocus;
+      pendingCheckboxFocus = null;
+      const checkbox = findTaskCheckboxById(id);
+      if (keyboard && isMobileLayout()) {
+        if (keyboardOwnedFocus) restoreMobileCheckboxFocus(checkbox);
+        return;
+      }
       if (checkbox && typeof checkbox.focus === 'function') {
         try {
           checkbox.focus({ preventScroll: true });
@@ -591,10 +998,10 @@ window.Tasks = (function() {
 
   function _resetGroupStateForTesting() {
     groupExpandedState = new Map(Object.entries(DEFAULT_GROUP_EXPANDED));
-    pendingFocusTaskId = null;
+    pendingCheckboxFocus = null;
     lastAddedTaskId = null;
     skipNextDomSync = true;
   }
 
-  return { init, render, withTransition, markRecentlyAdded, _resetGroupStateForTesting };
+  return { init, render, revealKeywordTask, withTransition, markRecentlyAdded, leaveSection, getCategoryLabel: translateCategory, getDueDateLabel, compareTaskDueDates, _resetGroupStateForTesting };
 })();

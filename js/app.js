@@ -381,10 +381,19 @@ window.App = (function() {
       ? document.getElementById('sidebar')
       : null;
     const activeDrawer = (sidebar && sidebar.classList && sidebar.classList.contains('mobile-open')) ? sidebar : null;
-    const container = topModal || activeDrawer;
-    if (!container) return;
+    const topLayer = !topModal && !activeDrawer ? layers[layers.length - 1] : null;
+    const sheet = topLayer && topLayer.id === 'quick-capture'
+      ? document.getElementById('quick-capture-sheet')
+      : null;
+    const activeSheet = sheet && sheet.classList.contains('active') ? sheet : null;
+    const search = topLayer && topLayer.id === 'search'
+      ? document.getElementById('search-overlay')
+      : null;
+    const activeSearch = search && search.classList.contains('active') ? search : null;
+    const container = topModal || activeDrawer || activeSheet || activeSearch;
+    if (!container || e.defaultPrevented) return;
 
-    const focusable = topModal ? getFocusableElements(topModal) : getFocusableElements(activeDrawer);
+    const focusable = getFocusableElements(container);
     if (focusable.length === 0) {
       e.preventDefault();
       if (!container.hasAttribute('tabindex')) {
@@ -414,6 +423,21 @@ window.App = (function() {
   }
 
   function setupModals() {
+    const folderForm = document.getElementById('modal-folder-form');
+    if (folderForm) {
+      folderForm.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' || e.target.id !== 'folder-name-input' || e.defaultPrevented ||
+            e.isComposing || e.keyCode === 229 || e.repeat || e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) return;
+        const topLayer = layers[layers.length - 1];
+        if (!folderForm.classList.contains('active') ||
+            (topLayer ? topLayer.id !== folderForm.id : topActiveModal() !== folderForm)) return;
+        const saveBtn = folderForm.querySelector('#save-folder-btn');
+        if (!saveBtn || saveBtn.disabled) return;
+        e.preventDefault();
+        saveBtn.click();
+      });
+    }
+
     // Escape discards the top layer/dialog. Tab stays inside top active modal.
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Tab') {
@@ -421,7 +445,7 @@ window.App = (function() {
         return;
       }
       if (e.key === 'Escape') {
-        if (e.defaultPrevented) return;
+        if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
         if (layers.length > 0) {
           const top = layers[layers.length - 1];
           if (top.id === 'modal-settings' && window.Settings && typeof window.Settings.hasUnsavedChanges === 'function' && window.Settings.hasUnsavedChanges()) {
@@ -590,7 +614,9 @@ window.App = (function() {
             showToast(tSafe('folders.created', 'Folder "{name}" created!', { name }), 'success');
           }
           closeModal('modal-folder-form');
-          if (window.BrainDump) window.BrainDump.render();
+          if (window.BrainDump) {
+            window.BrainDump.render(oldName ? { renamedFrom: oldName, renamedTo: name } : undefined);
+          }
         } catch (err) {
           showToast(err.message, 'error');
         }
@@ -601,18 +627,23 @@ window.App = (function() {
       if (!e.target.closest('.custom-folder-dropdown')) {
         document.querySelectorAll('.custom-folder-menu.open').forEach(menu => {
           menu.classList.remove('open');
+          const triggerId = menu.id === 'quick-folder-dropdown-menu' ? 'quick-folder-trigger'
+            : menu.id === 'view-folder-dropdown-menu' ? 'view-folder-dropdown-trigger' : null;
+          const trigger = triggerId && typeof document.getElementById === 'function' && document.getElementById(triggerId);
+          if (trigger && typeof trigger.setAttribute === 'function') trigger.setAttribute('aria-expanded', 'false');
         });
       }
     });
 
     const confirmBtn = document.getElementById('confirm-delete-btn');
     if (confirmBtn) {
-      confirmBtn.addEventListener('click', () => {
+      confirmBtn.addEventListener('click', event => {
         const cb = confirmCallback;
+        const keyboardEvent = event.detail === 0 && document.activeElement === confirmBtn ? event : null;
         confirmCallback = null;
         closeModal('modal-confirm');
         if (cb) {
-          cb();
+          cb(keyboardEvent);
         }
       });
     }
@@ -643,10 +674,12 @@ window.App = (function() {
     const activeSection = document.querySelector('.section.active');
     if (!activeSection || !activeSection.id) return;
     const section = String(activeSection.id).replace(/^section-/, '');
+    if (section === 'journal' && activeSection.querySelector('textarea#journal-content')) return;
     renderSection(section);
   }
 
   let layers = [];
+  let navigationOrOpenIntent = 0;
   let suppressPops = 0;
   let histSeq = 0;
   let histIdx = 0;
@@ -706,6 +739,7 @@ window.App = (function() {
       }
       return;
     }
+    navigationOrOpenIntent++;
     layers.push({
       id,
       close: typeof closeFn === 'function' ? closeFn : () => {},
@@ -720,6 +754,7 @@ window.App = (function() {
       openLayer(newId, closeFn);
       return;
     }
+    navigationOrOpenIntent++;
     const [oldLayer] = layers.splice(idx, 1);
     if (oldLayer && typeof oldLayer.close === 'function') {
       oldLayer.close();
@@ -740,8 +775,15 @@ window.App = (function() {
   function closeLayer(id, { fromPop = false, consumeOnly = false } = {}) {
     const idx = layers.findIndex(l => l.id === id);
     if (idx === -1) return false;
-    const [layer] = layers.splice(idx, 1);
-    if (layer && typeof layer.close === 'function') {
+    // The editor can veto dismissal. Keep its layer and focus stack intact.
+    const layer = layers[idx];
+    const editor = id === 'modal-view-braindump';
+    if (editor && layer.close() === false) {
+      if (fromPop) safePushState(stamp({ mj: 'layer', id, section: getActiveSection() }));
+      return false;
+    }
+    layers.splice(idx, 1);
+    if (!editor && typeof layer.close === 'function') {
       layer.close();
     }
     const histState = (typeof window !== 'undefined' && window.history) ? window.history.state : null;
@@ -844,11 +886,21 @@ window.App = (function() {
         return;
       }
 
+      const isBack = typeof state.mjIdx === 'number' && state.mjIdx < histIdx;
       if (typeof state.mjIdx === 'number') {
         histIdx = state.mjIdx;
       }
       if (layers.length > 0) {
-        closeLayer(layers[layers.length - 1].id, { fromPop: true });
+        const top = layers[layers.length - 1];
+        if (isBack && top.id === 'modal-settings' && top.hasHistoryEntry &&
+            window.Settings && typeof window.Settings.hasUnsavedChanges === 'function' &&
+            window.Settings.hasUnsavedChanges()) {
+          // Back consumed the entry. Keep Settings mounted and restore only its history slot.
+          safePushState(stamp({ mj: 'layer', id: top.id, section: getActiveSection() }));
+          openModal('modal-settings-unsaved');
+          return;
+        }
+        closeLayer(top.id, { fromPop: true });
         return;
       }
       if (state.mj === 'section' && state.section) {
@@ -969,9 +1021,17 @@ window.App = (function() {
     const replaceHistory = Boolean(options && options.replaceHistory);
     const currentSection = getActiveSection();
 
+    // Even a same-section navigation supersedes a pending related note.
+    navigationOrOpenIntent++;
+
     // Prevent duplicate navigation and duplicate history push
     if (!isInitial && !fromHistory && !fromBack && currentSection === section) {
       return;
+    }
+
+    // Leaving and returning to Notes must not revive a deferred Search result.
+    if (window.Search && typeof window.Search.cancelPendingNoteOpen === 'function') {
+      window.Search.cancelPendingNoteOpen();
     }
 
     const navDir = getNavDirection(currentSection, section, options);
@@ -980,6 +1040,18 @@ window.App = (function() {
       if (mainContent && typeof mainContent.setAttribute === 'function') {
         mainContent.setAttribute('data-nav-dir', navDir);
       }
+    }
+
+    if (currentSection === 'journal' && section !== currentSection && window.Journal && window.Journal.leaveSection) {
+      window.Journal.leaveSection();
+    }
+
+    if (currentSection === 'tasks' && section !== currentSection && window.Tasks && typeof window.Tasks.leaveSection === 'function') {
+      window.Tasks.leaveSection();
+    }
+
+    if (currentSection === 'goals' && section !== currentSection && window.Goals && typeof window.Goals.leaveSection === 'function') {
+      window.Goals.leaveSection();
     }
 
     // Hide all sections
@@ -1025,7 +1097,21 @@ window.App = (function() {
       safePushState(stamp({ mj: 'section', section }), '#' + section);
     }
 
-    renderSection(section);
+    if (section === 'journal' && currentSection !== section && window.Journal && window.Journal.enterSection) {
+      window.Journal.enterSection();
+    } else {
+      renderSection(section);
+    }
+
+    const topOnBottomTab = section === 'braindump' || section === 'goals' || section === 'tasks';
+    const startsAtTop = section === 'calendar' || (topOnBottomTab && options && options.fromBottomTab);
+    if (startsAtTop && currentSection !== section && isMobileViewport && !fromBack && !fromHistory) {
+      // Fresh mobile Calendar and regular Notes and Goals tab visits reveal their top controls.
+      const scrolling = document.scrollingElement;
+      if (scrolling) scrolling.scrollTop = 0;
+      const main = document.getElementById('main-content');
+      if (main && main.scrollTop) main.scrollTop = 0;
+    }
 
     if (window.MobileNav && typeof window.MobileNav.updateActiveTab === 'function') {
       window.MobileNav.updateActiveTab(section);
@@ -1122,6 +1208,15 @@ window.App = (function() {
 
     const toast = document.createElement('div');
     toast.className = `toast toast-${type}` + (rtl ? ' toast-rtl' : '');
+    if (options && options.source === 'quick-capture-sheet-save') {
+      toast.setAttribute('data-qc-sheet-save', '1');
+    }
+    if (options && !hasAction && (
+      (options.source === 'settings-save' && type === 'success') ||
+      (options.source === 'settings-discard' && type === 'info')
+    )) {
+      toast.className += ' toast-settings-outcome';
+    }
 
     let actionBtn = null;
     if (hasAction) {
@@ -1149,10 +1244,13 @@ window.App = (function() {
     let removed = false;
     let hideTimer = null;
     let removeTimer = null;
+    let remaining = dismissDelay;
+    let startedAt = 0;
+    let paused = false;
+    let exiting = false;
+    let actionInvoked = false;
 
-    function cleanupToast() {
-      if (removed) return;
-      removed = true;
+    function clearExit() {
       if (removeTimer !== null) {
         clearTimeout(removeTimer);
         removeTimer = null;
@@ -1160,12 +1258,6 @@ window.App = (function() {
       if (typeof toast.removeEventListener === 'function') {
         toast.removeEventListener('transitionend', onTransitionEnd);
       }
-      removeToastElement(container, toast);
-      syncToastState(container);
-    }
-
-    function onTransitionEnd() {
-      cleanupToast();
     }
 
     toast._clearTimers = () => {
@@ -1173,38 +1265,108 @@ window.App = (function() {
         clearTimeout(hideTimer);
         hideTimer = null;
       }
-      if (removeTimer !== null) {
-        clearTimeout(removeTimer);
-        removeTimer = null;
-      }
-      if (typeof toast.removeEventListener === 'function') {
-        toast.removeEventListener('transitionend', onTransitionEnd);
+      clearExit();
+      paused = false;
+      exiting = false;
+      if (actionBtn && typeof actionBtn.removeEventListener === 'function') {
+        actionBtn.removeEventListener('focus', onActionFocus);
+        actionBtn.removeEventListener('blur', onActionBlur);
+        actionBtn.removeEventListener('click', onActionClick);
       }
     };
 
-    if (actionBtn) {
-      let actionInvoked = false;
-      actionBtn.addEventListener('click', (e) => {
-        if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
-        if (actionInvoked) return;
-        actionInvoked = true;
-        actionBtn.disabled = true;
-        if (typeof toast._clearTimers === 'function') {
-          toast._clearTimers();
-        }
-        cleanupToast();
-        options.onAction();
-      });
+    function cleanupToast() {
+      if (removed) return;
+      removed = true;
+      toast._clearTimers();
+      removeToastElement(container, toast);
+      syncToastState(container);
     }
 
-    hideTimer = setTimeout(() => {
+    function finishExit() {
+      if (removed || paused || !exiting) return;
+      if (actionBtn && document.activeElement === actionBtn) {
+        onActionFocus();
+        return;
+      }
+      cleanupToast();
+    }
+
+    function onTransitionEnd() {
+      finishExit();
+    }
+
+    function beginExit() {
       hideTimer = null;
+      if (removed || paused || exiting) return;
+      remaining = 0;
+      if (actionBtn && document.activeElement === actionBtn) {
+        onActionFocus();
+        return;
+      }
+      exiting = true;
       if (toast.classList) toast.classList.remove('show');
       if (typeof toast.addEventListener === 'function') {
         toast.addEventListener('transitionend', onTransitionEnd);
       }
-      removeTimer = setTimeout(cleanupToast, 350);
-    }, dismissDelay);
+      removeTimer = setTimeout(finishExit, 350);
+    }
+
+    function toastClock() {
+      return window.performance && typeof window.performance.now === 'function'
+        ? window.performance.now() : Date.now();
+    }
+
+    function scheduleHide() {
+      if (removed || paused || exiting || hideTimer !== null) return;
+      if (remaining <= 0) {
+        beginExit();
+        return;
+      }
+      if (actionBtn) startedAt = toastClock();
+      hideTimer = setTimeout(beginExit, remaining);
+    }
+
+    function onActionFocus() {
+      if (removed || paused || actionInvoked) return;
+      paused = true;
+      if (hideTimer !== null) {
+        remaining = Math.max(0, remaining - Math.max(0, toastClock() - startedAt));
+        clearTimeout(hideTimer);
+        hideTimer = null;
+      }
+      if (exiting) {
+        clearExit();
+        exiting = false;
+        if (toast.classList) toast.classList.add('show');
+      }
+    }
+
+    function onActionBlur() {
+      if (removed || !paused || actionInvoked) return;
+      if (document.activeElement === actionBtn) return;
+      paused = false;
+      scheduleHide();
+    }
+
+    function onActionClick(e) {
+      if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+      if (removed || actionInvoked) return;
+      actionInvoked = true;
+      actionBtn.disabled = true;
+      cleanupToast();
+      options.onAction();
+    }
+
+    if (actionBtn) {
+      actionBtn.addEventListener('focus', onActionFocus);
+      actionBtn.addEventListener('blur', onActionBlur);
+      actionBtn.addEventListener('click', onActionClick);
+      if (document.activeElement === actionBtn) onActionFocus();
+    }
+
+    scheduleHide();
+    return cleanupToast;
   }
 
   const focusStack = [];
@@ -1267,15 +1429,29 @@ window.App = (function() {
     }, delay);
   }
 
+  function getDrawerReturnTarget(active) {
+    if (!layers.length || layers[layers.length - 1].id !== 'drawer' || !active || !drawerTriggerEl ||
+        typeof document.contains !== 'function' || !document.contains(drawerTriggerEl)) return null;
+    const sidebar = document.getElementById('sidebar');
+    return sidebar && sidebar.contains(active) && !sidebar.contains(drawerTriggerEl) ? drawerTriggerEl : null;
+  }
+
   function showModalDOM(modalId) {
     const modal = typeof modalId === 'string' ? document.getElementById(modalId) : modalId;
     if (!modal) return null;
     const id = typeof modalId === 'string' ? modalId : (modal.id || '');
     if (!modal.classList.contains('active')) {
-      const active = document.activeElement;
+      let active = document.activeElement;
+      if (id === 'modal-settings' || id === 'modal-today-reminders') {
+        // Once the drawer is replaced, its links are no longer visible.
+        active = getDrawerReturnTarget(active) || active;
+      }
       focusStack.push(active && active !== document.body && active !== document.documentElement ? active : null);
       modal.classList.add('active');
       modal.setAttribute('aria-hidden', 'false');
+      if (id === 'modal-settings-unsaved' && document.body && document.body.classList) {
+        document.body.classList.add('settings-unsaved-open');
+      }
       if (id === 'modal-today-reminders') {
         setRemindersBellExpanded(true);
       }
@@ -1302,8 +1478,12 @@ window.App = (function() {
     if (id === 'modal-view-braindump' && window.BrainDump) {
       if (typeof window.BrainDump.commitModalIfDirty === 'function') {
         try {
-          window.BrainDump.commitModalIfDirty();
-        } catch (e) {}
+          const result = window.BrainDump.commitModalIfDirty();
+          if (result && result.blocked) return false;
+        } catch (e) {
+          showToast(tSafe('braindump.save_error', 'Could not save. Try again.'), 'error');
+          return false;
+        }
       }
       if (typeof window.BrainDump.onModalClosed === 'function') {
         window.BrainDump.onModalClosed();
@@ -1312,6 +1492,12 @@ window.App = (function() {
 
     cancelInitialFocus();
     modal.classList.remove('active');
+    if (id === 'modal-ai-cloud-consent' && typeof modal.dismissCloudConsent === 'function') {
+      modal.dismissCloudConsent();
+    }
+    if (id === 'modal-settings-unsaved' && document.body && document.body.classList) {
+      document.body.classList.remove('settings-unsaved-open');
+    }
     if (id === 'modal-today-reminders') {
       setRemindersBellExpanded(false);
     }
@@ -1322,8 +1508,20 @@ window.App = (function() {
     if (id === 'modal-ai-writing-preview' && window.AIAssistant && window.AIAssistant.discardReview) {
       window.AIAssistant.discardReview();
     }
+    if (id === 'modal-ai-actionable-tasks' && window.AIAssistant && window.AIAssistant.discardTaskReview) {
+      window.AIAssistant.discardTaskReview();
+    }
+    if (id === 'modal-ai-organize-dump' && window.AIAssistant && window.AIAssistant.discardOrganizeReview) {
+      window.AIAssistant.discardOrganizeReview();
+    }
     if (id === 'modal-settings' && window.Settings && window.Settings.onModalClosed) {
       window.Settings.onModalClosed();
+    }
+    if (id === 'modal-restore-inspect' && window.Backup && typeof window.Backup.discardRestoreInspection === 'function') {
+      window.Backup.discardRestoreInspection();
+    }
+    if (id === 'modal-import-markdown' && window.Backup && typeof window.Backup.discardMarkdownImport === 'function') {
+      window.Backup.discardMarkdownImport();
     }
     if (id === 'modal-permissions' && window.PermissionsSheet && typeof window.PermissionsSheet.markSeen === 'function') {
       window.PermissionsSheet.markSeen();
@@ -1336,6 +1534,7 @@ window.App = (function() {
   }
 
   function openModal(modalId) {
+    navigationOrOpenIntent++;
     const modal = typeof modalId === 'string' ? document.getElementById(modalId) : modalId;
     if (!modal || modal.classList.contains('active')) return;
     const id = showModalDOM(modal);
@@ -1378,7 +1577,7 @@ window.App = (function() {
   }
 
   function confirmDelete(callback, options) {
-    confirmCallback = callback;
+    confirmCallback = !callback || (options && options.passKeyboardEvent) ? callback : () => callback();
     openModal('modal-confirm');
     applyConfirmModalOptions(options);
   }
@@ -1500,6 +1699,86 @@ window.App = (function() {
     }
   }
 
+  function revealTextareaOnKeyboard(field, container, isMobileLayout) {
+    if (!isMobileLayout() || !container.classList.contains('active') ||
+        document.activeElement !== field || !container.contains(field)) return;
+    const root = document.documentElement;
+    const scroller = document.scrollingElement || root;
+    const vv = window.visualViewport;
+    const hasViewportEvents = vv && typeof vv.addEventListener === 'function';
+    const startY = scroller.scrollTop;
+    let timer;
+    const observer = typeof MutationObserver === 'function' ? new MutationObserver(schedule) : null;
+    const expiry = setTimeout(stop, 2000);
+
+    function stop() {
+      clearTimeout(timer);
+      clearTimeout(expiry);
+      if (observer) observer.disconnect();
+      field.removeEventListener('blur', stop);
+      window.removeEventListener('scroll', cancelOnScroll);
+      window.removeEventListener('touchmove', stop, true);
+      window.removeEventListener('wheel', stop, true);
+      window.removeEventListener('pagehide', stop);
+      if (hasViewportEvents) {
+        vv.removeEventListener('resize', schedule);
+        vv.removeEventListener('scroll', schedule);
+      }
+    }
+
+    function cancelOnScroll() {
+      if (scroller.scrollTop !== startY) stop();
+    }
+
+    function stillWriting() {
+      return isMobileLayout() && container.classList.contains('active') &&
+        document.activeElement === field && container.contains(field) && field.getClientRects().length &&
+        scroller.scrollTop === startY;
+    }
+
+    function schedule() {
+      clearTimeout(timer);
+      if (!stillWriting()) return stop();
+      timer = setTimeout(() => {
+        if (!stillWriting()) return stop();
+        const inset = Math.max(0, parseFloat(root.style.getPropertyValue('--kb-inset')) || 0);
+        if (!root.classList.contains('kb-open') && inset <= 120) return;
+        const vvh = parseFloat(root.style.getPropertyValue('--vvh'));
+        const offset = vv ? Math.max(0, vv.offsetTop || 0) : 0;
+        const header = document.getElementById('mobile-header');
+        const top = Math.max(offset, header ? header.getBoundingClientRect().bottom : 0) + 8;
+        const bottom = Math.min(window.innerHeight - inset,
+          vv && vv.height > 0 ? offset + vv.height : window.innerHeight,
+          vvh > 0 ? offset + vvh : window.innerHeight) - 8;
+        if (bottom <= top) return;
+        const rect = field.getBoundingClientRect();
+        if (rect.height <= 0) return;
+        const visible = Math.min(72, rect.height, bottom - top);
+        const overlap = Math.max(0, Math.min(rect.bottom, bottom) - Math.max(rect.top, top));
+        stop();
+        if (overlap >= visible) return;
+        const delta = rect.top > bottom - visible ? Math.ceil(rect.top - (bottom - visible)) :
+          Math.floor(rect.bottom - (top + visible));
+        if (delta) scroller.scrollTop += delta;
+      }, 100);
+    }
+
+    if (observer) {
+      observer.observe(root, { attributes: true, attributeFilter: ['class', 'style', 'data-native-kb-inset'] });
+      observer.observe(container, { attributes: true, attributeFilter: ['class'], childList: true });
+    }
+    field.addEventListener('blur', stop);
+    window.addEventListener('scroll', cancelOnScroll);
+    window.addEventListener('touchmove', stop, { capture: true, passive: true });
+    window.addEventListener('wheel', stop, { capture: true, passive: true });
+    window.addEventListener('pagehide', stop);
+    if (hasViewportEvents) {
+      vv.addEventListener('resize', schedule);
+      vv.addEventListener('scroll', schedule);
+    }
+    schedule();
+  }
+
   const AppApi = {
     init,
     navigate,
@@ -1511,13 +1790,16 @@ window.App = (function() {
     closeModal,
     confirmDelete,
     animateListTransition,
+    revealTextareaOnKeyboard,
     getActiveSection,
+    getNavigationOrOpenIntent: () => navigationOrOpenIntent,
     openLayer,
     replaceLayer,
     closeLayer,
     hasLayer,
     openDrawer,
     closeDrawerDOM,
+    getDrawerReturnTarget,
     stamp,
     getLayers: () => layers.map(l => ({ ...l })),
     resetLayers: (nextLayers = []) => {

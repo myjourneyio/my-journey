@@ -4,7 +4,7 @@
  * 2. Dots stay on the physical right (and the Pinned badge on the left) in RTL.
  * 3. computeCardMenuPosition keeps the menu inside the safe band between header and tab bar.
  * 4. Menu is portaled with a high z-index, closes on scroll and on render().
- * 5. sw.js CACHE_NAME bumped to my-journey-v115.
+ * 5. sw.js CACHE_NAME bumped to my-journey-v595.
  */
 
 const { test } = require('node:test');
@@ -92,12 +92,13 @@ test('menu aligns to the button right edge (no rtl branch)', () => {
   assert.ok(!/rtl\s*\?\s*btnRect\.left/.test(read('js/braindump.js')));
 });
 
-test('RTL: dots use physical right and gutter is on the right', () => {
+test('RTL: dots and top-row gutter use physical right', () => {
   const css = read('css/mobile.css');
   assert.match(css, /\.braindump-card-actions\s*\{[^}]*right:\s*0;[^}]*left:\s*auto/m);
   assert.ok(!/\.braindump-card-actions\s*\{[^}]*inset-inline-end:\s*0/m.test(css));
   assert.match(css, /\.braindump-card-top\s*\{\s*direction:\s*ltr;/m);
-  assert.match(css, /braindump-card > div:last-child\s*\{\s*padding-right:\s*48px/m);
+  assert.match(css, /\.braindump-card:not\(\.braindump-bin-card\)\s*>\s*\.braindump-card-top\s*\{[^}]*min-height:\s*calc\(44px\s*-\s*0\.75rem\);[^}]*padding-right:\s*48px/m);
+  assert.match(css, /\.braindump-bin-card > div:last-child\s*\{\s*padding-right:\s*48px/m);
 });
 
 test('chip: dark translucent circle behind white !important icon', () => {
@@ -223,7 +224,7 @@ test('card click handler uses findOpenCardMenu, not container.querySelector, for
 });
 
 test('sw.js cache name is bumped', () => {
-  assert.match(read('sw.js'), /CACHE_NAME = 'my-journey-v115'/);
+  assert.match(read('sw.js'), /CACHE_NAME = 'my-journey-v595'/);
 });
 
 test('no emoji in changed files', () => {

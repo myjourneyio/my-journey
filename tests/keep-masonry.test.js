@@ -322,3 +322,14 @@ test('Arabic toasts use toast-rtl and sit on inline-start above the tab bar', ()
   const ltrToast = container.children[1];
   assert.equal(ltrToast.className.split(/\s+/).includes('toast-rtl'), false);
 });
+
+test('only desktop live note grid cards wrap their badge and keep direct actions together', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'css', 'sections.css'), 'utf8');
+  const card = '#section-braindump .braindump-masonry-col > .braindump-card:not(.braindump-bin-card):not(.braindump-list-item) > .braindump-card-top';
+  const at = css.indexOf(card + ' {');
+  assert.ok(at > 0);
+  assert.match(css.slice(css.lastIndexOf('@media', at), at), /^@media \(min-width: 769px\) \{[^}]*$/);
+  assert.match(css.slice(at + card.length), /^\s*\{\s*flex-wrap: wrap;\s*\}/);
+  const actions = card + ' > .braindump-card-actions';
+  assert.ok(css.includes(actions + ' {\n    flex-shrink: 0;'));
+});

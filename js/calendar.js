@@ -56,6 +56,51 @@ window.Calendar = (function() {
     return new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
   }
 
+  function calendarDateKey(value) {
+    if (typeof value !== 'string') return null;
+
+    const match = /^(\d{4}-\d{2}-\d{2})(T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)?)?$/.exec(value);
+    if (!match) return null;
+
+    const day = match[1];
+    const isoMidnight = day + 'T00:00:00.000Z';
+    const civil = new Date(isoMidnight);
+    if (isNaN(civil.getTime()) || civil.toISOString() !== isoMidnight) {
+      return null;
+    }
+
+    if (!match[2]) return day;
+
+    const timed = new Date(value);
+    return isNaN(timed.getTime()) ? null : getLocalDateStr(timed);
+  }
+
+  function getDateLabel(value) {
+    const key = calendarDateKey(value);
+    if (!key) return value;
+    const date = parseLocalDate(key);
+    if (getLocalDateStr(date) !== key) return value;
+    return window.I18n && typeof window.I18n.formatDate === 'function'
+      ? window.I18n.formatDate(date) : date.toLocaleDateString();
+  }
+
+  function groupCalendarItems(events, tasks, goals) {
+    const grouped = {};
+
+    function add(item, value, type) {
+      const key = calendarDateKey(value);
+      if (!key) return;
+      if (!grouped[key]) grouped[key] = [];
+      grouped[key].push(Object.assign({}, item, { _itemType: type }));
+    }
+
+    events.forEach(function (e) { add(e, e.date, 'event'); });
+    tasks.forEach(function (t) { add(t, t.dueDate, 'task'); });
+    goals.forEach(function (g) { add(g, g.deadline, 'goal'); });
+
+    return grouped;
+  }
+
   let currentDate = new Date();
   let selectedDate = new Date();
 
@@ -68,67 +113,367 @@ window.Calendar = (function() {
       }
     }
 
-    container.addEventListener('click', function(e) {
-      if (e.target.closest('.prev-month')) {
-        currentDate.setMonth(currentDate.getMonth() - 1);
-        withTransition(render);
-      }
-      if (e.target.closest('.next-month')) {
-        currentDate.setMonth(currentDate.getMonth() + 1);
-        withTransition(render);
-      }
-      if (e.target.closest('.calendar-day')) {
-        const d = e.target.closest('.calendar-day').dataset.date;
-        if (d) {
-          const parts = d.split('-');
-          selectedDate = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
-          withTransition(render);
-        }
-      }
-      if (e.target.closest('#add-event-btn') || e.target.closest('.empty-state-cta[data-empty-action="add-event"]')) {
-        withTransition(() => {
-          const panel = document.getElementById('event-form-panel');
-          if (panel) panel.style.display = 'block';
-        });
-        const evTitle = document.getElementById('ev-title');
-        if (evTitle && typeof evTitle.focus === 'function') {
+    const daySelector = '.calendar-day[data-date]';
+
+    function selectDay(day, restoreFocus) {
+      const d = day.dataset.date;
+      const parts = d.split('-');
+      selectedDate = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+
+      if (restoreFocus && document.activeElement === day) {
+        render({ preserveOpenEventForm: true });
+        const replacement = container.querySelector('.calendar-day.selected[data-date]');
+        if (replacement) {
           try {
-            evTitle.focus({ preventScroll: true });
+            replacement.focus({ preventScroll: true });
           } catch (err) {
-            evTitle.focus();
+            replacement.focus();
           }
         }
+        return;
+      }
+
+      withTransition(() => {
+        render({ preserveOpenEventForm: true });
+      });
+    }
+
+    container.addEventListener('keydown', function(e) {
+      if (e.target.id === 'ev-title' && e.key === 'Enter') {
+        if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.repeat ||
+            e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+        const save = container.querySelector('#save-event');
+        if (save) {
+          e.preventDefault();
+          save.click();
+        }
+        return;
+      }
+      const day = e.target.closest(daySelector);
+      if (!day || e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        if (!e.repeat) selectDay(day, true);
+        return;
+      }
+
+      const rtl = getComputedStyle(day).direction === 'rtl';
+      let offset;
+      switch (e.key) {
+        case 'ArrowLeft': offset = rtl ? 1 : -1; break;
+        case 'ArrowRight': offset = rtl ? -1 : 1; break;
+        case 'ArrowUp': offset = -7; break;
+        case 'ArrowDown': offset = 7; break;
+        default: return;
+      }
+      e.preventDefault();
+      const days = Array.from(container.querySelectorAll(daySelector));
+      const target = days[days.indexOf(day) + offset];
+      if (!target) return;
+      days.forEach(item => { item.tabIndex = item === target ? 0 : -1; });
+      target.focus();
+    });
+
+    const emptyEventAdd = '.empty-state-cta[data-empty-action="add-event"]';
+    let openedFromEmptyEventAdd = false;
+    let stopEventFieldReveal = null;
+
+    function watchEventFieldKeyboard(panel, field) {
+      if (stopEventFieldReveal) stopEventFieldReveal();
+      if (window.innerWidth > 768 || document.activeElement !== field) return;
+      const root = document.documentElement;
+      const vv = window.visualViewport;
+      const scroller = document.scrollingElement || root;
+      const initialHeight = vv && vv.height > 0 ? vv.height : window.innerHeight;
+      const initialScroll = scroller.scrollTop;
+      let settle;
+      const observer = typeof MutationObserver === 'function' ? new MutationObserver(schedule) : null;
+      const expiry = setTimeout(stop, 2000);
+
+      function stop() {
+        clearTimeout(settle);
+        clearTimeout(expiry);
+        if (observer) observer.disconnect();
+        field.removeEventListener('blur', stop);
+        window.removeEventListener('scroll', onScroll);
+        window.removeEventListener('touchmove', stop, true);
+        window.removeEventListener('wheel', stop, true);
+        window.removeEventListener('pagehide', stop);
+        if (vv && typeof vv.removeEventListener === 'function') {
+          vv.removeEventListener('resize', schedule);
+          vv.removeEventListener('scroll', schedule);
+        }
+        if (stopEventFieldReveal === stop) stopEventFieldReveal = null;
+      }
+
+      function onScroll() {
+        if (scroller.scrollTop !== initialScroll) stop();
+      }
+
+      const fieldStillActive = () => window.innerWidth <= 768 && document.activeElement === field &&
+        field.isConnected && container.classList.contains('active') && panel.getClientRects().length &&
+        scroller.scrollTop === initialScroll;
+
+      function schedule() {
+        clearTimeout(settle);
+        if (!fieldStillActive()) return stop();
+        settle = setTimeout(() => {
+          if (!fieldStillActive()) return stop();
+          const inset = Math.max(0, parseFloat(root.style.getPropertyValue('--kb-inset')) || 0);
+          const vvh = parseFloat(root.style.getPropertyValue('--vvh'));
+          const height = vv && vv.height > 0 ? vv.height : window.innerHeight;
+          if (!root.classList.contains('kb-open') && inset <= 120 && initialHeight - height <= 120) return;
+          const offset = vv ? Math.max(0, vv.offsetTop || 0) : 0;
+          const header = document.getElementById('mobile-header');
+          const top = Math.max(offset, header ? header.getBoundingClientRect().bottom : 0) + 8;
+          const bottom = Math.min(window.innerHeight - inset, offset + height,
+            vvh > 0 ? offset + vvh : window.innerHeight) - 8;
+          if (bottom <= top) return;
+          stop();
+          const rect = field.getBoundingClientRect();
+          if (bottom - top < rect.height) return;
+          const delta = rect.bottom > bottom ? Math.ceil(rect.bottom - bottom) :
+            rect.top < top ? Math.floor(rect.top - top) : 0;
+          if (delta) scroller.scrollTop += delta;
+        }, 100);
+      }
+
+      stopEventFieldReveal = stop;
+      if (observer) {
+        observer.observe(root, { attributes: true, attributeFilter: ['class', 'style', 'data-native-kb-inset'] });
+        observer.observe(container, { attributes: true, attributeFilter: ['class'], childList: true });
+      }
+      field.addEventListener('blur', stop);
+      window.addEventListener('scroll', onScroll);
+      window.addEventListener('touchmove', stop, { capture: true, passive: true });
+      window.addEventListener('wheel', stop, { capture: true, passive: true });
+      window.addEventListener('pagehide', stop);
+      if (vv && typeof vv.addEventListener === 'function') {
+        vv.addEventListener('resize', schedule);
+        vv.addEventListener('scroll', schedule);
+      }
+      schedule();
+    }
+
+    container.addEventListener('focusin', function(e) {
+      const field = e.target;
+      if (!field || field.id !== 'ev-notes' || window.innerWidth > 768) return;
+      const root = document.documentElement;
+      const inset = parseFloat(root.style.getPropertyValue('--kb-inset')) || 0;
+      if (root.classList.contains('kb-open') || inset > 120) return;
+      const panel = container.querySelector('#event-form-panel');
+      if (panel && panel.contains(field)) watchEventFieldKeyboard(panel, field);
+    });
+
+    function closeEventForm(update, e) {
+      if (stopEventFieldReveal) stopEventFieldReveal();
+      const panel = document.getElementById('event-form-panel');
+      const origin = document.activeElement;
+      if (window.innerWidth > 768 && e && e.detail === 0 && panel && panel.contains(origin) &&
+          container.classList.contains('active')) {
+        // Resolve the new opener after render, before keyboard focus can move again.
+        update();
+        if (!container.classList.contains('active') ||
+            (document.activeElement !== document.body && document.activeElement !== origin)) return;
+        const empty = openedFromEmptyEventAdd ? container.querySelector(emptyEventAdd) : null;
+        const add = container.querySelector('#add-event-btn');
+        const visible = node => node && !node.disabled && node.offsetWidth &&
+          window.getComputedStyle(node).visibility === 'visible';
+        const target = visible(empty) ? empty : visible(add) ? add : null;
+        if (target) target.focus();
+        return;
+      }
+      const close = () => {
+        const add = document.getElementById('calendar-mobile-add');
+        const restore = add && add.offsetWidth && panel && panel.contains(origin) &&
+          document.activeElement === origin && container.classList.contains('active');
+        update();
+        const replacement = restore && document.getElementById('calendar-mobile-add');
+        if (replacement) replacement.focus();
+      };
+
+      const add = document.getElementById('calendar-mobile-add');
+      if (e && e.detail === 0 && origin === e.target.closest('#save-event, #cancel-event') &&
+          add && add.offsetWidth && panel && panel.contains(origin) &&
+          container.classList.contains('active')) {
+        close();
+      } else {
+        withTransition(close);
+      }
+    }
+
+    container.addEventListener('click', function(e) {
+      const monthButton = e.target.closest('.prev-month, .next-month');
+      if (monthButton) {
+        const previous = monthButton.classList.contains('prev-month');
+        currentDate.setMonth(currentDate.getMonth() + (previous ? -1 : 1), 1);
+        if (e.detail === 0 && document.activeElement === monthButton) {
+          // Restore focus before native Tab navigation can move to another node.
+          render({ preserveOpenEventForm: true });
+          const button = container.querySelector(previous ? '.prev-month' : '.next-month');
+          if (button) {
+            try {
+              button.focus({ preventScroll: true });
+            } catch (err) {
+              button.focus();
+            }
+          }
+        } else {
+          withTransition(() => render({ preserveOpenEventForm: true }));
+        }
+        return;
+      }
+      const day = e.target.closest(daySelector);
+      if (day) selectDay(day, false);
+      const mobileAdd = e.target.closest('#calendar-mobile-add');
+      const dayAdd = e.target.closest('#add-event-btn');
+      const emptyAdd = e.target.closest(emptyEventAdd);
+      if (mobileAdd || dayAdd || emptyAdd) {
+        const panel = document.getElementById('event-form-panel');
+        if (!panel) return;
+        const showPanel = () => {
+          openedFromEmptyEventAdd = !!emptyAdd;
+          const opening = panel.style.display === 'none';
+          if (opening) {
+            const year = currentDate.getFullYear();
+            const month = currentDate.getMonth();
+            const isVisible = date => date.getFullYear() === year && date.getMonth() === month;
+            const today = new Date();
+            const defaultDate = isVisible(selectedDate) ? selectedDate
+              : isVisible(today) ? today : new Date(year, month, 1);
+            panel.querySelector('#ev-date').value = getLocalDateStr(defaultDate);
+            panel.style.display = 'block';
+          }
+          if (mobileAdd) mobileAdd.setAttribute('aria-expanded', 'true');
+          const evTitle = document.getElementById('ev-title');
+          if (evTitle && typeof evTitle.focus === 'function') {
+            try { evTitle.focus({ preventScroll: !mobileAdd }); }
+            catch (err) { evTitle.focus(); }
+            // Reveal both actions only when the focused title can stay fully visible.
+            if (mobileAdd && opening && document.activeElement === evTitle && typeof window.scrollBy === 'function') {
+              const header = document.getElementById('mobile-header');
+              const save = panel.querySelector('#save-event');
+              const cancel = panel.querySelector('#cancel-event');
+              if (header && save && cancel) {
+                const viewport = window.visualViewport;
+                const viewportTop = viewport ? viewport.offsetTop : 0;
+                const visibleTop = Math.max(viewportTop, header.getBoundingClientRect().bottom) + 8;
+                const visibleBottom = viewportTop + (viewport ? viewport.height : window.innerHeight) - 8;
+                const title = evTitle.getBoundingClientRect();
+                const saveBounds = save.getBoundingClientRect();
+                const cancelBounds = cancel.getBoundingClientRect();
+                const dy = Math.ceil(Math.max(title.bottom, saveBounds.bottom, cancelBounds.bottom) - visibleBottom);
+                if (dy > 0 && Math.min(title.top, saveBounds.top, cancelBounds.top) - dy >= visibleTop) {
+                  window.scrollBy(0, dy);
+                }
+              }
+            }
+            if (opening) watchEventFieldKeyboard(panel, evTitle);
+            if (dayAdd && window.innerWidth > 768 && document.activeElement === evTitle &&
+                typeof evTitle.getBoundingClientRect === 'function' && typeof evTitle.scrollIntoView === 'function') {
+              const titleBounds = evTitle.getBoundingClientRect();
+              if (titleBounds.top < 0 || titleBounds.bottom > window.innerHeight) {
+                evTitle.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'auto' });
+              }
+              // Keep the writing field in view when revealing both desktop actions.
+              if (opening && typeof window.scrollBy === 'function') {
+                const save = panel.querySelector('#save-event');
+                const cancel = panel.querySelector('#cancel-event');
+                if (save && cancel) {
+                  const title = evTitle.getBoundingClientRect();
+                  const saveBounds = save.getBoundingClientRect();
+                  const cancelBounds = cancel.getBoundingClientRect();
+                  const dy = Math.ceil(Math.max(saveBounds.bottom, cancelBounds.bottom) - (window.innerHeight - 8));
+                  if (dy > 0 && title.top - dy >= 8 && title.bottom <= window.innerHeight) {
+                    window.scrollBy(0, dy);
+                  }
+                }
+              }
+            }
+          }
+        };
+        if (mobileAdd) showPanel();
+        else withTransition(showPanel);
       }
       if (e.target.closest('#cancel-event')) {
-        withTransition(() => {
-          document.getElementById('event-form-panel').style.display = 'none';
-        });
+        closeEventForm(() => {
+          const panel = document.getElementById('event-form-panel');
+          ['#ev-title', '#ev-notes', '#ev-color'].forEach(selector => {
+            const input = panel.querySelector(selector);
+            input.value = input.defaultValue;
+          });
+          panel.querySelector('#ev-type').selectedIndex = 0;
+          panel.style.display = 'none';
+          const add = document.getElementById('calendar-mobile-add');
+          if (add) add.setAttribute('aria-expanded', 'false');
+        }, e);
       }
       if (e.target.closest('#save-event')) {
-        const title = container.querySelector('#ev-title').value.trim();
-        const date = container.querySelector('#ev-date').value;
+        const titleField = container.querySelector('#ev-title');
+        const title = titleField.value.trim();
+        const dateInput = container.querySelector('#ev-date');
+        const date = dateInput.value;
         const type = container.querySelector('#ev-type').value;
         const color = container.querySelector('#ev-color').value;
         const notes = container.querySelector('#ev-notes').value.trim();
 
-        if (!title) return window.App.showToast(t('calendar.title_required'), 'error');
+        if (!title) {
+          if (document.activeElement !== titleField) titleField.focus();
+          return window.App.showToast(t('calendar.title_required'), 'error');
+        }
+        if (!date) {
+          window.App.showToast(t('calendar.date_required', 'Please select a date.'), 'error');
+          dateInput.focus();
+          return;
+        }
 
-        window.MJStorage.addItem('mj_events', { title, date, type, color, notes });
+        const savedEvent = window.MJStorage.addItem('mj_events', { title, date, type, color, notes });
+        if (savedEvent) setEventDateState(savedEvent.date);
         window.App.showToast(t('calendar.event_saved'), 'success');
-        withTransition(render);
+        closeEventForm(render, e);
       }
-      if (e.target.closest('.delete-event-btn')) {
-        const id = e.target.closest('.event-item').dataset.id;
-        window.App.confirmDelete(() => {
+      const deleteButton = e.target.closest('.delete-event-btn');
+      if (deleteButton) {
+        const id = deleteButton.closest('.event-item').dataset.id;
+        const event = window.MJStorage.getItem('mj_events', id);
+        if (!event) return;
+        const title = typeof event.title === 'string' ? event.title.trim() : '';
+        const options = { passKeyboardEvent: true };
+        if (title) options.message = t('calendar.delete_event_confirm_named', 'Delete event "{title}"? This action cannot be undone.', { title });
+        const itemId = button => button.closest('.event-item').dataset.id;
+        const redraw = () => render({ preserveOpenEventForm: true });
+        window.App.confirmDelete(keyboardEvent => {
+          const ownsFocus = keyboardEvent && container.classList.contains('active') && document.activeElement === deleteButton;
+          const buttons = ownsFocus ? Array.from(container.querySelectorAll('.delete-event-btn')) : [];
+          const index = buttons.indexOf(deleteButton);
+          const nearbyIds = index < 0 ? [] : [buttons[index + 1], buttons[index - 1]].filter(Boolean).map(itemId);
           window.MJStorage.deleteItem('mj_events', id);
-          withTransition(render);
-        });
+          if (index < 0) {
+            withTransition(redraw);
+            return;
+          }
+          // Move focus before the next Tab, but never take it from another live control.
+          redraw();
+          if (!container.classList.contains('active') ||
+              (document.activeElement !== document.body && document.activeElement !== deleteButton)) return;
+          const remaining = Array.from(container.querySelectorAll('.delete-event-btn'));
+          const target = nearbyIds.map(nearbyId => remaining.find(button => itemId(button) === nearbyId))
+            .find(Boolean) || container.querySelector('.calendar-day.selected[data-date]');
+          if (target) target.focus();
+        }, options);
       }
-      if (e.target.closest('.cal-view-item-btn')) {
-        const btn = e.target.closest('.cal-view-item-btn');
-        const target = btn.dataset.target;
-        if (target && window.App && window.App.navigate) {
-          window.App.navigate(target);
+      const viewItem = e.target.closest('.cal-view-item-btn');
+      if (viewItem) {
+        const target = viewItem.dataset.target;
+        if ((target !== 'tasks' && target !== 'goals') || !window.App || typeof window.App.navigate !== 'function') return;
+        const row = viewItem.closest('.event-item[data-id]');
+        const id = row && row.dataset.id;
+        window.App.navigate(target);
+        if (!id) return;
+        if (target === 'tasks' && window.Tasks && typeof window.Tasks.revealKeywordTask === 'function') {
+          window.Tasks.revealKeywordTask(id, false);
+        } else if (target === 'goals' && window.Goals && typeof window.Goals.revealKeywordGoal === 'function') {
+          window.Goals.revealKeywordGoal(id, false);
         }
       }
     });
@@ -138,7 +483,10 @@ window.Calendar = (function() {
     return new Date(year, month + 1, 0).getDate();
   }
 
-  function render() {
+  function render(options) {
+    const openPanel = options && options.preserveOpenEventForm === true && container.classList.contains('active')
+      ? container.querySelector('#event-form-panel') : null;
+    const draftPanel = openPanel && openPanel.style.display === 'block' ? openPanel : null;
     const year = currentDate.getFullYear();
     const month = currentDate.getMonth();
     
@@ -173,11 +521,7 @@ window.Calendar = (function() {
     const tasks = window.MJStorage.getData('mj_tasks').filter(t => t.dueDate);
     const goals = window.MJStorage.getData('mj_goals').filter(g => g.deadline);
 
-    const dateItems = {}; // map of date string to array of items
-
-    events.forEach(e => { if(!dateItems[e.date]) dateItems[e.date] = []; dateItems[e.date].push({...e, _itemType: 'event'}); });
-    tasks.forEach(t => { if(!dateItems[t.dueDate]) dateItems[t.dueDate] = []; dateItems[t.dueDate].push({...t, _itemType: 'task'}); });
-    goals.forEach(g => { if(!dateItems[g.deadline]) dateItems[g.deadline] = []; dateItems[g.deadline].push({...g, _itemType: 'goal'}); });
+    const dateItems = groupCalendarItems(events, tasks, goals);
 
     let calendarDaysHtml = '';
     
@@ -186,9 +530,17 @@ window.Calendar = (function() {
       calendarDaysHtml += `<div class="calendar-day empty"></div>`;
     }
 
+    const selectedVisible = selectedDate.getFullYear() === year && selectedDate.getMonth() === month;
+    const tabDay = selectedVisible ? selectedDate.getDate() : 1;
+    const dateOptions = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
+
     // Days
     for (let d = 1; d <= daysInMonth; d++) {
       const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      const date = new Date(year, month, d);
+      const label = window.I18n && typeof window.I18n.formatDate === 'function'
+        ? window.I18n.formatDate(date, dateOptions)
+        : date.toLocaleDateString((document.documentElement && document.documentElement.lang) || undefined, dateOptions);
       const isToday = dateStr === todayStr;
       const isSelected = dateStr === selectedDateStr;
       
@@ -203,7 +555,9 @@ window.Calendar = (function() {
       const moreIndicator = dayItems.length > 3 ? `<div style="font-size: 0.7rem; font-weight: bold; color: var(--text-tertiary); margin-inline-start: 2px;">+${dayItems.length - 3}</div>` : '';
 
       calendarDaysHtml += `
-        <div class="calendar-day ${isToday ? 'today' : ''} ${isSelected ? 'selected' : ''}" data-date="${dateStr}">
+        <div class="calendar-day ${isToday ? 'today' : ''} ${isSelected ? 'selected' : ''}" data-date="${dateStr}"
+             role="button" tabindex="${d === tabDay ? 0 : -1}" aria-label="${window.escapeHTML(label)}"
+             aria-pressed="${isSelected}"${isToday ? ' aria-current="date"' : ''}>
           <div style="display:flex; justify-content:flex-end;">
             <div class="calendar-day-num">${d}</div>
           </div>
@@ -222,6 +576,7 @@ window.Calendar = (function() {
     let html = `
       <div class="section-header">
         <h2 class="section-title">${t('calendar.title')}</h2>
+        <button type="button" id="calendar-mobile-add" class="btn btn-primary" aria-controls="event-form-panel" aria-expanded="false">${window.escapeHTML(t('calendar.add_event', 'Add Event'))}</button>
       </div>
 
       <div class="calendar-container card" style="padding: 1.5rem; margin-bottom: 2rem;">
@@ -246,7 +601,7 @@ window.Calendar = (function() {
         <div id="event-form-panel" style="display: none; margin-bottom: 1rem; padding: 1rem; background: var(--bg-tertiary); border-radius: var(--radius-md);">
           <div class="responsive-form-grid-pair">
             <input type="text" id="ev-title" class="input" dir="auto" placeholder="${t('calendar.event_title_placeholder')}" aria-label="${t('calendar.event_title_aria', 'Event title')}" style="grid-column: 1 / -1;">
-            <input type="date" id="ev-date" class="input" aria-label="${t('calendar.event_date_aria', 'Event date')}" value="${window.escapeHTML(selectedDateStr)}">
+            <input type="date" id="ev-date" class="input" required aria-label="${t('calendar.event_date_aria', 'Event date')}" value="${window.escapeHTML(selectedDateStr)}">
             <select id="ev-type" class="select" aria-label="${t('calendar.event_type_aria', 'Event type')}">
               <option value="event">${t('calendar.type_event')}</option>
               <option value="deadline">${t('calendar.type_deadline')}</option>
@@ -286,17 +641,25 @@ window.Calendar = (function() {
             const safeTitle = window.escapeHTML(item.title || '');
             const safeSubtitle = window.escapeHTML(subtitle || item.type || '');
             const safeItemType = window.escapeHTML(item._itemType || '');
+            const viewText = t('common.view', 'View');
+            const itemTitle = typeof item.title === 'string' ? item.title.trim() : '';
+            const viewName = !itemTitle ? viewText : (item._itemType === 'goal'
+              ? t('calendar.view_goal_named', 'View goal: {title}', { title: itemTitle })
+              : t('calendar.view_task_named', 'View task: {title}', { title: itemTitle }));
+            const deleteName = itemTitle
+              ? t('calendar.delete_event_named', 'Delete event: {title}', { title: itemTitle })
+              : t('common.delete', 'Delete');
 
             return `
-            <div class="event-item" data-id="${safeId}" style="display: flex; justify-content: space-between; align-items: center; padding: 1rem; border: 1px solid var(--border); border-radius: var(--radius-sm); view-transition-name: cal-item-${safeId || 'no-id'};">
+            <div class="event-item" data-id="${safeId}" data-item-type="${safeItemType}" style="display: flex; justify-content: space-between; align-items: center; padding: 1rem; border: 1px solid var(--border); border-radius: var(--radius-sm); view-transition-name: cal-item-${safeId || 'no-id'};">
               <div style="display: flex; align-items: center; gap: 1rem;">
                 <div style="width: 12px; height: 12px; border-radius: 50%; background-color: ${safeColor};"></div>
                 <div>
-                  <div style="font-weight: 500; display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap;" dir="auto">${safeTitle} ${sampleBadgeHtml(item)}</div>
+                  <div class="event-item-title" style="font-weight: 500; display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap;" dir="auto">${safeTitle} ${sampleBadgeHtml(item)}</div>
                   <div style="font-size: 0.8rem; color: var(--text-secondary);" dir="auto">${safeSubtitle}</div>
                 </div>
               </div>
-              ${item._itemType === 'event' ? `<button class="btn-icon delete-event-btn" aria-label="${t('common.delete', 'Delete')}" style="background:none;border:none;cursor:pointer;"><i data-lucide="trash-2"></i></button>` : `<button class="btn btn-sm btn-secondary cal-view-item-btn" data-target="${safeItemType}s">${t('common.view', 'View')}</button>`}
+              ${item._itemType === 'event' ? `<button class="btn-icon delete-event-btn" aria-label="${window.escapeHTML(deleteName)}" style="background:none;border:none;cursor:pointer;"><i data-lucide="trash-2"></i></button>` : `<button class="btn btn-sm btn-secondary cal-view-item-btn" data-target="${safeItemType}s" aria-label="${window.escapeHTML(viewName)}">${viewText}</button>`}
             </div>
             `;
           }).join('')}
@@ -305,8 +668,84 @@ window.Calendar = (function() {
     `;
 
     container.innerHTML = html;
+    if (draftPanel) {
+      const placeholder = container.querySelector('#event-form-panel');
+      if (placeholder && placeholder.parentNode && typeof placeholder.parentNode.replaceChild === 'function') {
+        placeholder.parentNode.replaceChild(draftPanel, placeholder);
+        const mobileAdd = container.querySelector('#calendar-mobile-add');
+        if (mobileAdd) mobileAdd.setAttribute('aria-expanded', 'true');
+      }
+    }
     if (window.lucide) window.lucide.createIcons();
   }
 
-  return { init, render };
+  function setEventDateState(value) {
+    const key = calendarDateKey(value);
+    if (!key) return false;
+    const date = parseLocalDate(key);
+    if (getLocalDateStr(date) !== key) return false;
+    if (getLocalDateStr(selectedDate) === key && currentDate.getFullYear() === date.getFullYear() &&
+        currentDate.getMonth() === date.getMonth()) return false;
+    selectedDate = date;
+    currentDate = new Date(date.getTime());
+    currentDate.setDate(1);
+    return true;
+  }
+
+  function showEventDate(value) {
+    if (!container || !container.classList.contains('active')) return;
+    if (setEventDateState(value)) render({ preserveOpenEventForm: true });
+  }
+
+  function revealKeywordEvent(id, restoreAfterHistory) {
+    if (!id || !container || !container.classList.contains('active')) return;
+    const draftOpen = () => {
+      const panel = container.querySelector('#event-form-panel');
+      return panel && panel.style.display === 'block';
+    };
+    if (draftOpen()) return;
+    const row = Array.from(container.querySelectorAll('.event-item[data-item-type="event"][data-id]'))
+      .find(item => item.dataset.id === String(id));
+    const title = row && row.querySelector('.event-item-title');
+    if (!title || !title.getClientRects().length) return;
+    title.setAttribute('tabindex', '-1');
+    try { title.focus({ preventScroll: true }); } catch (err) { title.focus(); }
+    function reveal() {
+      const rect = title.getBoundingClientRect();
+      const x = rect.left + rect.width / 2;
+      const inset = Math.min(2, rect.height / 2);
+      if ([rect.top + inset, rect.top + rect.height / 2, rect.bottom - inset]
+          .some(y => !title.contains(document.elementFromPoint(x, y)))) {
+        title.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+      }
+    }
+    reveal();
+    if (!restoreAfterHistory || document.activeElement !== title) return;
+
+    // Same-section Search may restore the old Calendar scroll after focus.
+    const inputEvents = ['pointerdown', 'touchmove', 'wheel', 'keydown'];
+    let cancelled = false;
+    let timeout;
+    function cancel() {
+      cancelled = true;
+      window.clearTimeout(timeout);
+      window.removeEventListener('popstate', afterHistory);
+      title.removeEventListener('blur', cancel);
+      inputEvents.forEach(type => document.removeEventListener(type, cancel, true));
+    }
+    function afterHistory() {
+      window.removeEventListener('popstate', afterHistory);
+      window.requestAnimationFrame(() => {
+        if (!cancelled && container.classList.contains('active') && container.contains(title) &&
+            document.activeElement === title && !draftOpen()) reveal();
+        cancel();
+      });
+    }
+    window.addEventListener('popstate', afterHistory);
+    title.addEventListener('blur', cancel);
+    inputEvents.forEach(type => document.addEventListener(type, cancel, true));
+    timeout = window.setTimeout(cancel, 1500);
+  }
+
+  return { init, render, showEventDate, getDateLabel, getCalendarDateKey: calendarDateKey, revealKeywordEvent };
 })();

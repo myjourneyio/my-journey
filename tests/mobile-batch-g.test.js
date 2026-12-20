@@ -6,7 +6,7 @@
  * 4. First-run PermissionsSheet markup, localStorage seen flag, Allow/Not-now paths, auth-screen guard, and AndroidManifest POST_NOTIFICATIONS.
  * 5. New permissions.* i18n keys in all 4 catalogs with real Arabic and zero emojis across touched files.
  * 6. .card-actions-menu inside .braindump-card:not(.braindump-list-item) resets --text-primary and surface tokens to theme-stable aliases.
- * 7. sw.js CACHE_NAME bumped to my-journey-v115 and ASSETS precaches js/permissions-sheet.js.
+ * 7. sw.js CACHE_NAME bumped to my-journey-v595 and ASSETS precaches js/permissions-sheet.js.
  */
 
 const { test } = require('node:test');
@@ -326,8 +326,8 @@ test('6. .card-actions-menu inside .braindump-card resets text and background to
   );
 });
 
-test('7. sw.js CACHE_NAME is bumped to my-journey-v115 and ASSETS precaches js/permissions-sheet.js', () => {
+test('7. sw.js CACHE_NAME is bumped to my-journey-v595 and ASSETS precaches js/permissions-sheet.js', () => {
   const sw = read('sw.js');
-  assert.ok(sw.includes("const CACHE_NAME = 'my-journey-v115';"), 'sw.js CACHE_NAME must be my-journey-v115');
+  assert.ok(sw.includes("const CACHE_NAME = 'my-journey-v595';"), 'sw.js CACHE_NAME must be my-journey-v595');
   assert.ok(sw.includes("'./js/permissions-sheet.js'"), 'sw.js ASSETS must precache ./js/permissions-sheet.js');
 });

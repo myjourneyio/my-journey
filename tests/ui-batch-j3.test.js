@@ -632,14 +632,15 @@ test('grid share passes stored checklist items', () => {
   assert.equal(ui.shareCalls[0].items[1].completed, true);
 });
 
-test('Share.openCardModal renders checklist rows and wrapTextLines keeps newlines', () => {
+test('Share.openCardModal renders checklist rows, keeps newlines, and does not date undated Journal cards', () => {
   const store = { mj_soul_seed: 'seed' };
   const textEl = { innerHTML: '', textContent: '' };
+  const dateEl = { textContent: '' };
   const document = {
     getElementById(id) {
       if (id === 'share-card-text') return textEl;
       if (id === 'share-card-title') return { textContent: '', style: {} };
-      if (id === 'share-card-date') return { textContent: '' };
+      if (id === 'share-card-date') return dateEl;
       return null;
     },
     querySelectorAll() { return []; },
@@ -689,6 +690,18 @@ test('Share.openCardModal renders checklist rows and wrapTextLines keeps newline
   assert.match(textEl.innerHTML, /is-ticked/);
   const ctx = { measureText(value) { return { width: String(value).length * 8 }; } };
   assert.equal(sandbox.window.Share.wrapTextLines(ctx, 'alpha beta\ngamma', 1000).join('|'), 'alpha beta|gamma');
+  const today = dateEl.textContent;
+  assert.ok(today, 'normal Note cards still get their existing date default');
+  for (const dateValue of [undefined, null, '']) {
+    sandbox.window.Share.openCardModal({ title: 'Undated entry', dateOnly: true, dateValue });
+    assert.equal(dateEl.textContent, '');
+  }
+  sandbox.window.Share.openCardModal({ title: 'Dated entry', dateOnly: true, dateValue: '2027-03-14' });
+  assert.equal(dateEl.textContent, new Date('2027-03-14').toLocaleDateString(undefined, {
+    month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC'
+  }));
+  sandbox.window.Share.openCardModal({ title: 'Override', date: 'Approved caption date', dateOnly: true, dateValue: null });
+  assert.equal(dateEl.textContent, 'Approved caption date');
 });
 
 test('new checklist i18n keys exist in both catalogs with Arabic text', () => {
@@ -716,8 +729,8 @@ test('new checklist i18n keys exist in both catalogs with Arabic text', () => {
   });
 });
 
-test('sw.js CACHE_NAME is my-journey-v115', () => {
+test('sw.js CACHE_NAME is my-journey-v595', () => {
   const sw = read('sw.js');
   const match = sw.match(/const CACHE_NAME = '([^']+)'/);
-  assert.equal(match[1], 'my-journey-v115');
+  assert.equal(match[1], 'my-journey-v595');
 });

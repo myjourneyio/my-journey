@@ -64,7 +64,13 @@ function createMobileNavSandbox(options = {}) {
     querySelectorAll() { return []; },
     addEventListener() {}
   };
-  const mobFab = { id: 'mobile-fab', classList: makeClassList(), addEventListener() {} };
+  let fabTabIndex = null;
+  const mobFab = {
+    id: 'mobile-fab', classList: makeClassList(), addEventListener() {},
+    set tabIndex(value) { fabTabIndex = String(value); },
+    getAttribute(name) { return name === 'tabindex' ? fabTabIndex : null; },
+    removeAttribute(name) { if (name === 'tabindex') fabTabIndex = null; }
+  };
   const sheet = {
     id: 'modal-view-braindump',
     classList: makeClassList(),
@@ -178,6 +184,7 @@ function createMobileNavSandbox(options = {}) {
     body: documentMock.body,
     styleProps,
     tabBar,
+    fab: mobFab,
     vv,
     windowMock,
     createdEls,
@@ -508,6 +515,7 @@ describe('Keyboard-synced note footer and editor', () => {
     assert.equal(native.root.classList.contains('kb-open'), true);
     assert.equal(native.body.classList.contains('kb-open'), true);
     assert.equal(native.tabBar.classList.contains('keyboard-open'), true);
+    assert.equal(native.fab.getAttribute('tabindex'), '-1');
     assert.equal(native.createdEls['mj-kb-debug'].textContent.includes('--kb-inset: 140px'), true);
     assert.equal(native.createdEls['mj-kb-debug'].style.bottom, 'calc(8px + var(--kb-inset, 0px))');
 
@@ -524,6 +532,7 @@ describe('Keyboard-synced note footer and editor', () => {
     assert.equal(native.root.classList.contains('kb-open'), false);
     assert.equal(native.body.classList.contains('kb-open'), false);
     assert.equal(native.tabBar.classList.contains('keyboard-open'), false);
+    assert.equal(native.fab.getAttribute('tabindex'), null);
     assert.equal(native.createdEls['mj-kb-debug'].textContent.includes('--kb-inset: 0px'), true);
 
     // 2. Web PWA fallback (non-native, vv shrunk like iOS Safari)
@@ -695,9 +704,9 @@ describe('Keyboard-synced note footer and editor', () => {
     assert.equal(h.modal.classList.contains('active'), false);
   });
 
-  test('sw.js CACHE_NAME is bumped to my-journey-v115 and touched files contain zero emojis', () => {
+  test('sw.js CACHE_NAME is bumped to my-journey-v595 and touched files contain zero emojis', () => {
     const sw = readRel('sw.js');
-    assert.match(sw, /const\s+CACHE_NAME\s*=\s*'my-journey-v115'/);
+    assert.match(sw, /const\s+CACHE_NAME\s*=\s*'my-journey-v595'/);
     const emojiRegex = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
     [
       'android/app/src/main/java/com/myjourney/app/MainActivity.java',

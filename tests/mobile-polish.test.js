@@ -783,6 +783,9 @@ function createFakeDOM(htmlSource) {
       type: rawEvt.type,
       bubbles: rawEvt.bubbles !== false,
       key: rawEvt.key,
+      keyCode: rawEvt.keyCode,
+      repeat: Boolean(rawEvt.repeat),
+      isComposing: Boolean(rawEvt.isComposing),
       ctrlKey: Boolean(rawEvt.ctrlKey),
       metaKey: Boolean(rawEvt.metaKey),
       altKey: Boolean(rawEvt.altKey),
@@ -1695,13 +1698,17 @@ test('Batch A S4: Deep layer stack (drawer -> replaceLayer to settings + unsaved
     const doc = h.document;
 
     // 1. Drawer -> Settings via replaceLayer -> Unsaved confirmation child
-    doc.getElementById('mobile-tab-more').click();
+    const more = doc.getElementById('mobile-tab-more');
+    more.focus();
+    more.click();
     const sidebar = doc.getElementById('sidebar');
     assert.equal(sidebar.classList.contains('mobile-open'), true);
     assert.equal(h.history.cursor, 1);
     assert.equal(App.getLayers().map((l) => l.id).join(','), 'drawer');
 
-    doc.getElementById('settings-btn').click();
+    const settingsButton = doc.getElementById('settings-btn');
+    settingsButton.focus();
+    settingsButton.click();
     const settingsModal = doc.getElementById('modal-settings');
     assert.equal(sidebar.classList.contains('mobile-open'), false, 'Drawer must close when replaced by settings');
     assert.equal(settingsModal.classList.contains('active'), true);
@@ -1727,6 +1734,7 @@ test('Batch A S4: Deep layer stack (drawer -> replaceLayer to settings + unsaved
     assert.equal(settingsModal.classList.contains('active'), false);
     assert.equal(App.getLayers().length, 0);
     assert.equal(h.history.cursor, 0);
+    assert.equal(doc.activeElement, more, 'Settings restores the original drawer opener, not the hidden Settings button');
 
     // Synchronous double-close from Settings unsaved discard button
     doc.getElementById('settings-btn').click();
@@ -1924,6 +1932,27 @@ test('Batch A S5 fallback: Create menu task/goal falls back cleanly when QuickCa
     assert.equal(h.history.cursor, 1);
     h.history.back();
     assert.equal(App.getActiveSection(), 'dashboard');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Reminders restores the original More trigger after replacing the drawer', () => {
+  const h = createAppHarness({ innerWidth: 390 });
+  try {
+    const { App } = h.window;
+    const doc = h.document;
+    const more = doc.getElementById('mobile-tab-more');
+    more.focus();
+    more.click();
+    const opener = doc.getElementById('reminders-nav-btn');
+    opener.focus();
+    opener.click();
+    h.flushTimers();
+    assert.deepEqual(Array.from(App.getLayers(), layer => layer.id), ['modal-today-reminders']);
+    App.closeModal('modal-today-reminders');
+    assert.equal(doc.activeElement, more);
+    assert.equal(h.history.cursor, 0);
   } finally {
     h.cleanup();
   }
@@ -2560,7 +2589,30 @@ test('Batch B: Convert label (EN & AR), 6-color picker & dark/mobile stripe remo
 // BATCH C + PR #48-#50 LEFTOVER BEHAVIORAL TESTS
 // ============================================================================
 
-test('Batch C P0-10: MobileNav.handleFabClick() opens Journal, Calendar, and Progress forms with focus({ preventScroll: true }) and scrollIntoView', () => {
+test('the hidden mobile FAB leaves the Tab order until its form closes', () => {
+  const h = createAppHarness({ innerWidth: 320, extraModules: ['js/journal.js'] });
+  try {
+    const { App, MobileNav } = h.window;
+    const doc = h.document;
+    const fab = doc.getElementById('mobile-fab');
+    App.navigate('journal');
+    assert.equal(fab.getAttribute('tabindex'), null);
+    MobileNav.handleFabClick();
+    const title = doc.getElementById('journal-title');
+    assert.equal(doc.activeElement, title);
+    assert.equal(fab.getAttribute('tabindex'), '-1');
+    MobileNav.updateFab();
+    assert.equal(doc.activeElement, title);
+    assert.equal(fab.getAttribute('tabindex'), '-1');
+    doc.getElementById('cancel-entry').click();
+    assert.equal(fab.getAttribute('tabindex'), null);
+    assert.equal(fab.classList.contains('hidden'), false);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Batch C P0-10: section FABs focus their fields and reveal Progress below the sticky header', () => {
   const h = createAppHarness({
     innerWidth: 390,
     extraModules: ['js/journal.js', 'js/calendar.js', 'js/progress.js']
@@ -2575,17 +2627,27 @@ test('Batch C P0-10: MobileNav.handleFabClick() opens Journal, Calendar, and Pro
     assert.equal(doc.body.classList.contains('form-open'), false);
     assert.equal(fab.classList.contains('hidden'), false);
 
+    const journalSection = doc.getElementById('section-journal');
+    const findInJournal = journalSection.querySelector.bind(journalSection);
+    journalSection.querySelector = (selector) => {
+      const node = findInJournal(selector);
+      if (node && selector === '#journal-title') node.getBoundingClientRect = () => ({ top: 24, bottom: 70 });
+      return node;
+    };
+    doc.getElementById('mobile-header').getBoundingClientRect = () => ({ bottom: 56 });
+    const journalScrolls = [];
+    h.window.scrollBy = (...args) => journalScrolls.push(args);
     MobileNav.handleFabClick();
     const journalTitle = doc.getElementById('journal-title');
     assert.ok(journalTitle, 'FAB on journal must click #new-entry-btn and render #journal-title');
     assert.equal(doc.activeElement, journalTitle);
     assert.equal(journalTitle._lastFocusOpts && journalTitle._lastFocusOpts.preventScroll, true);
-    assert.equal(journalTitle._lastScrollIntoViewOpts && journalTitle._lastScrollIntoViewOpts.block, 'start');
-    assert.equal(journalTitle._lastScrollIntoViewOpts && journalTitle._lastScrollIntoViewOpts.behavior, 'smooth');
+    assert.deepEqual(journalScrolls, [[0, -44]], 'Journal Title is revealed below the sticky header in one scroll');
+    assert.equal(journalTitle._lastScrollIntoViewOpts, undefined);
     assert.equal(doc.body.classList.contains('form-open'), true);
     assert.equal(fab.classList.contains('hidden'), true);
 
-    // Reduced motion passes behavior: 'auto'
+    // Journal reveal is immediate with or without reduced motion.
     doc.getElementById('cancel-entry').click();
     assert.equal(doc.body.classList.contains('form-open'), false);
     assert.equal(fab.classList.contains('hidden'), false);
@@ -2593,8 +2655,8 @@ test('Batch C P0-10: MobileNav.handleFabClick() opens Journal, Calendar, and Pro
     doc.documentElement.dataset.reducedMotion = 'true';
     MobileNav.handleFabClick();
     const reducedJournalTitle = doc.getElementById('journal-title');
-    assert.equal(reducedJournalTitle._lastScrollIntoViewOpts && reducedJournalTitle._lastScrollIntoViewOpts.block, 'start');
-    assert.equal(reducedJournalTitle._lastScrollIntoViewOpts && reducedJournalTitle._lastScrollIntoViewOpts.behavior, 'auto');
+    assert.equal(doc.activeElement, reducedJournalTitle);
+    assert.deepEqual(journalScrolls, [[0, -44], [0, -44]]);
     doc.getElementById('cancel-entry').click();
     delete doc.documentElement.dataset.reducedMotion;
 
@@ -2622,6 +2684,10 @@ test('Batch C P0-10: MobileNav.handleFabClick() opens Journal, Calendar, and Pro
     // 3. Progress -> #add-habit-btn -> #habit-form-panel & #habit-name
     App.navigate('progress');
     const habitPanel = doc.getElementById('habit-form-panel');
+    doc.getElementById('mobile-header').getBoundingClientRect = () => ({ bottom: 88 });
+    doc.getElementById('habit-name').getBoundingClientRect = () => ({ top: 24, bottom: 70 });
+    const habitScrolls = [];
+    h.window.scrollBy = (...args) => habitScrolls.push(args);
     assert.equal(habitPanel.style.display, 'none');
     assert.equal(doc.body.classList.contains('form-open'), false);
 
@@ -2630,8 +2696,8 @@ test('Batch C P0-10: MobileNav.handleFabClick() opens Journal, Calendar, and Pro
     assert.equal(habitPanel.style.display, 'block', 'FAB on progress must open #habit-form-panel');
     assert.equal(doc.activeElement, habitName);
     assert.equal(habitName._lastFocusOpts && habitName._lastFocusOpts.preventScroll, true);
-    assert.equal(habitPanel._lastScrollIntoViewOpts && habitPanel._lastScrollIntoViewOpts.block, 'start');
-    assert.equal(habitPanel._lastScrollIntoViewOpts && habitPanel._lastScrollIntoViewOpts.behavior, 'smooth');
+    assert.deepEqual(habitScrolls, [[0, -76]], 'one scroll gives Name 12px clearance below the sticky header');
+    assert.equal(habitPanel._lastScrollIntoViewOpts, undefined, 'the generic scroll must not cover Name with the header');
     assert.equal(doc.body.classList.contains('form-open'), true);
     assert.equal(fab.classList.contains('hidden'), true);
 
@@ -2765,6 +2831,74 @@ test('Batch C P1-08: App.showToast enforces status live region, caps at 2 visibl
     h.flushTimers();
     assert.equal(doc.body.classList.contains('toast-visible'), false);
     assert.equal(doc.documentElement.style.getPropertyValue('--toast-stack-h'), '0px');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('v179: focused Undo pauses toast expiry, blur resumes expiry, and keyboard-equivalent activation invokes Undo exactly once', () => {
+  const h = createAppHarness({ innerWidth: 390 });
+  try {
+    const { App } = h.window;
+    const doc = h.document;
+    const container = doc.getElementById('toast-container');
+    let time = 1000;
+    h.window.performance = { now: () => time };
+    let actionCalls = 0;
+
+    function showFocusedUndo(message) {
+      App.showToast(message, 'info', {
+        actionLabel: 'Undo',
+        duration: 6000,
+        onAction: () => { actionCalls += 1; }
+      });
+
+      const toast = container.querySelector('.toast');
+      assert.ok(toast, 'Actionable toast must appear');
+      const button = toast.querySelector('.toast-action');
+      assert.ok(button, 'Toast must contain an Undo button');
+      assert.equal(button.textContent, 'Undo');
+
+      time += 1000;
+      button.focus();
+      button.dispatchEvent({ type: 'focus' });
+      assert.equal(doc.activeElement, button);
+
+      time += 7000;
+      h.flushTimers();
+      assert.equal(container.querySelector('.toast'), toast,
+        'Focused Undo toast must survive its original timeout');
+      assert.equal(toast.classList.contains('show'), true,
+        'Focused toast must remain visible');
+      assert.equal(doc.activeElement, button);
+      assert.equal(actionCalls, 0, 'Focus must not invoke Undo');
+
+      return button;
+    }
+
+    const expiryButton = showFocusedUndo('First item removed');
+    expiryButton.blur();
+    expiryButton.dispatchEvent({ type: 'blur', bubbles: false });
+    assert.equal(doc.activeElement, doc.body);
+
+    time += 6000;
+    h.flushTimers();
+    assert.equal(container.querySelectorAll('.toast').length, 0,
+      'Undo toast must expire after focus leaves');
+    assert.equal(actionCalls, 0, 'Expiry must not invoke Undo');
+
+    const actionButton = showFocusedUndo('Second item removed');
+    // Simulate the native button click produced by Space activation.
+    actionButton.click();
+    assert.equal(actionCalls, 1, 'Focused Undo must invoke its action once');
+
+    actionButton.click();
+    time += 7000;
+    h.flushTimers();
+    assert.equal(actionCalls, 1,
+      'Repeated activation and pending timers must not invoke Undo again');
+    assert.equal(container.querySelectorAll('.toast').length, 0,
+      'Activated Undo toast must be dismissed');
   } finally {
     h.cleanup();
   }
@@ -3121,11 +3255,11 @@ test('Batch A+B+C+D i18n parity, sw.js CACHE_NAME v89, pre-caching, and zero emo
     assert.ok(/[\u0600-\u06FF]/.test(arJson[key]), `AR translation for ${key} must contain Arabic script`);
   }
 
-  // sw.js CACHE_NAME is bumped to my-journey-v115 and all scripts in index.html are precached
+  // sw.js CACHE_NAME is bumped to my-journey-v595 and all scripts in index.html are precached
   const swSrc = readRel('sw.js');
   const cacheMatch = swSrc.match(/const\s+CACHE_NAME\s*=\s*['"]([^'"]+)['"]/);
   assert.ok(cacheMatch, 'sw.js must define CACHE_NAME');
-  assert.equal(cacheMatch[1], 'my-journey-v115', 'sw.js CACHE_NAME must be my-journey-v115');
+  assert.equal(cacheMatch[1], 'my-journey-v595', 'sw.js CACHE_NAME must be my-journey-v595');
 
   const scriptTags = [...INDEX_HTML.matchAll(/<script\s+src="([^"]+)"><\/script>/g)].map((m) => m[1]);
   assert.ok(scriptTags.length > 0);
@@ -3342,6 +3476,758 @@ test('Batch D P1-15: AINotes uses .active class motion, focuses #ask-notes-title
   }
 });
 
+test('Desktop Dashboard Add Task and Add Goal open the corresponding writer on the original click', () => {
+  const modules = ['js/dashboard.js', 'js/tasks.js', 'js/goals.js'];
+  const h = createAppHarness({ innerWidth: 1280, extraModules: modules });
+  try {
+    for (const [kind, section] of [['task', 'tasks'], ['goal', 'goals']]) {
+      h.window.App.navigate('dashboard');
+      const add = h.document.querySelector(`[data-dashboard-add][data-navigate="${section}"]`);
+      assert.ok(add);
+      add.click();
+      const input = h.document.getElementById(`qc-inline-${kind}-title`);
+      assert.equal(h.document.activeElement, input);
+      assert.equal(input.closest('.quick-capture-inline').classList.contains('is-expanded'), true);
+      assert.equal(h.document.getElementById(`section-${section}`).classList.contains('active'), true);
+    }
+  } finally {
+    h.cleanup();
+  }
+  const mobile = createAppHarness({ innerWidth: 390, extraModules: modules });
+  try {
+    mobile.window.App.navigate('dashboard');
+    assert.equal(mobile.document.querySelectorAll('[data-dashboard-add]').length, 0);
+  } finally {
+    mobile.cleanup();
+  }
+});
+
+test('Dashboard summary shortcuts are named native buttons leading to their original sections', () => {
+  const h = createAppHarness({ innerWidth: 390, extraModules: ['js/dashboard.js'] });
+  try {
+    h.window.Dashboard.render();
+    const cards = Array.from(h.document.querySelectorAll('.dashboard-summary-shortcut'));
+    assert.deepEqual(cards.map(card => card.dataset.navigate), ['goals', 'tasks', 'progress', 'journal']);
+    for (const card of cards) {
+      assert.equal(card.tagName, 'BUTTON');
+      assert.equal(card.getAttribute('type'), 'button');
+      assert.equal(card.querySelector('.dashboard-summary-count').textContent.trim(), '0');
+      assert.ok(card.querySelector('.dashboard-summary-caption').textContent.trim());
+      assert.equal(card.querySelector('.dashboard-summary-icon').getAttribute('aria-hidden'), 'true');
+      assert.equal(card.querySelector('button, a, input, select, textarea'), null);
+    }
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Dashboard Journal month count uses recognized civil days and ignores missing dates', () => {
+  const h = createAppHarness({ innerWidth: 390, extraModules: ['js/dashboard.js'] });
+  try {
+    const { Dashboard, MJStorage } = h.window;
+    const today = "2027-02-15";
+    h.window.getLocalDateStr = () => today;
+    const timestamp = '2027-03-01T02:00:00Z';
+    const other = today.startsWith('2000-01') ? '2001-01-01' : '2000-01-01';
+    const malformed = today + 'Tnot-a-time';
+    h.window.Calendar = { getCalendarDateKey: date => date === timestamp || date === today ? today : date === other ? other : null };
+    const records = [
+      { id: 'today', date: today }, { id: 'restored', date: timestamp },
+      { id: 'outside', date: other }, { id: 'missing' },
+      { id: 'invalid', date: malformed }, { id: 'sample', date: today, isStarter: true }
+    ];
+    MJStorage.setData('mj_journal', records);
+    const count = () => h.document.querySelector('.dashboard-summary-shortcut[data-navigate="journal"] .dashboard-summary-count').textContent;
+    Dashboard.render();
+    assert.equal(count(), '2');
+    assert.deepEqual(MJStorage.getData('mj_journal'), records);
+    delete h.window.Calendar;
+    Dashboard.render();
+    assert.equal(count(), '1', 'valid date-only fallback counts without inventing a date for other entries');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Mobile Dashboard task preview uses valid native button content without changing its destination', () => {
+  const h = createAppHarness({ innerWidth: 390, extraModules: ['js/dashboard.js', 'js/tasks.js'] });
+  try {
+    h.window.MJStorage.setData('mj_tasks', [{ id: 'qa-preview', title: 'Plan review', status: 'todo', dueDate: '2026-12-25', priority: 'medium' }]);
+    h.window.Dashboard.render();
+    const preview = h.document.querySelector('.tasks-swipe-row .dashboard-task-preview');
+    assert.equal(preview.tagName, 'BUTTON');
+    assert.equal(preview.getAttribute('type'), 'button');
+    assert.equal(preview.getAttribute('data-navigate'), 'tasks');
+    assert.equal(preview.querySelector('div,button,a,input'), null);
+    assert.ok(preview.textContent.includes('Plan review'));
+    assert.ok(preview.textContent.includes('2026-12-25'));
+    preview.click();
+    assert.ok(h.document.getElementById('section-tasks').classList.contains('active'));
+    assert.equal(h.window.MJStorage.getData('mj_tasks').length, 1);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Mobile Dashboard goal preview is a native button and retains its goal and progress information', () => {
+  const h = createAppHarness({ innerWidth: 390, extraModules: ['js/dashboard.js', 'js/goals.js'] });
+  try {
+    const goals = [{ id: 'qa-preview', title: 'Review plan', status: 'active', milestones: [{ id: 'one', completed: true }, { id: 'two', completed: false }] }];
+    h.window.MJStorage.setData('mj_goals', goals);
+    h.window.Dashboard.render();
+    const preview = h.document.querySelector('.goals-swipe-row .dashboard-goal-preview');
+    assert.equal(preview.tagName, 'BUTTON');
+    assert.equal(preview.getAttribute('type'), 'button');
+    assert.equal(preview.dataset.navigate, 'goals');
+    assert.equal(preview.querySelector('div,button,a,input'), null);
+    assert.ok(preview.textContent.includes('Review plan'));
+    assert.ok(preview.textContent.includes('50%'));
+    assert.ok(preview.textContent.includes('1 / 2'));
+    assert.equal(preview.querySelector('.progress-bar').getAttribute('aria-hidden'), 'true');
+    assert.equal(preview.querySelector('.progress-fill').style.width, '50%');
+    preview.click();
+    assert.ok(h.document.getElementById('section-goals').classList.contains('active'));
+    assert.deepEqual(JSON.parse(JSON.stringify(h.window.MJStorage.getData('mj_goals'))), goals);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Dashboard task and goal previews keep long names, direction and metadata in both layouts', () => {
+  const title = 'المراجعةالمحاسبيةالصباحيةالمتكاملةللخطةالشهرية';
+  for (const innerWidth of [320, 1280]) {
+    const h = createAppHarness({ innerWidth, extraModules: ['js/dashboard.js'] });
+    try {
+      h.window.MJStorage.setData('mj_tasks', [{ id: 'long-task', title, status: 'todo', priority: 'high', dueDate: '2026-12-25' }]);
+      h.window.MJStorage.setData('mj_goals', [{ id: 'long-goal', title, status: 'active', milestones: [{ id: 'ms', completed: true }] }]);
+      h.window.Dashboard.render();
+      const previews = h.document.querySelector('.dashboard-split-grid');
+      const matching = Array.from(previews.querySelectorAll('span')).filter(span => span.textContent === title);
+      assert.equal(matching.length, 2);
+      for (const label of matching) {
+        assert.equal(label.getAttribute('dir'), 'auto');
+        assert.match(label.getAttribute('style'), /min-width: 0; overflow-wrap: break-word;/);
+      }
+      assert.ok(previews.textContent.includes('2026-12-25'));
+      assert.ok(previews.textContent.includes('100%'));
+      assert.equal(h.window.MJStorage.getData('mj_tasks')[0].title, title);
+      assert.equal(h.window.MJStorage.getData('mj_goals')[0].title, title);
+    } finally {
+      h.cleanup();
+    }
+  }
+});
+
+test('Mobile Dashboard labels existing habits by log status without changing Add a habit', () => {
+  const h = createAppHarness({ innerWidth: 390, extraModules: ['js/dashboard.js'] });
+  const ar = require('../locales/ar.json');
+  const en = require('../locales/en.json');
+  const key = 'dashboard.habit_not_logged_today';
+  try {
+    const now = new Date();
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    h.window.MJStorage.setData('mj_habits', [
+      { id: 'unchecked', name: 'Morning walk', entries: {} },
+      { id: 'checked', name: 'Read a chapter', entries: { [today]: true } }
+    ]);
+    for (const [locale, dictionary] of [['en', en], ['ar', ar]]) {
+      h.window.I18n.setLocale(locale);
+      h.window.Dashboard.render();
+      const module = h.document.querySelector('.dashboard-habits-block');
+      const rows = Array.from(module.querySelectorAll('.stat-card-compact'));
+      assert.equal(rows[0].querySelector('.dashboard-habit-status').textContent, dictionary[key]);
+      assert.equal(rows[1].querySelector('.dashboard-habit-status').textContent, dictionary['common.done']);
+      assert.equal(rows[0].querySelector('.dashboard-habit-name').textContent, 'Morning walk');
+      assert.equal(rows[0].querySelector('.dashboard-habit-title').getAttribute('dir'), 'auto');
+      assert.equal(module.querySelector('button.btn-primary').textContent, dictionary['dashboard.action_add_habit']);
+    }
+    assert.equal(h.window.MJStorage.getData('mj_habits').length, 2);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Mobile Dashboard existing habit preview is a native button that only opens Progress', () => {
+  const h = createAppHarness({ innerWidth: 390, extraModules: ['js/dashboard.js', 'js/progress.js'] });
+  try {
+    const habits = [{ id: 'qa-habit', name: 'Walk', entries: {} }];
+    h.window.MJStorage.setData('mj_habits', habits);
+    h.window.Dashboard.render();
+    const preview = h.document.querySelector('.habits-swipe-row > .dashboard-habit-preview');
+    assert.equal(preview.tagName, 'BUTTON');
+    assert.equal(preview.getAttribute('type'), 'button');
+    assert.equal(preview.dataset.navigate, 'progress');
+    assert.equal(preview.querySelector('div,h4,button,a,input'), null);
+    assert.equal(preview.querySelector('.dashboard-habit-name').textContent, 'Walk');
+    assert.equal(preview.querySelector('span[aria-hidden]').getAttribute('aria-hidden'), 'true');
+    preview.click();
+    assert.ok(h.document.getElementById('section-progress').classList.contains('active'));
+    assert.deepEqual(JSON.parse(JSON.stringify(h.window.MJStorage.getData('mj_habits'))), habits);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Dashboard Recent Thoughts displays the existing default note color without normalizing stored values', () => {
+  const h = createAppHarness({ innerWidth: 390, extraModules: ['js/dashboard.js'] });
+  try {
+    const renderColors = values => {
+      const notes = values.map((color, i) => ({ id: `restored-${i}`, title: 'Imported note', text: 'Original text', createdAt: '2026-12-20T09:00:00Z', ...(color === undefined ? {} : { color }) }));
+      h.window.MJStorage.setData('mj_braindump', notes);
+      h.window.Dashboard.render();
+      const cards = Array.from(h.document.querySelectorAll('#section-dashboard .braindump-grid .braindump-card'));
+      assert.deepEqual(JSON.parse(JSON.stringify(h.window.MJStorage.getData('mj_braindump'))), JSON.parse(JSON.stringify(notes)));
+      return cards.map(card => card.getAttribute('style').match(/background-color: ([^;]+);/)[1]);
+    };
+    assert.deepEqual(renderColors([undefined, '  ', '#F8BBD0']), ['#FFF9C4', '#FFF9C4', '#F8BBD0']);
+    assert.deepEqual(renderColors([null, 0, 'rgb(0, 255, 0)']), ['#FFF9C4', '#FFF9C4', 'rgb(0, 255, 0)']);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Dashboard Recent Thoughts note body opts into native first-strong text direction', () => {
+  const h = createAppHarness({ innerWidth: 390, extraModules: ['js/dashboard.js'] });
+  try {
+    const rich = '<p>Review the <strong>report.</strong></p><p dir="rtl">نص عربي.</p>';
+    const notes = [
+      { id: 'direction-note', title: 'Mixed text', text: rich, type: 'note', createdAt: '2026-12-20T09:00:00Z' },
+      { id: 'direction-checklist', title: 'List', items: [{ id: 'todo', text: 'One item.', completed: false }], type: 'checklist', createdAt: '2026-12-20T09:00:00Z' }
+    ];
+    h.window.MJStorage.setData('mj_braindump', notes);
+    h.window.Dashboard.render();
+    const note = h.document.querySelector('#section-dashboard .braindump-card[data-id="direction-note"]');
+    const body = note.querySelector('.braindump-content');
+    assert.equal(body.getAttribute('dir'), 'auto');
+    assert.equal(body.querySelector('strong').textContent, 'report.');
+    assert.equal(body.querySelector('p[dir="rtl"]').textContent, 'نص عربي.');
+    assert.equal(h.document.querySelector('#section-dashboard .braindump-card[data-id="direction-checklist"] .braindump-checklist-preview span[dir="auto"]').textContent, 'One item.');
+    assert.equal(h.window.MJStorage.getData('mj_braindump')[0].text, rich);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Progress can refresh only the goals overview without losing an unsaved habit name', () => {
+  const h = createAppHarness({ innerWidth: 1280, extraModules: ['js/progress.js'] });
+  try {
+    const { App, Progress, MJStorage } = h.window;
+    App.navigate('progress');
+    const root = h.document.getElementById('section-progress');
+    const list = root.querySelector('.goals-progress-list');
+    const empty = () => list.querySelector('[data-empty-action="add-goal"]');
+    assert.ok(empty());
+    root.querySelector('[data-empty-action="add-habit"]').click();
+    const input = h.document.getElementById('habit-name');
+    input.value = 'Habit draft';
+    MJStorage.setData('mj_goals', [{ id: 'goal', title: '<br> First goal', isStarter: true, milestones: [{ id: 'm', completed: true }] }]);
+    Progress.refreshGoalsProgressList();
+    assert.equal(root.querySelector('.goals-progress-list'), list);
+    assert.equal(list.querySelector('[role="progressbar"]').getAttribute('aria-valuenow'), '100');
+    const title = list.querySelector('.goals-progress-name');
+    assert.equal(title.textContent, '<br> First goal');
+    assert.equal(title.querySelector('br'), null);
+    assert.equal(title.parentNode.getAttribute('dir'), 'auto');
+    assert.ok(title.parentNode.querySelector('.starter-badge'));
+    assert.match(title.getAttribute('style'), /overflow-wrap: break-word; overflow-wrap: anywhere;/);
+    const percentage = title.parentNode.parentNode.children[1];
+    assert.equal(percentage.textContent, '100%');
+    assert.match(percentage.getAttribute('style'), /flex-shrink: 0;/);
+    assert.equal(empty(), null);
+    assert.equal(h.document.getElementById('habit-name'), input);
+    assert.equal(input.value, 'Habit draft');
+    App.navigate('dashboard');
+    MJStorage.setData('mj_goals', []);
+    Progress.refreshGoalsProgressList();
+    assert.equal(empty(), null, 'Inactive Progress is not re-rendered');
+    App.navigate('progress');
+    assert.ok(root.querySelector('[data-empty-action="add-goal"]'));
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Journal card constrains its heading and wraps user tags without targeting the sample badge', () => {
+  const h = createAppHarness({ innerWidth: 320, extraModules: ['js/journal.js'], storageSeed: {
+    mj_journal: [{ id: 'long-tag-card', title: 'My title', date: '2026-12-20', content: 'Body', mood: 'okay',
+      isStarter: true, tags: ['ProjectLearningCheckInAllTheWayThroughDecember', 'learning'] }]
+  } });
+  try {
+    h.window.App.navigate('journal');
+    const card = h.document.querySelector('[data-id="long-tag-card"]');
+    const heading = card.querySelector('.journal-entry-heading');
+    const tags = heading.querySelectorAll('.journal-entry-tag');
+    assert.equal(tags.length, 2);
+    assert.deepEqual(Array.from(tags, tag => tag.getAttribute('dir')), ['auto', 'auto']);
+    assert.ok(heading.querySelector('.starter-badge'));
+    assert.equal(heading.querySelector('.starter-badge').classList.contains('journal-entry-tag'), false);
+    const css = fs.readFileSync(path.join(ROOT, 'css', 'sections.css'), 'utf8');
+    assert.match(css, /\.journal-entry-header > \.journal-entry-heading\s*\{[^}]*min-width:\s*0;[^}]*max-width:\s*100%;/);
+    assert.match(css, /\.journal-entry-heading \.journal-entry-tag\s*\{[^}]*min-width:\s*0;[^}]*max-width:\s*100%;[^}]*word-break:\s*break-word;/);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Blank Goal title returns focus to the field without discarding any editor values', () => {
+  const original = [{ id: 'edit-goal', title: 'Original', status: 'active', description: 'Existing body',
+    milestones: [{ id: 'step-id', text: 'Step', completed: true }] }];
+  const h = createAppHarness({ innerWidth: 390, extraModules: ['js/goals.js'], storageSeed: { mj_goals: original } });
+  try {
+    const doc = h.document;
+    h.window.App.navigate('goals');
+    doc.querySelector('.goal-card .edit-btn').click();
+    const title = doc.querySelector('#goal-title');
+    const step = doc.querySelector('.milestone-input');
+    const save = doc.querySelector('#save-goal');
+    title.value = '  ';
+    step.value = 'Still a draft';
+    title.getBoundingClientRect = () => ({ left: 10, width: 120, top: 80, bottom: 120, height: 40 });
+    doc.elementFromPoint = () => title;
+    save.focus();
+    save.click();
+    assert.equal(doc.activeElement, title);
+    assert.equal(title._lastScrollIntoViewOpts, undefined);
+    assert.equal(title.value, '  ');
+    assert.equal(step.value, 'Still a draft');
+    assert.deepEqual(h.window.MJStorage.getData('mj_goals'), original);
+    doc.elementFromPoint = () => doc.body;
+    save.focus();
+    save.click();
+    assert.equal(doc.activeElement, title);
+    assert.equal(title._lastScrollIntoViewOpts.block, 'center');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Goal planner returns blank-title focus without calling a provider or changing the draft', () => {
+  const original = [{ id: 'edit-goal', title: 'Original', status: 'active' }];
+  const h = createAppHarness({ innerWidth: 390, extraModules: ['js/goals.js'], storageSeed: { mj_goals: original } });
+  try {
+    const doc = h.document;
+    let calls = 0;
+    h.window.AIProvider = { planGoal() { calls++; return new Promise(() => {}); } };
+    h.window.App.navigate('goals');
+    doc.querySelector('.goal-card .edit-btn').click();
+    const title = doc.querySelector('#goal-title');
+    const desc = doc.querySelector('#goal-desc');
+    const planner = doc.querySelector('#btn-ai-goal-plan');
+    title.getBoundingClientRect = () => ({ left: 10, width: 120, top: 80, bottom: 120, height: 40 });
+    doc.elementFromPoint = () => title;
+    title.value = '  ';
+    desc.value = 'Unsent draft';
+    planner.focus();
+    planner.click();
+    assert.equal(doc.activeElement, title);
+    assert.equal(title.value, '  ');
+    assert.equal(desc.value, 'Unsent draft');
+    assert.equal(calls, 0);
+    assert.deepEqual(h.window.MJStorage.getData('mj_goals'), original);
+    title.value = 'Ready';
+    planner.focus();
+    planner.click();
+    assert.equal(doc.activeElement, planner);
+    assert.equal(calls, 1);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Blank Task title keeps the draft and restores focus from Save without moving a visible field', () => {
+  const original = [{ id: 'edit-task', title: 'Original', status: 'todo', description: 'Existing body' }];
+  const h = createAppHarness({ innerWidth: 390, extraModules: ['js/tasks.js'], storageSeed: { mj_tasks: original } });
+  try {
+    const doc = h.document;
+    h.window.App.navigate('tasks');
+    doc.querySelector('.task-item .edit-btn').click();
+    const title = doc.querySelector('#task-title');
+    const description = doc.querySelector('#task-desc');
+    const save = doc.querySelector('#save-task');
+    title.value = '  ';
+    description.value = 'Still a draft';
+    title.getBoundingClientRect = () => ({ left: 10, width: 120, top: 80, bottom: 120, height: 40 });
+    doc.elementFromPoint = () => title;
+    save.focus();
+    save.click();
+    assert.equal(doc.activeElement, title);
+    assert.equal(title._lastScrollIntoViewOpts, undefined);
+    assert.equal(title.value, '  ');
+    assert.equal(description.value, 'Still a draft');
+    assert.deepEqual(h.window.MJStorage.getData('mj_tasks'), original);
+    doc.elementFromPoint = () => doc.body;
+    save.focus();
+    save.click();
+    assert.equal(doc.activeElement, title);
+    assert.equal(title._lastScrollIntoViewOpts.block, 'center');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Journal Save puts focus on the first missing writing field without writing or processing a draft', () => {
+  const h = createAppHarness({ innerWidth: 1280, extraModules: ['js/journal.js'] });
+  try {
+    const { App, MJStorage } = h.window;
+    let pluginCalls = 0;
+    h.window.Plugins = { appendContextToNote: () => { pluginCalls++; } };
+    MJStorage.setData('mj_journal', []);
+    App.navigate('journal');
+    const section = h.document.getElementById('section-journal');
+    const find = selector => section.querySelector(selector);
+    find('#new-entry-btn').click();
+    const title = find('#journal-title');
+    const content = find('#journal-content');
+    const save = find('#save-entry');
+    h.document.elementFromPoint = () => h.document.activeElement;
+    title.getBoundingClientRect = content.getBoundingClientRect = () =>
+      ({ left: 10, width: 120, top: 120, bottom: 160, height: 40 });
+    save.isConnected = true;
+    find('#journal-tags').value = 'Keep this tag';
+    title.value = '  ';
+    content.value = 'Draft body';
+    save.focus();
+    save.click();
+    assert.equal(h.document.activeElement, title);
+    assert.equal(content.value, 'Draft body');
+    title.value = 'Draft title';
+    content.value = '  ';
+    save.focus();
+    save.click();
+    assert.equal(h.document.activeElement, content);
+    assert.equal(title.value, 'Draft title');
+    title.value = '';
+    save.click();
+    assert.equal(h.document.activeElement, title);
+    assert.equal(find('#journal-tags').value, 'Keep this tag');
+    assert.equal(pluginCalls, 0);
+    assert.equal(MJStorage.getData('mj_journal').length, 0);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Journal splits Arabic and ASCII tag separators without changing untouched legacy tags', async () => {
+  const h = createAppHarness({ innerWidth: 1280, extraModules: ['js/journal.js'] });
+  try {
+    const { App, MJStorage } = h.window;
+    h.window.Plugins = null;
+    let tagCalls = 0;
+    h.window.AIProvider = { getSettings: () => ({ autoMetadata: true }) };
+    h.window.AINotes = { autoTag: async () => { tagCalls++; return []; } };
+    MJStorage.setData('mj_journal', [
+      { id: 'legacy-tag', title: 'Legacy entry', date: '2026-12-20', content: 'Old body', mood: 'okay', tags: ['،'] }
+    ]);
+    App.navigate('journal');
+    const section = h.document.getElementById('section-journal');
+    const find = selector => section.querySelector(selector);
+    const clickConnected = selector => {
+      const button = find(selector);
+      button.isConnected = true;
+      button.click();
+    };
+    clickConnected('[data-id="legacy-tag"] .edit-btn');
+    find('#journal-content').value = 'Updated body';
+    clickConnected('#save-entry');
+    const saved = () => MJStorage.getItem('mj_journal', 'legacy-tag');
+    assert.deepEqual(saved().tags, ['،'], 'untouched tag is preserved exactly');
+    assert.equal(saved().content, 'Updated body');
+    assert.equal(tagCalls, 0, 'unrelated edit does not start new metadata processing');
+    clickConnected('[data-id="legacy-tag"] .edit-btn');
+    find('#journal-tags').value = '  work، صحّة،، work, آخر! ،';
+    clickConnected('#save-entry');
+    assert.deepEqual(saved().tags, ['work', 'صحّة', 'work', 'آخر!']);
+    assert.equal(tagCalls, 0);
+    find('#new-entry-btn').click();
+    find('#journal-title').value = 'New entry';
+    find('#journal-content').value = 'New body';
+    find('#journal-tags').value = 'عمل، صحّة';
+    clickConnected('#save-entry');
+    const created = MJStorage.getData('mj_journal').find(entry => entry.title === 'New entry');
+    assert.deepEqual(created.tags, ['عمل', 'صحّة']);
+    assert.equal(tagCalls, 0);
+    find('#new-entry-btn').click();
+    find('#journal-title').value = 'Separators only';
+    find('#journal-content').value = 'Entry without tags';
+    find('#journal-tags').value = ' ، , ، ';
+    clickConnected('#save-entry');
+    const bare = MJStorage.getData('mj_journal').find(entry => entry.title === 'Separators only');
+    assert.deepEqual(bare.tags, []);
+    assert.equal(tagCalls, 1, 'only effectively empty new tags stay eligible for the enabled suggestion');
+    await Promise.resolve();
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Journal prefills a recognized saved timestamp without rewriting it on a title-only save or Cancel', () => {
+  const h = createAppHarness({ innerWidth: 1280, extraModules: ['js/journal.js'] });
+  try {
+    const { App, MJStorage } = h.window;
+    const timestamp = '2027-03-14T02:00:00Z';
+    h.window.Calendar = { getCalendarDateKey: value => value === timestamp ? '2027-03-13' : null };
+    MJStorage.setData('mj_journal', [
+      { id: 'legacy-date', title: 'Restored entry', date: timestamp, content: 'Old body', mood: 'okay', tags: [] }
+    ]);
+    App.navigate('journal');
+    const section = h.document.getElementById('section-journal');
+    const find = selector => section.querySelector(selector);
+    const click = selector => {
+      const button = find(selector);
+      button.isConnected = true;
+      button.click();
+    };
+    const open = () => click('[data-id="legacy-date"] .edit-btn');
+    const date = () => find('#journal-date');
+    const saved = () => MJStorage.getItem('mj_journal', 'legacy-date');
+    open();
+    assert.equal(date().value, '2027-03-13');
+    assert.equal(date().required, true);
+    find('#journal-title').value = 'Restored entry edited';
+    click('#save-entry');
+    assert.equal(saved().title, 'Restored entry edited');
+    assert.equal(saved().date, timestamp);
+    open();
+    date().value = '2027-04-02';
+    click('#cancel-entry');
+    assert.equal(saved().date, timestamp);
+    open();
+    date().value = '2027-04-02';
+    click('#save-entry');
+    assert.equal(saved().date, '2027-04-02');
+    open();
+    assert.equal(date().value, '2027-04-02');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Journal cards do not pretend that a null restored date is the Unix epoch', () => {
+  const h = createAppHarness({ innerWidth: 390, extraModules: ['js/journal.js'] });
+  try {
+    const { App, MJStorage } = h.window;
+    MJStorage.setData('mj_journal', [{ id: 'undated-journal', title: 'Undated entry', date: null, content: 'Body', tags: [] }]);
+    App.navigate('journal');
+    const card = h.document.querySelector('.journal-entry[data-id="undated-journal"]');
+    assert.equal(card.querySelector('.journal-entry-heading > div').textContent, '');
+    assert.equal(MJStorage.getItem('mj_journal', 'undated-journal').date, null);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Journal sorts recognized dates by displayed local day and preserves same-day instant order', () => {
+  const h = createAppHarness({ innerWidth: 390, extraModules: ['js/journal.js'] });
+  try {
+    const { App, Journal, MJStorage } = h.window;
+    const rows = [
+      ['prior-timestamp', '2027-02-28T03:00:00Z', '2027-02-27'],
+      ['civil-day', '2027-02-28', '2027-02-28'],
+      ['same-day-timestamp', '2027-02-28T20:00:00Z', '2027-02-28'],
+      ['civil-next', '2027-03-01', '2027-03-01']
+    ];
+    const dayKeys = new Map(rows.map(([, date, key]) => [date, key]));
+    h.window.Calendar = { getCalendarDateKey: date => dayKeys.get(date) || null };
+    const records = rows.map(([id, date]) => ({ id, date, title: id, content: 'Body', mood: 'okay', tags: [] }));
+    MJStorage.setData('mj_journal', records);
+    App.navigate('journal');
+    const order = () => Array.from(h.document.querySelectorAll('.journal-entry'), card => card.dataset.id);
+    assert.deepEqual(order(), ['civil-next', 'same-day-timestamp', 'civil-day', 'prior-timestamp']);
+    delete h.window.Calendar;
+    Journal.render();
+    assert.deepEqual(order(), ['civil-next', 'same-day-timestamp', 'prior-timestamp', 'civil-day']);
+    assert.deepEqual(MJStorage.getData('mj_journal'), records);
+    assert.deepEqual(Array.from(MJStorage.getData('mj_journal'), entry => entry.id), rows.map(([id]) => id));
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Calendar browsing retains only the open event draft and never retargets its date', () => {
+  const h = createAppHarness({ innerWidth: 1280, extraModules: ['js/calendar.js'] });
+  try {
+    const { App, MJStorage } = h.window;
+    App.navigate('calendar');
+    const section = h.document.getElementById('section-calendar');
+    const find = selector => section.querySelector(selector);
+    find('#add-event-btn').click();
+    const original = find('#event-form-panel');
+    find('#ev-title').value = 'Unsent event';
+    find('#ev-date').value = '2026-12-24';
+    find('.calendar-day[data-date]').click();
+    assert.equal(find('#event-form-panel'), original);
+    find('.next-month').click();
+    assert.equal(find('#event-form-panel'), original);
+    assert.equal(find('#ev-title').value, 'Unsent event');
+    assert.equal(find('#ev-date').value, '2026-12-24');
+    assert.equal(find('#calendar-mobile-add').getAttribute('aria-expanded'), 'true');
+    assert.equal(MJStorage.getData('mj_events').length, 0);
+    find('#cancel-event').click();
+    assert.equal(original.style.display, 'none');
+    find('.prev-month').click();
+    assert.notEqual(find('#event-form-panel'), original);
+    assert.equal(find('#event-form-panel').style.display, 'none');
+    assert.equal(find('#calendar-mobile-add').getAttribute('aria-expanded'), 'false');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Cancel discards Calendar event details and Add still uses its usual date default', () => {
+  const h = createAppHarness({ innerWidth: 1280, extraModules: ['js/calendar.js'] });
+  try {
+    h.window.App.navigate('calendar');
+    const find = selector => h.document.getElementById('section-calendar').querySelector(selector);
+    find('#add-event-btn').click();
+    const date = find('#ev-date');
+    const defaultDate = date.value;
+    const fields = ['#ev-title', '#ev-notes', '#ev-color'].map(find);
+    const values = ['', '', '#5B7FFF'];
+    fields.forEach((field, index) => { field.defaultValue = values[index]; field.value = 'draft'; });
+    find('#ev-type').selectedIndex = 1;
+    date.value = '2027-03-14';
+    find('#cancel-event').click();
+    assert.equal(find('#event-form-panel').style.display, 'none');
+    assert.equal(h.window.MJStorage.getData('mj_events').length, 0);
+    find('#add-event-btn').click();
+    assert.deepEqual(fields.map(field => field.value), values);
+    assert.equal(find('#ev-type').selectedIndex, 0);
+    assert.equal(date.value, defaultDate);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Calendar View navigates once and reveals the Task or Goal matching the selected row', () => {
+  const h = createAppHarness({ innerWidth: 390, extraModules: ['js/calendar.js'] });
+  try {
+    const { App, MJStorage } = h.window;
+    const now = new Date();
+    const date = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-');
+    const task = { id: 'a-task', title: 'Dated task', status: 'done', dueDate: date };
+    const goal = { id: 'a-goal', title: 'Dated goal', status: 'paused', deadline: date };
+    MJStorage.setData('mj_tasks', [task]);
+    MJStorage.setData('mj_goals', [goal]);
+    const calls = [];
+    const navigate = App.navigate;
+    h.window.Tasks = { revealKeywordTask: (...args) => calls.push(['task', ...args]) };
+    h.window.Goals = { revealKeywordGoal: (...args) => calls.push(['goal', ...args]) };
+    for (const id of [task.id, goal.id]) {
+      App.navigate = navigate;
+      navigate('calendar');
+      App.navigate = target => { calls.push(['navigate', target]); navigate(target); };
+      const button = h.document.querySelector(`.event-item[data-id="${id}"] .cal-view-item-btn`);
+      assert.equal(button.getAttribute('aria-label'), id === task.id ? 'View task: Dated task' : 'View goal: Dated goal');
+      button.click();
+    }
+    assert.deepEqual(calls, [['navigate', 'tasks'], ['task', task.id, false], ['navigate', 'goals'], ['goal', goal.id, false]]);
+    assert.deepEqual(MJStorage.getData('mj_tasks'), [task]);
+    assert.deepEqual(MJStorage.getData('mj_goals'), [goal]);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Calendar event deletion retains a different open draft without saving it', () => {
+  const h = createAppHarness({ innerWidth: 1280, extraModules: ['js/calendar.js'] });
+  try {
+    const { App, MJStorage } = h.window;
+    const now = new Date();
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    MJStorage.setData('mj_events', [
+      { id: 'delete-event', title: 'Delete me', date: today, type: 'event' },
+      { id: 'keep-event', title: 'Keep me', date: today, type: 'event' }
+    ]);
+    App.navigate('calendar');
+    const section = h.document.getElementById('section-calendar');
+    const find = selector => section.querySelector(selector);
+    const storedIds = () => Array.from(MJStorage.getData('mj_events'), event => event.id);
+    const confirm = h.document.getElementById('confirm-delete-btn');
+    find('#add-event-btn').click();
+    const original = find('#event-form-panel');
+    find('#ev-title').value = 'Draft title';
+    find('#ev-date').value = '';
+    find('#ev-notes').value = 'Draft notes';
+    const button = find('[data-id="delete-event"] .delete-event-btn');
+    assert.equal(button.getAttribute('aria-label'), 'Delete event: Delete me');
+    button.click();
+    assert.equal(h.document.getElementById('confirm-modal-desc').textContent, 'Delete event "Delete me"? This action cannot be undone.');
+    assert.deepEqual(storedIds(), ['delete-event', 'keep-event'], 'confirmation must come before deletion');
+    confirm.click();
+    assert.deepEqual(storedIds(), ['keep-event'], 'only confirmed existing event removed');
+    assert.equal(find('#event-form-panel'), original);
+    assert.equal(find('#ev-title').value, 'Draft title');
+    assert.equal(find('#ev-date').value, '');
+    assert.equal(find('#ev-notes').value, 'Draft notes');
+    assert.equal(find('#calendar-mobile-add').getAttribute('aria-expanded'), 'true');
+    find('#cancel-event').click();
+    find('[data-id="keep-event"] .delete-event-btn').click();
+    confirm.click();
+    assert.deepEqual(storedIds(), []);
+    assert.equal(find('#event-form-panel').style.display, 'none');
+    assert.equal(find('#calendar-mobile-add').getAttribute('aria-expanded'), 'false');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('From Your Past excludes future notes and journal dates without removing records', () => {
+  const now = new Date();
+  const offset = days => new Date(now.getTime() + days * 86400000).toISOString();
+  const localDateOffset = days => {
+    const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + days);
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  };
+  const h = createAppHarness({
+    innerWidth: 390,
+    extraModules: ['js/dashboard.js'],
+    storageSeed: {
+      mj_journal: [
+        { id: 'past-journal', title: 'Past entry', date: localDateOffset(-7), content: 'A real memory' },
+        { id: 'future-journal', title: 'Future entry', date: localDateOffset(7), content: 'A planned date' }
+      ],
+      mj_braindump: [
+        { id: 'past-note', title: 'Past note', createdAt: offset(-5.1), text: 'An eligible older note' },
+        { id: 'future-note', title: 'Future note', createdAt: offset(7), text: 'A future import' }
+      ]
+    }
+  });
+  try {
+    h.window.Dashboard.render();
+    const cards = h.document.querySelectorAll('.resurfaced-card');
+    assert.deepEqual(Array.from(cards, card => card.dataset.id), ['past-journal', 'past-note']);
+    assert.equal(h.window.MJStorage.getData('mj_journal').some(item => item.id === 'future-journal'), true);
+    assert.equal(h.window.MJStorage.getData('mj_braindump').some(item => item.id === 'future-note'), true);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('From Your Past shows restored Journal records on the validated local day', () => {
+  const h = createAppHarness({ innerWidth: 390, extraModules: ['js/dashboard.js'] });
+  try {
+    const { Dashboard, MJStorage } = h.window;
+    const offset = new Date();
+    offset.setDate(offset.getDate() - 7);
+    const civil = `${offset.getFullYear()}-${String(offset.getMonth() + 1).padStart(2, '0')}-${String(offset.getDate()).padStart(2, '0')}`;
+    const timestamp = '2027-02-01T02:00:00Z';
+    h.window.Calendar = { getCalendarDateKey: date => date === timestamp || date === civil ? civil : null };
+    MJStorage.setData('mj_journal', [
+      { id: 'civil-journal', date: civil }, { id: 'restored-journal', date: timestamp },
+      { id: 'missing-journal' }, { id: 'sample-journal', date: civil, isStarter: true }
+    ].map(item => ({ ...item, title: item.id, content: 'Reflection' })));
+    Dashboard.render();
+    const cards = Array.from(h.document.querySelectorAll('.resurfaced-card'));
+    assert.deepEqual(cards.map(card => card.dataset.id), ['civil-journal', 'restored-journal']);
+    const labels = cards.map(card => card.querySelector('.resurfaced-footer span').textContent);
+    assert.ok(labels[0]);
+    assert.equal(labels[0], labels[1]);
+    assert.equal(MJStorage.getItem('mj_journal', 'restored-journal').date, timestamp);
+  } finally {
+    h.cleanup();
+  }
+});
+
 test('Batch D P1-04: Enter and Space activate BrainDump, Dashboard, Task, and Goal cards while ignoring nested control keypresses', () => {
   const h = createAppHarness({
     innerWidth: 390,
@@ -3364,27 +4250,36 @@ test('Batch D P1-04: Enter and Space activate BrainDump, Dashboard, Task, and Go
     const doc = h.document;
     const noteModal = doc.getElementById('modal-view-braindump');
 
-    // 1. BrainDump card Enter / Space and nested button ignore
+    // 1. Notes opens via a native title button; the pointer can still use the whole main card.
     App.navigate('braindump');
     const bdCard = doc.querySelector('#section-braindump .braindump-card[data-id="bd1"]');
     assert.ok(bdCard);
-    assert.equal(bdCard.getAttribute('role'), 'button');
-    assert.equal(bdCard.getAttribute('tabindex'), '0');
-    assert.ok(bdCard.getAttribute('aria-label').includes('Alpha Idea'));
-
+    assert.equal(bdCard.getAttribute('role'), null);
+    assert.equal(bdCard.getAttribute('tabindex'), null);
+    const bdOpen = bdCard.querySelector('.braindump-card-open');
     const bdMoreBtn = bdCard.querySelector('.card-more-btn');
+    assert.equal(bdOpen.tagName, 'BUTTON');
+    assert.equal(bdOpen.getAttribute('type'), 'button');
+    assert.ok(bdOpen.getAttribute('aria-label').includes('Alpha Idea'));
+    assert.ok(bdMoreBtn && !bdOpen.contains(bdMoreBtn));
+
     bdMoreBtn.dispatchEvent({ type: 'keydown', key: 'Enter', bubbles: true });
-    assert.equal(noteModal.classList.contains('active'), false, 'Nested button Enter must not open note modal');
+    assert.equal(noteModal.classList.contains('active'), false, 'More must not open the note editor');
 
-    const bdEnterRes = bdCard.dispatchEvent({ type: 'keydown', key: 'Enter', bubbles: true });
-    assert.equal(bdEnterRes, false, 'Enter on .braindump-card must call e.preventDefault()');
-    assert.equal(noteModal.classList.contains('active'), true);
-    assert.equal(noteModal.dataset.id, 'bd1');
-    h.dispatchKey('Escape');
-    assert.equal(noteModal.classList.contains('active'), false);
-
-    const bdSpaceRes = bdCard.dispatchEvent({ type: 'keydown', key: ' ', bubbles: true });
-    assert.equal(bdSpaceRes, false, 'Space on .braindump-card must call e.preventDefault()');
+    // This fake DOM does not translate Enter or Space on a native button into a click.
+    // Check the native keyboard click path here; real key activation is checked in browser QA.
+    for (const key of ['Enter', ' ']) {
+      bdOpen.focus();
+      assert.equal(bdOpen.dispatchEvent({ type: 'keydown', key, bubbles: true }), true);
+      assert.equal(noteModal.classList.contains('active'), false, 'No duplicated parent key handler');
+      bdOpen.dispatchEvent({ type: 'click', detail: 0, bubbles: true });
+      assert.equal(noteModal.classList.contains('active'), true);
+      assert.equal(noteModal.dataset.id, 'bd1');
+      h.dispatchKey('Escape');
+      assert.equal(noteModal.classList.contains('active'), false);
+      assert.equal(doc.activeElement, bdOpen);
+    }
+    bdCard.dispatchEvent({ type: 'click', detail: 1, bubbles: true });
     assert.equal(noteModal.classList.contains('active'), true);
     h.dispatchKey('Escape');
     assert.equal(noteModal.classList.contains('active'), false);
@@ -3407,6 +4302,14 @@ test('Batch D P1-04: Enter and Space activate BrainDump, Dashboard, Task, and Go
     assert.equal(noteModal.classList.contains('active'), true);
     h.dispatchKey('Escape');
     assert.equal(noteModal.classList.contains('active'), false);
+
+    for (const key of ['Enter', ' ']) {
+      assert.equal(dashCard.dispatchEvent({ type: 'keydown', key, repeat: true, bubbles: true }), false);
+      assert.equal(noteModal.classList.contains('active'), false, 'Holding the key must not reopen the note');
+      assert.equal(dashCard.dispatchEvent({ type: 'keydown', key, isComposing: true, bubbles: true }), true);
+      assert.equal(dashCard.dispatchEvent({ type: 'keydown', key, keyCode: 229, bubbles: true }), true);
+      assert.equal(noteModal.classList.contains('active'), false, 'Composition belongs to the input method');
+    }
 
     // 3. Task item Enter / Space toggles details, ignores nested buttons/inputs, and opens edit form when no details exist
     App.navigate('tasks');
@@ -3437,24 +4340,62 @@ test('Batch D P1-04: Enter and Space activate BrainDump, Dashboard, Task, and Go
     assert.equal(noDescEnterRes, false);
     assert.ok(doc.querySelector('#section-tasks #task-title'), 'Task without description opens edit form on Enter');
 
-    // 4. Goal card Enter / Space opens edit form and ignores nested button/checkbox
+    // 4. Goal title is a native button independent from card actions and milestones.
     App.navigate('goals');
-    const goalCard = doc.querySelector('#section-goals .goal-card[data-id="gl1"]');
-    assert.ok(goalCard);
-    assert.equal(goalCard.getAttribute('role'), 'button');
-    assert.equal(goalCard.getAttribute('tabindex'), '0');
-    assert.ok(goalCard.getAttribute('aria-label').includes('Read 12 Books'));
+    const identifyGoal = () => doc.querySelector('#section-goals .goal-card[data-id="gl1"]');
+    const goalCard = identifyGoal();
+    const goalOpen = goalCard.querySelector('.goal-title-btn');
+    assert.equal(goalCard.getAttribute('role'), null);
+    assert.equal(goalCard.getAttribute('tabindex'), null);
+    assert.equal(goalOpen.tagName, 'BUTTON');
+    assert.equal(goalOpen.getAttribute('type'), 'button');
+    assert.ok(goalOpen.getAttribute('aria-label').includes('Read 12 Books'));
 
     goalCard.querySelector('.delete-btn').dispatchEvent({ type: 'keydown', key: 'Enter', bubbles: true });
-    assert.equal(doc.querySelector('#section-goals #goal-title'), null, 'Nested .delete-btn Enter must not open goal edit form');
+    assert.equal(doc.querySelector('#section-goals #goal-title'), null, 'Delete Enter must not open goal edit form');
     goalCard.querySelector('.ms-checkbox').dispatchEvent({ type: 'keydown', key: ' ', bubbles: true });
-    assert.equal(doc.querySelector('#section-goals #goal-title'), null, 'Nested .ms-checkbox Space must not open goal edit form');
+    assert.equal(doc.querySelector('#section-goals #goal-title'), null, 'Milestone Space must not open goal edit form');
 
-    const goalEnterRes = goalCard.dispatchEvent({ type: 'keydown', key: 'Enter', bubbles: true });
-    assert.equal(goalEnterRes, false);
-    assert.ok(doc.querySelector('#section-goals #goal-title'), 'Enter on .goal-card must open goal edit form');
+    // Native button activation is represented by the generated click in the fake DOM.
+    for (const key of ['Enter', ' ']) {
+      const currentTitle = identifyGoal().querySelector('.goal-title-btn');
+      currentTitle.focus();
+      assert.equal(doc.activeElement, currentTitle);
+      assert.equal(currentTitle.dispatchEvent({ type: 'keydown', key, bubbles: true }), true);
+      assert.equal(doc.querySelector('#section-goals #goal-title'), null, 'No duplicated card key handler');
+      currentTitle.dispatchEvent({ type: 'click', detail: 0, bubbles: true });
+      assert.ok(doc.querySelector('#section-goals #goal-title'), 'Native title activation opens goal edit form');
+      doc.querySelector('#section-goals #cancel-goal').dispatchEvent({ type: 'click', detail: 1, bubbles: true });
+    }
+    identifyGoal().dispatchEvent({ type: 'click', detail: 1, bubbles: true });
+    assert.ok(doc.querySelector('#section-goals #goal-title'), 'Main content pointer still opens goal edit form');
   } finally {
     h.cleanup();
+  }
+});
+
+test('Edit Goal reveals a newly focused milestone only if clipped or obscured', () => {
+  for (const [width, obscured, edge] of [[390, true, false], [390, false, false], [390, false, true], [1280, true, false], [1280, false, false], [1280, false, true]]) {
+    const h = createAppHarness({ innerWidth: width, extraModules: ['js/goals.js'], storageSeed: {
+      mj_goals: [{ id: 'gl1', title: 'Goal', status: 'active', milestones: [{ id: 'ms1', text: 'Existing', completed: true }] }]
+    } });
+    try {
+      const doc = h.document;
+      h.window.App.navigate('goals');
+      doc.querySelector('.goal-title-btn').dispatchEvent({ type: 'click', detail: 1, bubbles: true });
+      Object.getPrototypeOf(doc.querySelector('#milestones-container .milestone-input')).getBoundingClientRect =
+        () => ({ left: 10, width: 120, top: edge ? h.window.innerHeight - 47 : 400,
+          bottom: edge ? h.window.innerHeight + 1 : 448, height: 48 });
+      doc.elementFromPoint = (_x, y) => obscured && y > 440 ? doc.body : doc.activeElement;
+      doc.querySelector('#section-goals #add-milestone-btn').dispatchEvent({ type: 'click', detail: 1, bubbles: true });
+      const rows = doc.querySelectorAll('#milestones-container .milestone-input');
+      assert.equal(rows.length, 2);
+      assert.equal(rows[0].value, 'Existing');
+      assert.equal(doc.activeElement === rows[1], true);
+      assert.equal(rows[1]._lastScrollIntoViewOpts?.block, obscured || edge ? 'center' : undefined);
+    } finally {
+      h.cleanup();
+    }
   }
 });
 
@@ -3510,6 +4451,111 @@ test('Batch D P2-04: Progress habit row .habit-toggle-today-btn toggles today in
   }
 });
 
+test('Progress check-in retains a separate open Add Habit form but never reopens a cancelled form', () => {
+  const h = createAppHarness({ innerWidth: 1280, extraModules: ['js/progress.js'], storageSeed: {
+    mj_habits: [{ id: 'track-habit', name: 'Walk', color: '#10B981', entries: {} }]
+  } });
+  try {
+    const { App, MJStorage } = h.window;
+    App.navigate('progress');
+    const section = h.document.getElementById('section-progress');
+    const find = selector => section.querySelector(selector);
+    find('#add-habit-btn').click();
+    const original = find('#habit-form-panel');
+    find('#habit-name').value = 'Unsaved routine';
+    const swatch = find('.habit-color-circle[data-color="#F59E0B"]');
+    swatch.click();
+    const today = find('.habit-toggle-today-btn');
+    today.focus();
+    today.click();
+    assert.equal(find('#habit-form-panel'), original);
+    assert.equal(original.style.display, 'block');
+    assert.equal(find('#habit-name').value, 'Unsaved routine');
+    assert.equal(swatch.getAttribute('aria-pressed'), 'true');
+    assert.equal(find('.habit-toggle-today-btn').getAttribute('aria-pressed'), 'true');
+    assert.equal(h.document.activeElement, find('.habit-toggle-today-btn'));
+    assert.deepEqual(Array.from(MJStorage.getData('mj_habits'), habit => habit.name), ['Walk']);
+    find('#cancel-habit').click();
+    find('.habit-toggle-today-btn').click();
+    assert.notEqual(find('#habit-form-panel'), original);
+    assert.equal(find('#habit-form-panel').style.display, 'none');
+    assert.equal(find('.habit-toggle-today-btn').getAttribute('aria-pressed'), 'false');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Habit Cancel clears the name and restores the opening swatch without touching storage', () => {
+  const h = createAppHarness({ innerWidth: 1280, extraModules: ['js/progress.js'] });
+  try {
+    h.window.App.navigate('progress');
+    const find = selector => h.document.querySelector(selector);
+    const selected = () => find('.habit-color-circle.selected').dataset.color;
+    find('#add-habit-btn').click();
+    const initial = selected();
+    find('#habit-name').value = 'First saved habit';
+    find('.habit-color-circle[data-color="#F59E0B"]').click();
+    find('#save-habit').click();
+    find('#add-habit-btn').click();
+    const carried = selected();
+    assert.notEqual(carried, initial);
+    find('#habit-name').value = 'Canceled name';
+    find('.habit-color-circle[data-color="#EF4444"]').click();
+    find('#add-habit-btn').click();
+    assert.equal(selected(), '#EF4444', 'repeated Add does not reset the live draft');
+    find('#cancel-habit').click();
+    find('#add-habit-btn').click();
+    assert.equal(find('#habit-name').value, '');
+    assert.equal(selected(), carried);
+    assert.equal(find('.habit-color-circle[aria-pressed="true"]').dataset.color, carried);
+    assert.deepEqual(Array.from(h.window.MJStorage.getData('mj_habits'), x => [x.name, x.color]),
+      [['First saved habit', carried]]);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Progress confirmed Habit deletion preserves a different open draft, checking visibility at render time', () => {
+  const h = createAppHarness({ innerWidth: 1280, extraModules: ['js/progress.js'], storageSeed: {
+    mj_habits: [
+      { id: 'remove-first', name: 'Remove first', color: '#10B981', entries: {} },
+      { id: 'remove-last', name: 'Remove later', color: '#10B981', entries: {} }
+    ]
+  } });
+  try {
+    const { App, MJStorage } = h.window;
+    App.navigate('progress');
+    const find = selector => h.document.querySelector(selector);
+    const queue = [];
+    h.document.startViewTransition = callback => queue.push(callback);
+    find('#add-habit-btn').click();
+    const original = find('#habit-form-panel');
+    find('#habit-name').value = 'Separate unsaved routine';
+    find('.habit-color-circle[data-color="#F59E0B"]').click();
+    find('.habit-item[data-id="remove-first"] .delete-habit-btn').click();
+    find('#confirm-delete-btn').click();
+    assert.equal(queue.length, 1);
+    queue.shift()();
+    assert.equal(find('#habit-form-panel'), original);
+    assert.equal(original.style.display, 'block');
+    assert.equal(find('#habit-name').value, 'Separate unsaved routine');
+    assert.equal(find('.habit-color-circle[data-color="#F59E0B"]').getAttribute('aria-pressed'), 'true');
+    assert.deepEqual(Array.from(MJStorage.getData('mj_habits'), habit => habit.id), ['remove-last']);
+    find('.habit-item[data-id="remove-last"] .delete-habit-btn').click();
+    find('#confirm-delete-btn').click();
+    find('#cancel-habit').click();
+    assert.equal(queue.length, 2);
+    queue.pop()(); // Run the independent Cancel update before the delayed deletion repaint.
+    assert.equal(original.style.display, 'none');
+    queue.shift()();
+    assert.notEqual(find('#habit-form-panel'), original);
+    assert.equal(find('#habit-form-panel').style.display, 'none');
+    assert.equal(MJStorage.getData('mj_habits').length, 0);
+  } finally {
+    h.cleanup();
+  }
+});
+
 test('Batch D PR #49-#51 Leftovers #1-#3: Create menu Habit item order/flow, item.hidden for notes mode, and zero ask-notes-fab.hidden toggles', () => {
   const h = createAppHarness({
     innerWidth: 390,
@@ -3536,8 +4582,22 @@ test('Batch D PR #49-#51 Leftovers #1-#3: Create menu Habit item order/flow, ite
       assert.equal(it.style.display, '');
     });
 
-    // Click Habit -> consumes create menu, navigates to progress, opens #habit-form-panel, focuses #habit-name
+    // The nested click must focus immediately, without deferring a reveal through a view transition.
+    const createScrolls = [];
+    const queuedTransitions = [];
+    doc.getElementById('mobile-header').getBoundingClientRect = () => ({ bottom: 56 });
+    const getElement = doc.getElementById.bind(doc);
+    doc.getElementById = (id) => {
+      const el = getElement(id);
+      if (el && id === 'habit-name') el.getBoundingClientRect = () => ({ top: 124, bottom: 170 });
+      return el;
+    };
+    doc.startViewTransition = (update) => queuedTransitions.push(update);
+    h.window.scrollBy = (...args) => createScrolls.push(args);
     menu.querySelector('[data-action="habit"]').click();
+    delete doc.startViewTransition;
+    assert.equal(queuedTransitions.length, 0, 'opening must not defer focus to an animation');
+    assert.deepEqual(createScrolls, [], 'Name is already in view and needs no scroll');
     assert.equal(menu.classList.contains('active'), false);
     assert.equal(App.getLayers().length, 0);
     assert.equal(App.getActiveSection(), 'progress');
@@ -3569,6 +4629,88 @@ test('Batch D PR #49-#51 Leftovers #1-#3: Create menu Habit item order/flow, ite
     // Leftover #3: zero ask-notes-fab.hidden toggles in js/mobile-nav.js
     const mobileNavSrc = readRel('js/mobile-nav.js');
     assert.equal(mobileNavSrc.includes('ask-notes-fab'), false, 'js/mobile-nav.js must not toggle ask-notes-fab.hidden');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Mobile Tasks places a legacy timestamp due later today in the same local-day group as Calendar', () => {
+  const h = createAppHarness({ innerWidth: 390, extraModules: ['js/calendar.js', 'js/tasks.js'] });
+  try {
+    const d = new Date();
+    const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const dueDate = `${today}T23:59:00`;
+    h.window.MJStorage.setData('mj_tasks', [
+      { id: 'today-timed', title: 'Today legacy', dueDate, status: 'todo', priority: 'medium' },
+      { id: 'done-timed', title: 'Done legacy', dueDate, status: 'done', priority: 'medium' },
+      { id: 'unknown', title: 'Unknown legacy', dueDate: 'unknown', status: 'todo', priority: 'medium' }
+    ]);
+    assert.equal(h.window.Calendar.getCalendarDateKey(dueDate), today);
+    h.window.Tasks.render();
+    const card = h.document.querySelector('#group-tasks-today [data-id="today-timed"]');
+    assert.ok(card);
+    assert.equal(card.querySelector('.tag.text-danger'), null);
+    assert.equal(card.querySelector('.tag bdi').textContent, h.window.Calendar.getDateLabel(dueDate));
+    assert.ok(h.document.querySelector('#group-tasks-upcoming [data-id="unknown"]'));
+    assert.ok(h.document.querySelector('#group-tasks-done [data-id="done-timed"]'));
+    assert.equal(h.window.MJStorage.getItem('mj_tasks', 'today-timed').dueDate, dueDate);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Goal deadline badges treat recognized legacy timestamps as local civil days', () => {
+  const h = createAppHarness({ innerWidth: 390, extraModules: ['js/calendar.js', 'js/goals.js'] });
+  try {
+    const d = new Date();
+    const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const deadline = `${today}T23:59:59.999`;
+    h.window.MJStorage.setData('mj_goals', [
+      { id: 'legacy-today', title: 'Today legacy', deadline, status: 'active', milestones: [] },
+      { id: 'date-only', title: 'Today date', deadline: today, status: 'active', milestones: [] },
+      { id: 'invalid', title: 'Bad date', deadline: '2027-02-30', status: 'active', milestones: [] }
+    ]);
+    assert.equal(h.window.Calendar.getCalendarDateKey(deadline), today);
+    h.window.Goals.render();
+    const tag = id => h.document.querySelector(`.goal-card[data-id="${id}"] .tag`);
+    assert.ok(tag('date-only'));
+    assert.equal(tag('legacy-today').textContent, tag('date-only').textContent);
+    assert.equal(tag('invalid'), null);
+    assert.equal(h.window.MJStorage.getItem('mj_goals', 'legacy-today').deadline, deadline);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Task and Goal editors prefill the legacy due day without saving an untouched date', () => {
+  const h = createAppHarness({ innerWidth: 390, extraModules: ['js/calendar.js', 'js/tasks.js', 'js/goals.js'] });
+  try {
+    const legacy = '2027-03-14T02:00:00Z';
+    const day = h.window.Calendar.getCalendarDateKey(legacy);
+    for (const kind of ['task', 'goal']) {
+      const isTask = kind === 'task';
+      const key = `mj_${kind}s`;
+      const dateKey = isTask ? 'dueDate' : 'deadline';
+      const id = `old-${kind}`;
+      const card = isTask ? '.task-item' : '.goal-card';
+      const field = isTask ? '#task-due' : '#goal-deadline';
+      h.window.MJStorage.setData(key, [{ id, title: 'Before', description: 'Content', [dateKey]: legacy,
+        status: isTask ? 'todo' : 'active', milestones: [], priority: 'medium' }]);
+      h.window.App.navigate(`${kind}s`);
+      const open = () => h.document.querySelector(`${card}[data-id="${id}"] .edit-btn`).click();
+      open();
+      const input = h.document.querySelector(field);
+      assert.equal(input.value, day);
+      assert.equal(input.getAttribute(`data-initial-${kind}-value`), day);
+      h.document.querySelector(`#${kind}-title`).value = 'After';
+      h.document.querySelector(`#save-${kind}`).click();
+      assert.equal(h.window.MJStorage.getItem(key, id).title, 'After');
+      assert.equal(h.window.MJStorage.getItem(key, id)[dateKey], legacy);
+      open();
+      h.document.querySelector(field).value = '';
+      h.document.querySelector(`#save-${kind}`).click();
+      assert.equal(h.window.MJStorage.getItem(key, id)[dateKey], '');
+    }
   } finally {
     h.cleanup();
   }

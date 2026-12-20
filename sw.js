@@ -1,4 +1,4 @@
-const CACHE_NAME = 'my-journey-v115';
+const CACHE_NAME = 'my-journey-v595';
 const ASSETS = [
   './',
   './index.html',
@@ -124,6 +124,41 @@ self.addEventListener('activate', event => {
   );
 });
 
+async function fetchNavigation(request) {
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  let timer;
+  let response;
+  try {
+    // The deadline must work even when fetch ignores the abort signal.
+    const deadline = new Promise(resolve => {
+      timer = setTimeout(() => resolve(null), 4000);
+    });
+    const network = controller ? fetch(request, { signal: controller.signal }) : fetch(request);
+    response = await Promise.race([network, deadline]);
+    if (!response && controller) controller.abort();
+  } catch (error) {
+    response = null;
+  } finally {
+    clearTimeout(timer);
+  }
+
+  if (response && response.status === 200) {
+    const copy = response.clone();
+    caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
+  }
+  if (response && (response.status < 500 || response.status >= 600)) return response;
+
+  const cached = await caches.match(request).catch(() => null);
+  if (cached) return cached;
+
+  const url = new URL(request.url);
+  const help = new URL('./webview-unsupported.html', self.registration.scope);
+  const isVersionedHelp = url.origin === help.origin && url.pathname === help.pathname &&
+    /^\?wv=[1-9]\d{0,2}$/.test(url.search);
+  const page = await caches.match(isVersionedHelp ? help.href : './index.html').catch(() => null);
+  return page || response || new Response('Service Unavailable', { status: 503 });
+}
+
 // Fetch Event
 self.addEventListener('fetch', event => {
   // We only cache GET requests
@@ -131,17 +166,7 @@ self.addEventListener('fetch', event => {
 
   // For HTML navigation requests, use network-first to get fresh code immediately
   if (event.request.mode === 'navigate') {
-    event.respondWith(
-      fetch(event.request)
-        .then(response => {
-          if (response && response.status === 200) {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then(cache => cache.put(event.request, copy));
-          }
-          return response;
-        })
-        .catch(() => caches.match(event.request).then(cached => cached || caches.match('./index.html')))
-    );
+    event.respondWith(fetchNavigation(event.request));
     return;
   }
 

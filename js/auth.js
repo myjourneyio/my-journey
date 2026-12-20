@@ -28,6 +28,21 @@ window.Auth = (function() {
   }
 
   let currentUser = null;
+  let keepPendingSync = null;
+  let keepOwnerGeneration = 0;
+
+  function setCurrentUser(user) {
+    const changed = (currentUser && currentUser.id) !== (user && user.id);
+    currentUser = user;
+    if (changed) {
+      keepPendingSync = null;
+      keepOwnerGeneration++;
+      if (window.Share && typeof window.Share.clearCustomArtForOwnerChange === 'function') {
+        window.Share.clearCustomArtForOwnerChange();
+      }
+    }
+    if (changed && window.Journal && window.Journal.discardDraft) window.Journal.discardDraft();
+  }
   let appInitialized = false;
   let lastSyncStatusState = null;
   let lastSyncStatusTextKey = null;
@@ -159,7 +174,7 @@ window.Auth = (function() {
 
     const session = await readSession();
     if (currentUser || (session && session.user)) {
-      if (session && session.user) currentUser = session.user;
+      if (session && session.user) setCurrentUser(session.user);
       await onAuthenticated();
       return;
     }
@@ -199,13 +214,13 @@ window.Auth = (function() {
     client.auth.onAuthStateChange((event, session) => {
       if (session && session.user) {
         if (!currentUser || currentUser.id !== session.user.id) {
-          currentUser = session.user;
+          setCurrentUser(session.user);
           onAuthenticated();
         }
         return;
       }
       if (event === 'SIGNED_OUT' && currentUser) {
-        currentUser = null;
+        setCurrentUser(null);
         applyGuestEntitlements();
         updateAccountChrome();
         updateSyncStatus('local');
@@ -362,9 +377,105 @@ window.Auth = (function() {
     }
   }
 
+  function watchNameKeyboardReveal(screen, field) {
+    const root = document.documentElement;
+    if (!(window.innerWidth <= 768) || typeof MutationObserver !== 'function') return;
+    const vv = window.visualViewport;
+    const insetPx = () => Math.max(0, parseFloat(root.style.getPropertyValue('--kb-inset')) || 0);
+    const visualHeight = () => vv && vv.height > 0 ? Math.min(window.innerHeight, vv.height) : window.innerHeight;
+    const initialHeight = visualHeight();
+    const keyboardOpen = () => root.classList.contains('kb-open') || insetPx() > 120 ||
+      initialHeight - visualHeight() > 120;
+    if (keyboardOpen() || window.innerHeight - initialHeight > 120) return;
+    const step = document.getElementById('auth-step-name');
+    const next = document.getElementById('onboard-name-continue');
+    const skip = document.getElementById('onboard-name-skip');
+    const startY = screen.scrollTop;
+    let timer, opened = false;
+    const observer = new MutationObserver(schedule);
+    const expiry = setTimeout(stop, 1500);
+
+    function stop() {
+      clearTimeout(timer);
+      clearTimeout(expiry);
+      observer.disconnect();
+      field.removeEventListener('blur', stop);
+      screen.removeEventListener('touchmove', stop, true);
+      screen.removeEventListener('wheel', stop, true);
+      screen.removeEventListener('scroll', onScroll);
+      window.removeEventListener('pagehide', stop);
+      window.removeEventListener('resize', schedule);
+      if (vv) {
+        vv.removeEventListener('resize', schedule);
+        vv.removeEventListener('scroll', schedule);
+      }
+    }
+
+    function valid() {
+      return step && next && window.innerWidth <= 768 && currentStep === 'auth-step-name' &&
+        !screen.hidden && !step.hidden && screen.contains(step) && step.contains(field) && step.contains(next) &&
+        document.activeElement === field && field.getClientRects().length && next.getClientRects().length &&
+        screen.scrollTop === startY;
+    }
+
+    function onScroll() {
+      if (screen.scrollTop !== startY) stop();
+    }
+
+    function schedule() {
+      clearTimeout(timer);
+      if (!valid()) return stop();
+      if (!keyboardOpen()) {
+        if (opened) stop();
+        return;
+      }
+      opened = true;
+      timer = setTimeout(() => {
+        stop();
+        if (!valid() || !keyboardOpen()) return;
+        const inset = insetPx();
+        const height = parseFloat(root.style.getPropertyValue('--vvh'));
+        const offset = vv ? Math.max(0, vv.offsetTop || 0) : 0;
+        const box = screen.getBoundingClientRect();
+        const top = Math.max(box.top, offset) + 8;
+        const bottom = Math.min(box.bottom, window.innerHeight - inset,
+          height > 0 ? offset + height : window.innerHeight,
+          vv && vv.height > 0 ? offset + vv.height : window.innerHeight) - 8;
+        const fieldRect = field.getBoundingClientRect();
+        const first = fieldRect.top;
+        if (first < top) return;
+        const ends = [next.getBoundingClientRect().bottom, fieldRect.bottom];
+        if (skip && step.contains(skip) && skip.getClientRects().length) ends.unshift(skip.getBoundingClientRect().bottom);
+        for (const end of ends) {
+          const delta = Math.max(0, Math.ceil(end - bottom));
+          if (first - delta < top || delta > screen.scrollHeight - screen.clientHeight - startY + 1) continue;
+          if (delta) screen.scrollTop += delta;
+          return;
+        }
+      }, 100);
+    }
+
+    field.addEventListener('blur', stop);
+    screen.addEventListener('touchmove', stop, { capture: true, passive: true });
+    screen.addEventListener('wheel', stop, { capture: true, passive: true });
+    screen.addEventListener('scroll', onScroll);
+    window.addEventListener('pagehide', stop);
+    window.addEventListener('resize', schedule);
+    if (vv) {
+      vv.addEventListener('resize', schedule);
+      vv.addEventListener('scroll', schedule);
+    }
+    observer.observe(root, { attributes: true, attributeFilter: ['class', 'style', 'data-native-kb-inset'] });
+    observer.observe(screen, { attributes: true, subtree: true, attributeFilter: ['class', 'style', 'hidden', 'aria-hidden'] });
+    schedule();
+  }
+
   function setupAuthListeners() {
     const authScreen = document.getElementById('auth-screen');
     if (authScreen) {
+      authScreen.addEventListener('focusin', function(e) {
+        if (e.target && e.target.id === 'onboard-name') watchNameKeyboardReveal(authScreen, e.target);
+      });
       authScreen.addEventListener('click', function(e) {
         const target = e.target;
         if (!target || !target.closest) return;
@@ -450,21 +561,27 @@ window.Auth = (function() {
 
       authScreen.addEventListener('keydown', function(e) {
         if (e.key !== 'Enter' && e.key !== 'ArrowRight' && e.key !== 'ArrowLeft' && e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-        const themeGroup = document.getElementById('auth-step-theme');
-        if (themeGroup && !themeGroup.hidden && (e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+        if (e.key !== 'Enter') {
+          const themeGroup = document.getElementById('onboard-theme-group');
+          if (!themeGroup || themeGroup.closest('[hidden]') || e.target !== document.activeElement) return;
+          const radios = Array.from(themeGroup.querySelectorAll('button[role="radio"][data-theme-choice]'));
+          const index = radios.indexOf(e.target);
+          if (index < 0) return;
+
           e.preventDefault();
-          const order = ['light', 'dark', 'system'];
-          const index = order.indexOf(selectedTheme);
-          const delta = (e.key === 'ArrowLeft' || e.key === 'ArrowUp') ? -1 : 1;
-          const next = order[(index + delta + order.length) % order.length];
-          setSelectedTheme(next);
-          const nextBtn = document.querySelector('#auth-step-theme [data-theme-choice="' + next + '"]');
-          if (nextBtn && nextBtn.focus) nextBtn.focus();
+          let delta = (e.key === 'ArrowLeft' || e.key === 'ArrowUp') ? -1 : 1;
+          if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && getComputedStyle(themeGroup).direction === 'rtl') {
+            delta = -delta;
+          }
+          const nextBtn = radios[(index + delta + radios.length) % radios.length];
+          setSelectedTheme(nextBtn.dataset.themeChoice);
+          nextBtn.focus();
           return;
         }
         if (e.key === 'Enter') {
           const nameStep = document.getElementById('auth-step-name');
           if (nameStep && !nameStep.hidden && e.target && e.target.id === 'onboard-name') {
+            if (e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
             e.preventDefault();
             const continueBtn = document.getElementById('onboard-name-continue');
             if (continueBtn) continueBtn.click();
@@ -522,6 +639,15 @@ window.Auth = (function() {
     if (window.Theme && window.Theme.setMode) window.Theme.setMode(selectedTheme);
   }
 
+  const STEP_HEADINGS = {
+    'auth-step-welcome': 'onboard-welcome-title',
+    'auth-step-login': 'auth-title',
+    'auth-step-signup': 'onboard-signup-heading',
+    'auth-step-name': 'onboard-name-heading',
+    'auth-step-focus': 'onboard-focus-heading',
+    'auth-step-theme': 'onboard-theme-heading'
+  };
+
   function showStep(stepId) {
     currentStep = stepId;
     STEP_IDS.forEach(id => {
@@ -532,8 +658,9 @@ window.Auth = (function() {
       el.style.display = active ? 'block' : 'none';
     });
     const authScreen = document.getElementById('auth-screen');
-    if (authScreen && typeof authScreen.scrollTop === 'number') {
-      authScreen.scrollTop = 0;
+    if (authScreen) {
+      if (STEP_HEADINGS[stepId]) authScreen.setAttribute('aria-labelledby', STEP_HEADINGS[stepId]);
+      if (typeof authScreen.scrollTop === 'number') authScreen.scrollTop = 0;
     }
     if (stepId === 'auth-step-focus') paintFocusChoices();
     if (stepId === 'auth-step-theme') {
@@ -645,7 +772,7 @@ window.Auth = (function() {
         return;
       }
 
-      currentUser = result && result.data ? result.data.user : null;
+      setCurrentUser(result && result.data ? result.data.user : null);
       if (!currentUser) {
         if (errorEl) errorEl.textContent = t('auth.signin_failed_local', 'Could not sign in. Your notes stay on this device.');
         resetAuthButton(submitBtn, mode);
@@ -870,9 +997,6 @@ window.Auth = (function() {
     }
     setLogoutButtonsDisabled(true);
     updateSyncStatus('syncing', syncMsg, key);
-    if (window.App && typeof window.App.showToast === 'function') {
-      window.App.showToast(syncMsg, 'info');
-    }
   }
 
   async function runFinalSyncWithTimeout() {
@@ -883,9 +1007,10 @@ window.Auth = (function() {
           await processPendingOfflineQueue();
         }
         if (typeof syncBidirectional === 'function') {
-          await syncBidirectional();
+          const syncResult = await syncBidirectional();
+          return Boolean(syncResult && syncResult.success === true);
         }
-        return true;
+        return false;
       } catch (err) {
         return false;
       }
@@ -1094,7 +1219,7 @@ window.Auth = (function() {
     setLogoutButtonsDisabled(true);
     try {
       await clearAuthSession();
-      currentUser = null;
+      setCurrentUser(null);
       appInitialized = false;
       applyGuestEntitlements();
       updateAccountChrome();
@@ -1135,7 +1260,7 @@ window.Auth = (function() {
           window.Entitlements.clearLocalCache();
         }
         await clearAuthSession();
-        currentUser = null;
+        setCurrentUser(null);
         appInitialized = false;
         try { localStorage.removeItem(OFFLINE_QUEUE_KEY); } catch (e) {}
         if (window.MJStorage && typeof window.MJStorage.wipeDeviceData === 'function') {
@@ -1151,20 +1276,33 @@ window.Auth = (function() {
 
       // Keep choice
       const pendingCount = getPendingSyncCount(userId);
+      const rememberedCount = userId && keepPendingSync &&
+        keepPendingSync.ownerId === userId ? keepPendingSync.count : 0;
+      const knownCount = pendingCount || rememberedCount;
       const isOnline = isDeviceOnline();
 
-      if (pendingCount > 0) {
+      if (knownCount > 0) {
+        const ownerGeneration = keepOwnerGeneration;
+        const attempt = { ownerId: userId, count: knownCount };
+        if (userId) keepPendingSync = attempt;
+
         if (isOnline) {
           showSyncingChangesState();
           const ok = await runFinalSyncWithTimeout();
+
+          if (ownerGeneration !== keepOwnerGeneration) return;
+          if (userId && keepPendingSync && keepPendingSync !== attempt) return;
+
           const remaining = getPendingSyncCount(userId);
           if (ok && remaining === 0) {
+            if (keepPendingSync === attempt) keepPendingSync = null;
             await finishKeepLogout();
             return;
           }
         }
 
-        const remaining = getPendingSyncCount(userId) || pendingCount;
+        const remaining = getPendingSyncCount(userId) || knownCount;
+        if (keepPendingSync === attempt) attempt.count = remaining;
         showUnsyncedWarningDialog(remaining);
         return;
       }
@@ -1405,6 +1543,15 @@ window.Auth = (function() {
 
     const client = getSupabaseClient();
     if (!client) return;
+    const ownerId = currentUser.id;
+    let failed = false;
+    // Capture full revisions before replay mutates retryCount.
+    const revisions = new Map();
+    for (const op of queue) {
+      const revision = JSON.stringify(op);
+      if (!revisions.has(revision)) revisions.set(revision, []);
+      revisions.get(revision).push(op);
+    }
     const remaining = [];
 
     for (const op of queue) {
@@ -1429,6 +1576,7 @@ window.Auth = (function() {
             .eq('user_id', currentUser.id);
 
           if (fetchErr) {
+            failed = true;
             console.error(`Offline queue fetch check error (${table}):`, fetchErr);
             op.retryCount = (op.retryCount || 0) + 1;
             if (op.retryCount < 3) {
@@ -1456,6 +1604,7 @@ window.Auth = (function() {
 
           const { error } = await client.from(table).upsert(dbItem, { onConflict: 'id' });
           if (error) {
+            failed = true;
             console.error(`Offline queue sync error (${op.action} on ${table}):`, error);
             op.retryCount = (op.retryCount || 0) + 1;
             // Prune unrecoverable schema/syntax errors or operations that fail repeatedly
@@ -1472,6 +1621,7 @@ window.Auth = (function() {
             .eq('user_id', currentUser.id);
 
           if (fetchErr) {
+            failed = true;
             console.error(`Offline queue fetch check error (${table}):`, fetchErr);
             op.retryCount = (op.retryCount || 0) + 1;
             if (op.retryCount < 3) {
@@ -1499,6 +1649,7 @@ window.Auth = (function() {
           }).eq('id', op.id).eq('user_id', currentUser.id);
 
           if (error) {
+            failed = true;
             console.error(`Offline queue delete error (${table}):`, error);
             op.retryCount = (op.retryCount || 0) + 1;
             if (op.retryCount < 3) {
@@ -1509,6 +1660,7 @@ window.Auth = (function() {
           }
         }
       } catch (err) {
+        failed = true;
         console.error(`Offline queue replay exception:`, err);
         op.retryCount = (op.retryCount || 0) + 1;
         if (op.retryCount < 3) {
@@ -1517,11 +1669,29 @@ window.Auth = (function() {
       }
     }
 
-    if (remaining.length > 0) {
-      localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(remaining));
+    if (!currentUser || currentUser.id !== ownerId) return { success: false };
+    const latest = getPendingOfflineQueue();
+    if (!Array.isArray(latest) || !latest.length) return { success: !failed };
+
+    const retained = new Set(remaining);
+    const reconciled = [];
+    for (const op of latest) {
+      // Consume each snapshot entry once, preserving live order and replacements.
+      const matches = revisions.get(JSON.stringify(op));
+      if (!matches || !matches.length || (op.userId && op.userId !== ownerId)) {
+        reconciled.push(op);
+        continue;
+      }
+      const original = matches.shift();
+      if (retained.has(original)) reconciled.push(original);
+    }
+
+    if (reconciled.length > 0) {
+      localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(reconciled));
     } else {
       localStorage.removeItem(OFFLINE_QUEUE_KEY);
     }
+    return { success: !failed };
   }
 
   function clearPendingSyncForAccount(userId) {
@@ -1655,6 +1825,21 @@ window.Auth = (function() {
       localeSyncListenerBound = true;
     }
 
+    async function syncWithReplay(successKey, fallback) {
+      let success = false;
+      try {
+        const replay = await processPendingOfflineQueue();
+        const result = await syncBidirectional(Boolean(replay && replay.success === false));
+        success = Boolean(result && result.success === true);
+      } catch (err) {
+        updateSyncStatus(isDeviceOnline() ? 'error' : 'offline');
+      }
+      if (window.App && window.App.showToast) {
+        if (success) window.App.showToast(t(successKey, fallback), 'success');
+        else window.App.showToast(t('sync.retry_needed', 'Sync Retry Needed'), 'error');
+      }
+    }
+
     window.addEventListener('online', async () => {
       if (!currentUser) {
         updateSyncStatus('local');
@@ -1664,16 +1849,7 @@ window.Auth = (function() {
       if (window.App && window.App.showToast) {
         window.App.showToast(t('sync.network_restored_toast', 'Network restored. Synchronizing offline notes with cloud...'), 'info');
       }
-      try {
-        await processPendingOfflineQueue();
-        await syncBidirectional();
-        updateSyncStatus('online');
-        if (window.App && window.App.showToast) {
-          window.App.showToast(t('sync.sync_success_toast', 'All notes and changes synchronized with cloud.'), 'success');
-        }
-      } catch (e) {
-        updateSyncStatus('error', 'Sync Retry Needed', 'sync.retry_needed');
-      }
+      await syncWithReplay('sync.sync_success_toast', 'All notes and changes synchronized with cloud.');
     });
 
     window.addEventListener('offline', () => {
@@ -1700,19 +1876,7 @@ window.Auth = (function() {
           return;
         }
         updateSyncStatus('syncing', 'Syncing now...', 'sync.syncing_now');
-        try {
-          await processPendingOfflineQueue();
-          await syncBidirectional();
-          updateSyncStatus('online');
-          if (window.App && window.App.showToast) {
-            window.App.showToast(t('sync.sync_complete', 'Sync complete.'), 'success');
-          }
-        } catch (err) {
-          updateSyncStatus('error', 'Sync Retry Needed', 'sync.retry_needed');
-          if (window.App && window.App.showToast) {
-            window.App.showToast(t('sync.sync_failed', 'Sync failed: {error}', { error: err.message || t('sync.network_error', 'Network error') }), 'error');
-          }
-        }
+        await syncWithReplay('sync.sync_complete', 'Sync complete.');
       });
     }
 
@@ -1925,23 +2089,37 @@ window.Auth = (function() {
   }
 
   // ---- Cloud Sync (Bidirectional with Deletion Tombstones & Last-Write-Wins) ----
-  async function syncBidirectional() {
+  async function syncBidirectional(replayFailed = false) {
+    let failed = replayFailed === true;
+    let cloudHasRealData = false;
+    function failure() {
+      const online = isDeviceOnline();
+      if (!currentUser) updateSyncStatus('local');
+      else if (online) updateSyncStatus('error', 'Sync Retry Needed', 'sync.retry_needed');
+      else updateSyncStatus('offline');
+      return { success: false, cloudHasRealData, error: online
+        ? t('sync.retry_needed', 'Sync Retry Needed')
+        : t('sync.offline_saved', 'Offline • Saved on this device') };
+    }
+
     try { localStorage.setItem('starterSeeded', 'true'); } catch (e) {}
     if (!currentUser) return { success: false, error: 'User not signed in' };
     if (!isDeviceOnline()) {
       updateSyncStatus('offline');
       return { success: false, error: 'Offline' };
     }
+
+    const ownerId = currentUser.id;
+    const keepRecord = keepPendingSync &&
+      keepPendingSync.ownerId === String(ownerId) ? keepPendingSync : null;
     const client = getSupabaseClient();
-    if (!client) return { success: false, error: 'Offline' };
-
+    if (!client) return failure();
     updateSyncStatus('syncing');
-    await processPendingOfflineQueue();
-
-    let localChanged = false;
-    let cloudHasRealData = false;
+    const replay = await processPendingOfflineQueue();
+    if (replay && replay.success === false) failed = true;
     const tombstones = window.MJStorage.getTombstones ? window.MJStorage.getTombstones() : {};
 
+    let localChanged = false;
     for (const [localKey, table] of Object.entries(KEY_TO_TABLE)) {
       try {
         const tableTombstones = tombstones[localKey] || {};
@@ -1949,6 +2127,7 @@ window.Auth = (function() {
         // 1. Fetch all cloud rows for this user (including soft-deleted rows)
         const { data: cloudRows, error: fetchErr } = await client.from(table).select('*').eq('user_id', currentUser.id);
         if (fetchErr) {
+          failed = true;
           console.error(`Error fetching cloud data for ${table}:`, fetchErr);
           continue; // Guard: do not touch local data if network/table error
         }
@@ -1987,6 +2166,7 @@ window.Auth = (function() {
             deleted: true,
             updated_at: new Date().toISOString()
           }).eq('id', id).eq('user_id', currentUser.id);
+          if (delErr) failed = true;
           if (!delErr && window.MJStorage && window.MJStorage.clearTombstone) {
             window.MJStorage.clearTombstone(localKey, id);
           }
@@ -2002,6 +2182,7 @@ window.Auth = (function() {
           });
           const { error: upsertErr } = await client.from(table).upsert(rows, { onConflict: 'id' });
           if (upsertErr) {
+            failed = true;
             console.error(`Error uploading updates to ${table}:`, upsertErr);
           }
         }
@@ -2011,10 +2192,17 @@ window.Auth = (function() {
         if (collectionChanged(localItems, merged)) localChanged = true;
         applyMergedLocal(localKey, merged);
       } catch (err) {
+        failed = true;
         console.error(`Unexpected sync error on ${table}:`, err);
       }
     }
     if (localChanged) refreshActiveModule();
+    if (failed || !currentUser || currentUser.id !== ownerId || !isDeviceOnline() || getPendingSyncCount(ownerId) > 0) {
+      return failure();
+    }
+    if (keepRecord && keepPendingSync === keepRecord) {
+      keepPendingSync = null;
+    }
     updateSyncStatus('online');
     return { success: true, cloudHasRealData };
   }
@@ -2216,7 +2404,7 @@ window.Auth = (function() {
 
       // Sign out without wiping local-first device storage
       await client.auth.signOut();
-      currentUser = null;
+      setCurrentUser(null);
       applyGuestEntitlements();
       updateAccountChrome();
       updateSyncStatus('local');

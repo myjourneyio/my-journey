@@ -111,8 +111,8 @@ function createU01Env(initialStore, locale) {
     'storage-persisted-badge': makeMockEl('storage-persisted-badge'),
     'btn-request-persistence': makeMockEl('btn-request-persistence'),
     'search-results': makeMockEl('search-results'),
-    'search-input': makeMockEl('search-input'),
-    'modal-search': makeMockEl('modal-search')
+    'search-input': makeMockEl('search-input', { focus() { docMock.activeElement = this; } }),
+    'search-overlay': makeMockEl('search-overlay')
   };
 
   const escapeHTML = (s) => String(s == null ? '' : s)
@@ -302,10 +302,10 @@ test('U01: demo records do not trigger reminder badge 3 or count in Dashboard/Pr
   // Dashboard totals remain 0 when only starter items exist
   env.winMock.Dashboard.render();
   const dashHtml = env.elements['section-dashboard'].innerHTML;
-  assert.match(dashHtml, /<h3[^>]*>0<\/h3><p[^>]*>Total Goals<\/p>/);
-  assert.match(dashHtml, /<h3[^>]*>0<\/h3><p[^>]*>Pending Tasks<\/p>/);
-  assert.match(dashHtml, /<h3[^>]*>0<\/h3><p[^>]*>Current Streak<\/p>/);
-  assert.match(dashHtml, /<h3[^>]*>0<\/h3><p[^>]*>Journal Entries This Month<\/p>/);
+  assert.match(dashHtml, /<span class="dashboard-summary-count">0<\/span><span class="dashboard-summary-caption">Total Goals<\/span>/);
+  assert.match(dashHtml, /<span class="dashboard-summary-count">0<\/span><span class="dashboard-summary-caption">Pending Tasks<\/span>/);
+  assert.match(dashHtml, /<span class="dashboard-summary-count">0<\/span><span class="dashboard-summary-caption">Current Streak<\/span>/);
+  assert.match(dashHtml, /<span class="dashboard-summary-count">0<\/span><span class="dashboard-summary-caption">Journal Entries This Month<\/span>/);
   assert.ok(dashHtml.includes('data-starter-badge="true">Sample</span>'), 'Dashboard demo previews must be labeled Sample');
   assert.ok(dashHtml.includes('Settings &gt; Data &amp; Backup'), 'Starter banner must point to Settings for removal after dismiss');
 
@@ -325,6 +325,7 @@ test('U01: demo records do not trigger reminder badge 3 or count in Dashboard/Pr
   env.winMock.Journal.render();
   assert.ok(env.elements['section-journal'].innerHTML.includes('data-starter-badge="true">Sample</span>'));
   env.winMock.Search.init();
+  env.winMock.Search.open();
   const searchInput = env.elements['search-input'];
   searchInput.value = 'Plan';
   searchInput.dispatch('input', { target: searchInput });
@@ -380,9 +381,9 @@ test('U01 Acceptance Check: dismiss banner, create real item, relaunch, and remo
   // Dashboard counts ONLY real items (1 goal, 1 pending task, 1 journal entry)
   relaunched.winMock.Dashboard.render();
   const dashBefore = relaunched.elements['section-dashboard'].innerHTML;
-  assert.match(dashBefore, /<h3[^>]*>1<\/h3><p[^>]*>Total Goals<\/p>/);
-  assert.match(dashBefore, /<h3[^>]*>1<\/h3><p[^>]*>Pending Tasks<\/p>/);
-  assert.match(dashBefore, /<h3[^>]*>1<\/h3><p[^>]*>Journal Entries This Month<\/p>/);
+  assert.match(dashBefore, /<span class="dashboard-summary-count">1<\/span><span class="dashboard-summary-caption">Total Goals<\/span>/);
+  assert.match(dashBefore, /<span class="dashboard-summary-count">1<\/span><span class="dashboard-summary-caption">Pending Tasks<\/span>/);
+  assert.match(dashBefore, /<span class="dashboard-summary-count">1<\/span><span class="dashboard-summary-caption">Journal Entries This Month<\/span>/);
 
   // Click "Remove demo data" from Settings
   relaunched.elements['btn-settings-remove-starter'].click();

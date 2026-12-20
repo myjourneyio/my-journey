@@ -409,12 +409,15 @@ button.logo-badge:focus-visible {
   .sidebar {
     transform: translateX(-100%);
     width: var(--sidebar-width);
-    transition: transform var(--transition);
+    visibility: hidden;
+    transition: transform var(--transition), visibility var(--transition);
     z-index: 100;
   }
 
   .sidebar.mobile-open {
     transform: translateX(0);
+    visibility: visible;
+    transition: transform var(--transition);
     box-shadow: 2px 0 12px rgba(0,0,0,0.2);
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;

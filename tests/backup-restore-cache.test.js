@@ -203,6 +203,204 @@ function setupTestEnvironment() {
   return { localStorage, idb, Storage: global.window.MJStorage, Backup: global.window.Backup };
 }
 
+test('A single undated Journal Markdown export and import preserve the empty date', async () => {
+  const { Backup, Storage } = setupTestEnvironment();
+  const source = { id: 'undated-entry', title: 'Undated memory', createdAt: '2027-01-21T12:00:00Z', content: 'Body', mood: 'okay', tags: ['daily'] };
+  Storage.setData('mj_journal', [source]);
+  let blob;
+  let filename;
+  const createURL = URL.createObjectURL;
+  const revokeURL = URL.revokeObjectURL;
+  URL.createObjectURL = value => { blob = value; return 'blob:journal-test'; };
+  URL.revokeObjectURL = () => {};
+  document.createElement = () => ({ click() { filename = this.download; } });
+  document.body = { appendChild() {}, removeChild() {} };
+  try {
+    Backup.exportSingleJournalMarkdown(source.id);
+    assert.equal(filename, 'undated_memory.md');
+    const markdown = await blob.text();
+    assert.match(markdown, /^date: ""$/m);
+    const inspected = Backup.inspectFile(markdown, filename);
+    assert.equal(inspected.isJournal, true);
+    assert.equal(inspected.frontmatter.date, '');
+    assert.equal(Backup.importMarkdown(inspected, 'journal'), true);
+    assert.deepEqual(Storage.getItem('mj_journal', source.id), source);
+    const restored = Storage.getData('mj_journal').find(entry => entry.id !== source.id);
+    assert.equal(restored.date, '');
+    assert.deepEqual(restored.tags, ['daily']);
+    const missingField = Backup.inspectFile('# No date field\n\nBody', 'external.md');
+    Backup.importMarkdown(missingField, 'journal');
+    assert.equal(Storage.getData('mj_journal').find(entry => entry.title === 'No date field').date, Storage.getLocalDateStr());
+  } finally {
+    URL.createObjectURL = createURL;
+    URL.revokeObjectURL = revokeURL;
+  }
+});
+
+test('Bulk Journal Markdown exports leave dates empty and keep same-title vault entries separate', async () => {
+  const { Backup, Storage } = setupTestEnvironment();
+  const JSZip = require('../vendor/jszip.min.js');
+  const oldZip = global.JSZip;
+  global.JSZip = window.JSZip = JSZip;
+  const source = [
+    { id: 'first', title: 'Undated memory', createdAt: '2027-01-21T12:00:00Z', content: 'First body' },
+    { id: 'second', title: 'Undated memory', date: null, createdAt: '2027-01-22T12:00:00Z', content: 'Second body' },
+    { id: 'third', title: 'Dated memory', date: '2027-03-14', content: 'Dated body' }
+  ];
+  Storage.setData('mj_journal', source);
+  let blob;
+  const createURL = URL.createObjectURL;
+  const revokeURL = URL.revokeObjectURL;
+  URL.createObjectURL = value => { blob = value; return 'blob:journal-test'; };
+  URL.revokeObjectURL = () => {};
+  document.createElement = () => ({ click() {} });
+  document.body = { appendChild() {}, removeChild() {} };
+  try {
+    Backup.exportUnifiedMarkdown();
+    const unified = await blob.text();
+    assert.deepEqual(unified.split('\n').filter(line => line.includes('Undated memory')), ['### Undated memory', '### Undated memory']);
+    assert.match(unified, /^### 2027-03-14 - Dated memory$/m);
+    await Backup.exportMarkdownVaultZip();
+    const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+    const first = await zip.file('Journal/undated_memory.md').async('string');
+    const second = await zip.file('Journal/undated_memory_2.md').async('string');
+    const dated = await zip.file('Journal/2027-03-14_dated_memory.md').async('string');
+    assert.match(first, /^date: ""$/m);
+    assert.match(first, /First body/);
+    assert.match(second, /^date: ""$/m);
+    assert.match(second, /Second body/);
+    assert.match(dated, /^date: "2027-03-14"$/m);
+    assert.deepEqual(Storage.getData('mj_journal'), source);
+  } finally {
+    URL.createObjectURL = createURL;
+    URL.revokeObjectURL = revokeURL;
+    if (oldZip === undefined) delete global.JSZip;
+    else global.JSZip = oldZip;
+  }
+});
+
+test('Journal Markdown import refreshes only the active Journal without navigating it again', () => {
+  const { Backup, Storage } = setupTestEnvironment();
+  const calls = [];
+  let section = 'journal';
+  document.querySelector = selector => selector === '.section.active' ? { id: `section-${section}` } : null;
+  window.App.refreshActive = () => calls.push('refresh');
+  window.App.navigate = id => calls.push(`navigate:${id}`);
+  const markdown = title => Backup.inspectFile(`---\ntitle: "${title}"\nmood: "okay"\n---\nEntry text`, 'entry.md');
+  assert.equal(Backup.importMarkdown(markdown('Imported into visible Journal'), 'journal'), true);
+  assert.deepEqual(calls, ['refresh']);
+  assert.equal(Storage.getData('mj_journal').length, 1);
+  section = 'dashboard';
+  assert.equal(Backup.importMarkdown(markdown('Imported off section'), 'journal'), true);
+  assert.deepEqual(calls, ['refresh', 'navigate:dashboard']);
+  section = 'journal';
+  assert.equal(Backup.importMarkdown(markdown('Imported as a note'), 'braindump'), true);
+  assert.deepEqual(calls, ['refresh', 'navigate:dashboard', 'navigate:journal']);
+  assert.equal(Storage.getData('mj_braindump').length, 1);
+});
+
+test('Markdown import hands confirmation to App and consumes its pending file only once', () => {
+  const { Backup, Storage } = setupTestEnvironment();
+  const events = {};
+  const opened = [];
+  let active = false;
+  const dialog = { querySelector() { return null; }, classList: { contains: () => active } };
+  const buttons = Object.fromEntries(['btn-import-as-note', 'btn-import-as-journal'].map(id => [id, {
+    addEventListener(kind, handler) { events[id] = handler; }
+  }]));
+  document.getElementById = id => id === 'modal-import-markdown' ? dialog : buttons[id] || null;
+  window.App.openModal = id => { opened.push(id); active = true; };
+  window.App.closeModal = id => { opened.push(`close:${id}`); active = false; Backup.discardMarkdownImport(); };
+  const oldReader = global.FileReader;
+  global.FileReader = class { readAsText(file) { this.onload({ target: { result: file.text } }); } };
+  try {
+    Backup.init();
+    Backup.handleFileSelected({ name: 'cancelled.md', text: '# Cancelled\n\nBody' });
+    assert.deepEqual(opened, ['modal-import-markdown']);
+    Backup.discardMarkdownImport();
+    events['btn-import-as-journal']();
+    assert.equal(Storage.getData('mj_journal').length, 0);
+    Backup.handleFileSelected({ name: 'kept.md', text: '# Kept\n\nBody' });
+    events['btn-import-as-journal']();
+    events['btn-import-as-journal']();
+    assert.deepEqual(opened, ['modal-import-markdown', 'modal-import-markdown', 'close:modal-import-markdown']);
+    assert.deepEqual(Storage.getData('mj_journal').map(item => item.title), ['Kept']);
+  } finally {
+    if (oldReader === undefined) delete global.FileReader;
+    else global.FileReader = oldReader;
+  }
+});
+
+test('plain JSON preview dismisses through App and consumes the current backup only once', () => {
+  const { Backup, Storage } = setupTestEnvironment();
+  const events = {};
+  const opened = [];
+  const refreshes = [];
+  let active = false;
+  const dialog = { querySelector() { return null; }, classList: { contains: () => active } };
+  const backupButton = { addEventListener(kind, handler) { events.confirm = handler; } };
+  document.getElementById = id => ({
+    'modal-restore-inspect': dialog,
+    'btn-confirm-restore': backupButton,
+    'restore-create-snapshot': { checked: true }
+  })[id] || null;
+  window.App.openModal = id => { opened.push(id); active = true; };
+  window.App.closeModal = id => { opened.push(`close:${id}`); active = false; Backup.discardRestoreInspection(); };
+  const oldReader = global.FileReader;
+  global.FileReader = class { readAsText(file) { this.onload({ target: { result: file.text } }); } };
+  window.App.refreshActive = () => refreshes.push('refresh:journal');
+  window.App.navigate = id => refreshes.push(`navigate:${id}`);
+  document.querySelector = selector => selector === '.section.active' ? { id: 'section-journal' } : null;
+  const open = id => Backup.handleFileSelected({ name: `${id}.json`, text: JSON.stringify({ mj_journal: [{ id, title: id }] }) });
+  try {
+    Backup.init();
+    open('cancelled');
+    Backup.discardRestoreInspection();
+    events.confirm();
+    assert.equal(Storage.getData('mj_journal').length, 0);
+    assert.equal(localStorage.getItem('mj_pre_restore_snapshot'), null);
+    open('kept');
+    events.confirm();
+    events.confirm();
+    assert.deepEqual(opened, ['modal-restore-inspect', 'modal-restore-inspect', 'close:modal-restore-inspect']);
+    assert.deepEqual(Storage.getData('mj_journal').map(item => item.id), ['kept']);
+    assert.deepEqual(JSON.parse(localStorage.getItem('mj_pre_restore_snapshot')).keys.mj_journal, []);
+    assert.deepEqual(refreshes, ['refresh:journal']);
+    Backup.restoreFromJSON({ mj_journal: [{ id: 'programmatic' }] }, 'merge', false);
+    assert.deepEqual(refreshes, ['refresh:journal', 'navigate:journal']);
+  } finally {
+    if (oldReader === undefined) delete global.FileReader;
+    else global.FileReader = oldReader;
+  }
+});
+
+test('each plain JSON inspection resets only the restore controls to safe defaults', () => {
+  const { Backup } = setupTestEnvironment();
+  const merge = { checked: false };
+  const snapshot = { checked: false };
+  const controls = { 'input[name="restore-mode"][value="merge"]': merge, '#restore-create-snapshot': snapshot };
+  document.getElementById = id => id === 'modal-restore-inspect' ? { querySelector: sel => controls[sel] || null } : null;
+  window.App.openModal = () => {
+    assert.equal(merge.checked, true);
+    assert.equal(snapshot.checked, true);
+  };
+  const oldReader = global.FileReader;
+  global.FileReader = class { readAsText(file) { this.onload({ target: { result: file.text } }); } };
+  try {
+    for (const name of ['first.json', 'second.json']) {
+      Backup.handleFileSelected({ name, text: JSON.stringify({ mj_journal: [{ id: name }] }) });
+      merge.checked = false;
+      snapshot.checked = false;
+      Backup.discardRestoreInspection();
+      assert.equal(merge.checked, false);
+      assert.equal(snapshot.checked, false);
+    }
+  } finally {
+    if (oldReader === undefined) delete global.FileReader;
+    else global.FileReader = oldReader;
+  }
+});
+
 test('restoreFromJSON and restoreSafetySnapshot source no longer do raw localStorage.setItem for KEYS', () => {
   const backupSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'backup.js'), 'utf8');
 

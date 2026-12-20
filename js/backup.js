@@ -649,7 +649,9 @@ window.Backup = (function() {
   }
 
   function exportJournalCSV() {
-    const journals = (window.MJStorage && window.MJStorage.getData('mj_journal')) || [];
+    const entries = (window.MJStorage && window.MJStorage.getData('mj_journal')) || [];
+    const journals = window.Journal && typeof window.Journal.orderEntries === 'function'
+      ? window.Journal.orderEntries(entries) : entries;
     const headers = [
       'id',
       'date',
@@ -869,12 +871,12 @@ window.Backup = (function() {
     } else {
       journals.forEach(entry => {
         const title = entry.title ? entry.title.trim() : 'Journal Entry';
-        const date = entry.date || (entry.createdAt ? new Date(entry.createdAt).toLocaleDateString() : '');
+        const date = entry.date || '';
         const mood = entry.mood ? `Mood: ${entry.mood}` : '';
         const tags = (entry.tags && entry.tags.length > 0) ? `Tags: ${entry.tags.map(t => '#' + t).join(' ')}` : '';
         const meta = [date, mood, tags].filter(Boolean).join(' | ');
 
-        md += `### ${date} - ${title}\n`;
+        md += `### ${date ? date + ' - ' : ''}${title}\n`;
         if (meta) md += `*${meta}*\n\n`;
         const content = (entry.content || '').replace(/\\n/g, '\n');
         md += `${content}\n\n`;
@@ -970,9 +972,13 @@ window.Backup = (function() {
     const journalFolder = zip.folder('Journal');
     const journals = (window.MJStorage && window.MJStorage.getData('mj_journal')) || [];
     journals.forEach((j, idx) => {
-      const date = j.date || (j.createdAt ? j.createdAt.split('T')[0] : getTodayDateStr());
+      const date = j.date || '';
       const safeTitle = sanitizeFilename(j.title, `entry_${idx + 1}`);
-      const filename = `${date}_${safeTitle}.md`;
+      const baseName = date ? `${date}_${safeTitle}` : safeTitle;
+      let filename = `${baseName}.md`;
+      for (let suffix = 2; journalFolder.file(filename); suffix++) {
+        filename = `${baseName}_${suffix}.md`;
+      }
 
       const tagsList = (j.tags || []).map(t => `  - ${t}`).join('\n');
       const cleanContent = (j.content || '').replace(/\\n/g, '\n');
@@ -1110,7 +1116,7 @@ window.Backup = (function() {
     const item = window.MJStorage && window.MJStorage.getItem('mj_journal', id);
     if (!item) return;
 
-    const date = item.date || (item.createdAt ? item.createdAt.split('T')[0] : getTodayDateStr());
+    const date = item.date || '';
     const safeTitle = sanitizeFilename(item.title, 'journal_entry');
     const tagsList = (item.tags || []).map(t => `  - ${t}`).join('\n');
     const cleanContent = (item.content || '').replace(/\\n/g, '\n');
@@ -1130,7 +1136,7 @@ window.Backup = (function() {
 
     const body = `# ${item.title || 'Journal Entry'}\n\n${cleanContent}\n`;
     const blob = new Blob([frontmatter + body], { type: 'text/markdown;charset=utf-8' });
-    downloadBlob(blob, `${date}_${safeTitle}.md`);
+    downloadBlob(blob, `${date ? date + '_' : ''}${safeTitle}.md`);
 
     if (window.App && window.App.showToast) {
       window.App.showToast(t('backup.journal_exported_md', 'Journal entry exported as Markdown'), 'success');
@@ -1188,6 +1194,7 @@ window.Backup = (function() {
   function restoreSafetySnapshot() {
     const snapshot = getSafetySnapshot();
     if (!snapshot || !snapshot.keys) return false;
+    if (window.Journal && window.Journal.discardDraft) window.Journal.discardDraft();
 
     try {
       const nowIso = new Date().toISOString();
@@ -1316,12 +1323,13 @@ window.Backup = (function() {
     return { valid: false, error: 'Unsupported file format. Please upload a .json, .md, .txt, or .csv file.' };
   }
 
-  function restoreFromJSON(parsedObj, mode = 'merge', saveSnapshot = true) {
+  function restoreFromJSON(parsedObj, mode = 'merge', saveSnapshot = true, refreshSection = null) {
     try { localStorage.setItem('starterSeeded', 'true'); } catch (e) {}
     if (saveSnapshot) {
       createSafetySnapshot();
     }
 
+    if (mode === 'overwrite' && window.Journal && window.Journal.discardDraft) window.Journal.discardDraft();
     const sourceData = parsedObj.data || parsedObj;
     const settings = parsedObj.settings || {};
     const nowIso = new Date().toISOString();
@@ -1415,7 +1423,7 @@ window.Backup = (function() {
       window.Settings.applySettings();
     }
 
-    refreshActiveSection();
+    refreshActiveSection(refreshSection);
 
     return { success: true, count: totalRestored, mode };
   }
@@ -1424,7 +1432,8 @@ window.Backup = (function() {
     if (!inspected || !inspected.body) return false;
 
     if (target === 'journal') {
-      const date = inspected.frontmatter.date || getTodayDateStr();
+      const importedDate = inspected.frontmatter.date;
+      const date = importedDate === '' ? '' : importedDate || getTodayDateStr();
       const title = inspected.title || 'Imported Entry';
       const mood = inspected.frontmatter.mood || 'okay';
       const tags = Array.isArray(inspected.frontmatter.tags) ? inspected.frontmatter.tags : [];
@@ -1468,7 +1477,7 @@ window.Backup = (function() {
       }
     }
 
-    refreshActiveSection();
+    refreshActiveSection(target === 'journal' ? 'journal' : null);
     return true;
   }
 
@@ -1527,11 +1536,14 @@ window.Backup = (function() {
     return count;
   }
 
-  function refreshActiveSection() {
+  function refreshActiveSection(refreshSection) {
     const activeSection = document.querySelector('.section.active');
-    if (activeSection) {
+    if (activeSection && window.App) {
       const id = activeSection.id.replace('section-', '');
-      if (window.App && window.App.navigate) {
+      if (id === refreshSection && typeof window.App.refreshActive === 'function') {
+        // Same-section navigation is a no-op; refreshActive also leaves Journal editors intact.
+        window.App.refreshActive();
+      } else if (window.App.navigate) {
         window.App.navigate(id);
       }
     }
@@ -1546,10 +1558,20 @@ window.Backup = (function() {
   // ----------------------------------------------------
   let pendingInspectedFile = null;
 
+  function discardRestoreInspection() {
+    pendingInspectedFile = null;
+  }
+
   function openRestoreModal(inspected) {
-    pendingInspectedFile = inspected;
     const modal = document.getElementById('modal-restore-inspect');
     if (!modal) return;
+    pendingInspectedFile = inspected;
+
+    // Restore choices apply to this file only, including after dismissal.
+    const mergeOption = modal.querySelector('input[name="restore-mode"][value="merge"]');
+    const snapshotOption = modal.querySelector('#restore-create-snapshot');
+    if (mergeOption) mergeOption.checked = true;
+    if (snapshotOption) snapshotOption.checked = true;
 
     // Populate counts and metadata
     const counts = inspected.counts || {};
@@ -1591,12 +1613,21 @@ window.Backup = (function() {
       metaEl.textContent = t('backup.meta_info', 'File: {fileName} | Export Date: {expDate}', { fileName: inspected.fileName, expDate });
     }
 
-    modal.classList.add('active');
+    if (window.App && typeof window.App.openModal === 'function') {
+      window.App.openModal('modal-restore-inspect');
+    } else {
+      modal.classList.add('active');
+    }
     if (window.lucide) window.lucide.createIcons();
   }
 
+  let pendingMarkdownFile = null;
+
+  function discardMarkdownImport() {
+    pendingMarkdownFile = null;
+  }
+
   function openMarkdownImportModal(inspected) {
-    pendingInspectedFile = inspected;
     const modal = document.getElementById('modal-import-markdown');
     if (!modal) {
       // Fallback: auto-import as default
@@ -1612,8 +1643,26 @@ window.Backup = (function() {
       snippetEl.textContent = inspected.body.slice(0, 300) + (inspected.body.length > 300 ? '...' : '');
     }
 
-    modal.classList.add('active');
+    pendingMarkdownFile = inspected;
+    if (window.App && typeof window.App.openModal === 'function') {
+      window.App.openModal('modal-import-markdown');
+    } else {
+      modal.classList.add('active');
+    }
     if (window.lucide) window.lucide.createIcons();
+  }
+
+  function confirmMarkdownImport(target) {
+    const modal = document.getElementById('modal-import-markdown');
+    if (!pendingMarkdownFile || !modal || !modal.classList.contains('active')) return;
+    const inspected = pendingMarkdownFile;
+    discardMarkdownImport();
+    importMarkdown(inspected, target);
+    if (window.App && typeof window.App.closeModal === 'function') {
+      window.App.closeModal('modal-import-markdown');
+    } else {
+      modal.classList.remove('active');
+    }
   }
 
   function handleFileSelected(file) {
@@ -1741,30 +1790,30 @@ window.Backup = (function() {
     const confirmRestoreBtn = document.getElementById('btn-confirm-restore');
     if (confirmRestoreBtn) {
       confirmRestoreBtn.addEventListener('click', () => {
-        if (!pendingInspectedFile || !pendingInspectedFile.parsedData) return;
+        const modal = document.getElementById('modal-restore-inspect');
+        const inspected = pendingInspectedFile;
+        if (!inspected || !inspected.parsedData || !modal || !modal.classList.contains('active')) return;
+        discardRestoreInspection();
 
         const modeRadio = document.querySelector('input[name="restore-mode"]:checked');
         const mode = modeRadio ? modeRadio.value : 'merge';
         const snapshotCheck = document.getElementById('restore-create-snapshot');
         const saveSnapshot = snapshotCheck ? snapshotCheck.checked : true;
 
-        const res = restoreFromJSON(pendingInspectedFile.parsedData, mode, saveSnapshot);
-        const modal = document.getElementById('modal-restore-inspect');
-        if (modal) modal.classList.remove('active');
+        const parsed = inspected.parsedData;
+        // A plain JSON merge can update the visible Journal without leaving it.
+        const journalEntries = mode === 'merge' ? readIncomingList(parsed, parsed.data || parsed, 'mj_journal') : null;
+        const refreshSection = journalEntries && journalEntries.some(entry => entry && entry.id) ? 'journal' : null;
+        const res = restoreFromJSON(parsed, mode, saveSnapshot, refreshSection);
+        if (window.App && typeof window.App.closeModal === 'function') {
+          window.App.closeModal('modal-restore-inspect');
+        } else {
+          modal.classList.remove('active');
+        }
 
         if (window.App && window.App.showToast) {
           window.App.showToast(t('backup.restored_success', 'Restored {count} items successfully (mode: {mode})', { count: res.count, mode: mode }), 'success');
         }
-        pendingInspectedFile = null;
-      });
-    }
-
-    const cancelRestoreBtn = document.getElementById('btn-cancel-restore');
-    if (cancelRestoreBtn) {
-      cancelRestoreBtn.addEventListener('click', () => {
-        const modal = document.getElementById('modal-restore-inspect');
-        if (modal) modal.classList.remove('active');
-        pendingInspectedFile = null;
       });
     }
 
@@ -1895,38 +1944,15 @@ window.Backup = (function() {
       });
     }
 
-    // Markdown import modal buttons
+    // The shared modal handlers own Cancel and other dismissals.
     const importAsNoteBtn = document.getElementById('btn-import-as-note');
     if (importAsNoteBtn) {
-      importAsNoteBtn.addEventListener('click', () => {
-        if (pendingInspectedFile) {
-          importMarkdown(pendingInspectedFile, 'braindump');
-        }
-        const modal = document.getElementById('modal-import-markdown');
-        if (modal) modal.classList.remove('active');
-        pendingInspectedFile = null;
-      });
+      importAsNoteBtn.addEventListener('click', () => confirmMarkdownImport('braindump'));
     }
 
     const importAsJournalBtn = document.getElementById('btn-import-as-journal');
     if (importAsJournalBtn) {
-      importAsJournalBtn.addEventListener('click', () => {
-        if (pendingInspectedFile) {
-          importMarkdown(pendingInspectedFile, 'journal');
-        }
-        const modal = document.getElementById('modal-import-markdown');
-        if (modal) modal.classList.remove('active');
-        pendingInspectedFile = null;
-      });
-    }
-
-    const cancelMdImportBtn = document.getElementById('btn-cancel-md-import');
-    if (cancelMdImportBtn) {
-      cancelMdImportBtn.addEventListener('click', () => {
-        const modal = document.getElementById('modal-import-markdown');
-        if (modal) modal.classList.remove('active');
-        pendingInspectedFile = null;
-      });
+      importAsJournalBtn.addEventListener('click', () => confirmMarkdownImport('journal'));
     }
   }
 
@@ -1957,6 +1983,8 @@ window.Backup = (function() {
     importMarkdown,
     importTasksFromCSV,
     handleFileSelected,
+    discardMarkdownImport,
+    discardRestoreInspection,
     htmlToMarkdown,
     parseCSV,
     generateCSV,

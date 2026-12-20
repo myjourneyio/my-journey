@@ -573,7 +573,7 @@ window.Settings = (function() {
     const order = [];
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
-      if (!item || item.hidden) continue;
+      if (!item || item.hidden || item.disabled) continue;
       if (item.style && item.style.display === 'none') continue;
       if (typeof item.hasAttribute === 'function' && item.hasAttribute('hidden')) continue;
       const id = (item.dataset && item.dataset.settingsTab)
@@ -583,6 +583,63 @@ window.Settings = (function() {
       }
     }
     return order;
+  }
+
+  function setTabSelection(item, selected) {
+    if (item.setAttribute) item.setAttribute('aria-selected', String(selected));
+    item.tabIndex = selected ? 0 : -1;
+  }
+
+  function syncTabOrientation(nav) {
+    const horizontal = typeof window.getComputedStyle === 'function' && window.getComputedStyle(nav).flexDirection === 'row';
+    if (nav.setAttribute) nav.setAttribute('aria-orientation', horizontal ? 'horizontal' : 'vertical');
+    return horizontal;
+  }
+
+  function revealSettingsTab(item) {
+    if (!item) return;
+    const nav = item.parentElement;
+    if (!nav || !nav.getBoundingClientRect || !item.getBoundingClientRect) {
+      if (item.scrollIntoView) item.scrollIntoView({ block: 'nearest', inline: 'center', behavior: getScrollBehavior() });
+      return;
+    }
+    const bounds = nav.getBoundingClientRect();
+    const tab = item.getBoundingClientRect();
+    // Scroll only the category list, even when the dialog is partially offscreen.
+    if (syncTabOrientation(nav) && nav.scrollBy) {
+      nav.scrollBy({ left: tab.left + (tab.width - bounds.width) / 2 - bounds.left,
+        behavior: getScrollBehavior() });
+    } else if (tab.top < bounds.top || tab.bottom > bounds.bottom) {
+      nav.scrollTop += tab.top < bounds.top ? tab.top - bounds.top : tab.bottom - bounds.bottom;
+    }
+  }
+
+  function onSettingsTabKeydown(event) {
+    const item = event.currentTarget;
+    if (event.target !== item || event.defaultPrevented || event.altKey ||
+        event.ctrlKey || event.metaKey || event.shiftKey) return;
+
+    const nav = item.parentElement;
+    const order = getVisibleSettingsTabOrder();
+    const index = order.indexOf(item.dataset.settingsTab);
+    if (index < 0) return;
+
+    let next;
+    if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = order.length - 1;
+    else {
+      const horizontal = syncTabOrientation(nav);
+      const rtl = horizontal && window.getComputedStyle(nav).direction === 'rtl';
+      const forward = horizontal ? (rtl ? 'ArrowLeft' : 'ArrowRight') : 'ArrowDown';
+      const back = horizontal ? (rtl ? 'ArrowRight' : 'ArrowLeft') : 'ArrowUp';
+      if (event.key !== forward && event.key !== back) return;
+      next = (index + (event.key === forward ? 1 : -1) + order.length) % order.length;
+    }
+
+    event.preventDefault();
+    if (next === index) return;
+    switchTab(order[next]);
+    document.getElementById('settings-tab-' + order[next]).focus({ preventScroll: true });
   }
 
   function switchTab(tabId, options) {
@@ -605,6 +662,7 @@ window.Settings = (function() {
 
     const prevTab = currentActiveTab;
     const tabOrder = getVisibleSettingsTabOrder();
+    if (tabOrder.length && tabOrder.indexOf(tabId) < 0) return;
     let dir = 'none';
     if (isReducedMotionEnabled()) {
       dir = 'none';
@@ -627,11 +685,10 @@ window.Settings = (function() {
       if (item.classList && typeof item.classList.toggle === 'function') {
         item.classList.toggle('active', isActive);
       }
+      setTabSelection(item, isActive);
       if (isActive) activeNavItem = item;
     }
-    if (activeNavItem && typeof activeNavItem.scrollIntoView === 'function') {
-      activeNavItem.scrollIntoView({ block: 'nearest', inline: 'center', behavior: getScrollBehavior() });
-    }
+    revealSettingsTab(activeNavItem);
 
     let activePane = null;
     for (let i = 0; i < cachedPanes.length; i++) {
@@ -888,7 +945,7 @@ window.Settings = (function() {
     }
 
     if (window.App && window.App.showToast) {
-      window.App.showToast(t('settings.saved_success', 'Settings saved successfully'), 'success');
+      window.App.showToast(t('settings.saved_success', 'Settings saved successfully'), 'success', { source: 'settings-save' });
     }
 
     setTimeout(() => {
@@ -902,13 +959,24 @@ window.Settings = (function() {
     }, 450);
   }
 
+  // Delegated listeners retain these objects. Rebuild keys in snapshot order for JSON comparison.
+  function restoreDraft(draft, snapshot) {
+    const restored = JSON.parse(JSON.stringify(snapshot));
+    Object.keys(draft).forEach(key => { delete draft[key]; });
+    Object.defineProperties(draft, Object.getOwnPropertyDescriptors(restored));
+  }
+
+  function restoreSettingsDrafts() {
+    restoreDraft(uiSettings, savedSnapshot.ui);
+    restoreDraft(noteSettings, savedSnapshot.note);
+    restoreDraft(notificationSettings, savedSnapshot.notification);
+    restoreDraft(securitySettings, savedSnapshot.security);
+    restoreDraft(accessibilitySettings, savedSnapshot.accessibility);
+  }
+
   function cancelSettings() {
     if (hasUnsavedChanges && savedSnapshot) {
-      uiSettings = JSON.parse(JSON.stringify(savedSnapshot.ui));
-      noteSettings = JSON.parse(JSON.stringify(savedSnapshot.note));
-      notificationSettings = JSON.parse(JSON.stringify(savedSnapshot.notification));
-      securitySettings = JSON.parse(JSON.stringify(savedSnapshot.security));
-      accessibilitySettings = JSON.parse(JSON.stringify(savedSnapshot.accessibility));
+      restoreSettingsDrafts();
       draftThemeMode = savedSnapshot.theme;
 
       if (window.Theme && window.Theme.setMode) {
@@ -921,7 +989,7 @@ window.Settings = (function() {
       updateSaveStatusUI();
 
       if (window.App && window.App.showToast) {
-        window.App.showToast(t('settings.changes_discarded', 'Changes discarded'), 'info');
+        window.App.showToast(t('settings.changes_discarded', 'Changes discarded'), 'info', { source: 'settings-discard' });
       }
     }
 
@@ -932,11 +1000,7 @@ window.Settings = (function() {
 
   function onModalClosed() {
     if (hasUnsavedChanges && savedSnapshot) {
-      uiSettings = JSON.parse(JSON.stringify(savedSnapshot.ui));
-      noteSettings = JSON.parse(JSON.stringify(savedSnapshot.note));
-      notificationSettings = JSON.parse(JSON.stringify(savedSnapshot.notification));
-      securitySettings = JSON.parse(JSON.stringify(savedSnapshot.security));
-      accessibilitySettings = JSON.parse(JSON.stringify(savedSnapshot.accessibility));
+      restoreSettingsDrafts();
       draftThemeMode = savedSnapshot.theme;
 
       if (window.Theme && window.Theme.setMode) {
@@ -949,7 +1013,7 @@ window.Settings = (function() {
       updateSaveStatusUI();
 
       if (window.App && window.App.showToast) {
-        window.App.showToast(t('settings.unsaved_changes_discarded', 'Unsaved changes discarded'), 'info');
+        window.App.showToast(t('settings.unsaved_changes_discarded', 'Unsaved changes discarded'), 'info', { source: 'settings-discard' });
       }
     }
   }
@@ -1148,11 +1212,24 @@ window.Settings = (function() {
 
   function setupEventListeners() {
     // 1. Tab Navigation
+    const nav = document.querySelector('#modal-settings .settings-nav');
+    if (nav) {
+      syncTabOrientation(nav);
+      if (window.addEventListener) window.addEventListener('resize', () => syncTabOrientation(nav));
+    }
     document.querySelectorAll('.settings-nav-item').forEach(item => {
-      item.addEventListener('click', () => {
-        const tab = item.dataset.settingsTab;
-        if (tab) switchTab(tab);
-      });
+      const tab = item.dataset.settingsTab;
+      const pane = document.getElementById('settings-pane-' + tab);
+      if (pane && pane.id && item.setAttribute && pane.setAttribute) {
+        item.id = 'settings-tab-' + tab;
+        item.setAttribute('role', 'tab');
+        item.setAttribute('aria-controls', pane.id);
+        pane.setAttribute('role', 'tabpanel');
+        pane.setAttribute('aria-labelledby', item.id);
+        setTabSelection(item, tab === currentActiveTab);
+        item.addEventListener('keydown', onSettingsTabKeydown);
+      }
+      item.addEventListener('click', () => switchTab(tab));
     });
     setupSwipeNavigation();
 
@@ -1180,9 +1257,7 @@ window.Settings = (function() {
         if (typeof requestAnimationFrame === 'function') {
           requestAnimationFrame(() => {
             const activeItem = document.querySelector('#modal-settings .settings-nav-item.active');
-            if (activeItem && typeof activeItem.scrollIntoView === 'function') {
-              activeItem.scrollIntoView({ block: 'nearest', inline: 'center', behavior: getScrollBehavior() });
-            }
+            revealSettingsTab(activeItem);
           });
         }
       });

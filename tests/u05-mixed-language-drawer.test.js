@@ -391,8 +391,8 @@ describe('U05: Mixed-language drawer, brand consistency, Arabic audit, RTL & lar
     assert.strictEqual(reducedCount, 3, 'CSS must keep exact 3 prefers-reduced-motion blocks');
   });
 
-  test('Service worker CACHE_NAME is bumped to my-journey-v115', () => {
+  test('Service worker CACHE_NAME is bumped to my-journey-v595', () => {
     const sw = readRel('sw.js');
-    assert.ok(sw.includes("const CACHE_NAME = 'my-journey-v115';"));
+    assert.ok(sw.includes("const CACHE_NAME = 'my-journey-v595';"));
   });
 });

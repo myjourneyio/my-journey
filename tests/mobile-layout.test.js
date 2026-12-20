@@ -30,7 +30,7 @@ test('mobile files are registered in sw.js ASSETS', () => {
   // Verify CACHE_NAME bumped
   const cacheNameMatch = sw.match(/CACHE_NAME\s*=\s*['"]([^'"]+)['"]/);
   assert.ok(cacheNameMatch, 'sw.js must define CACHE_NAME');
-  assert.equal(cacheNameMatch[1], 'my-journey-v115', 'sw.js CACHE_NAME must be bumped to my-journey-v115');
+  assert.equal(cacheNameMatch[1], 'my-journey-v595', 'sw.js CACHE_NAME must be bumped to my-journey-v595');
 });
 
 test('mobile assets and markup exist in index.html', () => {
@@ -642,7 +642,7 @@ test('Batch C P1-08, P1-10, P1-17, P2-08, and Leftover #4 mobile CSS & markup', 
 
   // P1-17: Section header Add buttons, dashboard Add buttons, and body.form-open FAB hiding
   const hiddenRuleMatch = mobileCss.match(
-    /#new-entry-btn[\s\S]*?button\[data-navigate="progress"\]\s*\{[^}]*display:\s*none\s*!important;[^}]*\}/m
+    /#new-entry-btn[\s\S]*?button\[data-navigate="progress"\]:not\(\.dashboard-habit-preview\)\s*\{[^}]*display:\s*none\s*!important;[^}]*\}/m
   );
   assert.ok(hiddenRuleMatch, 'css/mobile.css must hide section and dashboard add buttons on mobile');
   for (const selector of [
@@ -656,7 +656,7 @@ test('Batch C P1-08, P1-10, P1-17, P2-08, and Leftover #4 mobile CSS & markup', 
     '.braindump-quick-add-card',
     'button[data-navigate="tasks"]',
     'button[data-navigate="goals"]',
-    'button[data-navigate="progress"]'
+    'button[data-navigate="progress"]:not(.dashboard-habit-preview)'
   ]) {
     assert.ok(hiddenRuleMatch[0].includes(selector), `mobile hidden add-button rule must include ${selector}`);
   }
@@ -671,10 +671,15 @@ test('Batch C P1-08, P1-10, P1-17, P2-08, and Leftover #4 mobile CSS & markup', 
     '.mobile-fab must use var(--accent-solid, var(--accent-primary))'
   );
 
-  // Leftover #4: compact card padding-inline-end: 48px and .braindump-card-meta
+  // Preserve the 48px physical-right clearance around the Grid action. On
+  // active notes it is now limited to the header above the content and meta.
   assert.ok(
-    /#section-braindump\s+\.braindump-grid:not\(\.braindump-list-view\)\s+\.braindump-card\s+\.braindump-card-meta[\s\S]*?padding-right:\s*48px;/m.test(mobileCss),
-    'compact note cards must clear a 48px gutter on the physical right including .braindump-card-meta'
+    /#section-braindump\s+\.braindump-grid:not\(\.braindump-list-view\)\s+\.braindump-card:not\(\.braindump-bin-card\)\s*>\s*\.braindump-card-top\s*\{[^}]*min-height:\s*calc\(44px\s*-\s*0\.75rem\);[^}]*padding-right:\s*48px;/m.test(mobileCss),
+    'active compact note cards clear the physical-right action in the header'
+  );
+  assert.ok(
+    /\.braindump-bin-card\s+\.braindump-card-meta,[^{}]*\{[^}]*padding-right:\s*48px;/m.test(mobileCss),
+    'Bin cards retain their existing metadata gutter'
   );
   assert.equal(mobileCss.includes('padding-inline-end: 40px'), false, 'stale padding-inline-end: 40px must be replaced with 48px');
   assert.ok(braindumpJs.includes('class="braindump-card-meta"'), 'js/braindump.js must render .braindump-card-meta on cards');
@@ -1123,6 +1128,9 @@ test('compact note card More menu reuses actions and follows row order in both d
   assert.equal(notes[0].pinned, true);
   assert.equal(layers.length, 0);
   assert.match(section._html, /Unpin/);
+  const directGridPins = section.querySelectorAll('.card-action-icon.pin-btn');
+  assert.deepEqual(directGridPins.map((button) => [button.getAttribute('aria-label'), button.getAttribute('aria-pressed')]), [['Unpin', null], ['Pin', null]], 'direct Pin actions name what they do without exposing a second toggle state');
+  assert.deepEqual(section.querySelectorAll('.card-action-icon.archive-btn').map((button) => [button.getAttribute('aria-label'), button.getAttribute('aria-pressed')]), [['Archive', null], ['Archive', null]], 'direct Archive actions name what they do without exposing a second toggle state');
 
   dispatchOn(section.querySelector('.card-more-btn'), 'click');
   const shareItem = section.querySelector('.card-actions-menu .share-card-btn');
@@ -1143,6 +1151,9 @@ test('compact note card More menu reuses actions and follows row order in both d
   assert.equal(section._html.includes('braindump-list-view'), true);
   assert.equal(section._html.includes('card-more-btn'), false, 'list view keeps the icon actions');
   assert.equal(section.querySelectorAll('.list-item-actions .btn-icon').length, 8);
+  const directListPins = section.querySelectorAll('.list-item-actions .pin-btn');
+  assert.deepEqual(directListPins.map((button) => [button.getAttribute('aria-label'), button.getAttribute('aria-pressed')]), [['Unpin', null], ['Pin', null]], 'direct Pin actions name what they do without exposing a second toggle state');
+  assert.deepEqual(section.querySelectorAll('.list-item-actions .archive-btn').map((button) => [button.getAttribute('aria-label'), button.getAttribute('aria-pressed')]), [['Archive', null], ['Archive', null]], 'direct Archive actions name what they do without exposing a second toggle state');
 
   notes.forEach((note) => { note._deleted = true; });
   viewMode = 'grid';
@@ -1233,4 +1244,76 @@ test('Batch D P1-07 & P1-11: css/mobile.css positions reminders as top sheet und
   // P1-11 More drawer cleanup
   assert.match(mobileCss, /#sidebar-toggle\s*\{[^}]*display:\s*none\s*!important;/m);
   assert.match(mobileCss, /\.sidebar-footer\s+\.user-info:has\(#user-email:empty\),\s*\.sidebar-footer\s+\.user-info\.is-empty\s*\{[^}]*display:\s*none\s*!important;/m);
+});
+
+test('narrow mobile header leaves room for the English title beside four controls', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const header = html.match(/<header class="mobile-header"[^>]*>[\s\S]*?<\/header>/)[0];
+  const css = fs.readFileSync(path.join(ROOT, 'css/mobile.css'), 'utf8');
+  // At 320px and 16px/rem, 320 - 16 - 4*44 - 6 - 2*4 leaves 114px for 102px text.
+  assert.match(css, /\.mobile-header\s*\{[^}]*padding: env\(safe-area-inset-top, 0px\) 8px 0;/);
+  assert.match(header, /gap: 6px;[^>]*>\s*<button[^>]*id="mobile-logo-btn"/);
+  assert.match(header, /<div>\s*<button[^>]*id="mobile-reminders-btn"/);
+  assert.match(css, /\.mobile-header > div:last-child\s*\{[^}]*gap: 0\.25rem;/);
+});
+
+test('English mobile branding can wrap at spaces within the 56px header at Extra Large', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'css/mobile.css'), 'utf8');
+  const title = css.match(/\.mobile-header \.logo-text:lang\(en\)\s*\{[^}]*\}/)[0];
+  assert.match(title, /white-space: normal !important/);
+  assert.match(title, /overflow-wrap: normal/);
+  assert.match(title, /word-break: normal/);
+  assert.match(title, /line-height: 1;/);
+});
+
+test('mobile tabs share space based on translated content and keep whole labels', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'css/mobile.css'), 'utf8');
+  const tab = css.match(/\.mobile-tab-bar \.tab-item\s*\{[^}]*\}/)[0];
+  assert.match(tab, /flex: 1 1 auto;/);
+  assert.match(tab, /min-width: 44px;/);
+  assert.match(tab, /min-height: 48px;/);
+  assert.doesNotMatch(css, /\.tab-item\[data-section=[^\]]+\]\s*\{[^}]*flex-basis/);
+  const label = css.match(/\.mobile-tab-bar \.tab-item span\s*\{[^}]*\}/)[0];
+  assert.match(label, /max-width: 100%/);
+  assert.match(label, /white-space: nowrap/);
+  assert.match(label, /overflow: hidden/);
+  assert.match(label, /text-overflow: ellipsis/);
+});
+
+
+test('very narrow Calendar event type gets extra room without losing a 44px color target', () => {
+  const sections = fs.readFileSync(path.join(ROOT, 'css', 'sections.css'), 'utf8');
+  const narrow = sections.match(/@media \(max-width: 325px\)\s*\{\s*#event-form-panel > \.responsive-form-grid-pair\s*\{\s*grid-template-columns:\s*minmax\(0, 1fr\)\s*(\d+)px\s*!important;\s*\}\s*\}/);
+  assert.ok(narrow, 'the narrow override applies only to the Calendar event form grid');
+  assert.ok(Number(narrow[1]) >= 44 && Number(narrow[1]) <= 50, 'keep a 44px color target and reclaim at least 6px');
+  assert.match(sections, /#event-form-panel > \.responsive-form-grid-pair\s*\{[^}]*56px\s*!important;[^}]*column-gap:\s*8px\s*!important;/);
+  assert.match(sections, /#event-form-panel \.themed-select-value\s*\{[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*break-word;/);
+});
+
+
+test('selected-day Calendar rows wrap event text while reserving space for the color dot and actions', () => {
+  const sections = fs.readFileSync(path.join(ROOT, 'css', 'sections.css'), 'utf8');
+  assert.match(sections, /#section-calendar \.event-item > div:first-child,\s*#section-calendar \.event-item > div:first-child > div:last-child\s*\{[^}]*min-width:\s*0;/);
+  assert.match(sections, /#section-calendar \.event-item > div:first-child > div:last-child\s*\{[^}]*overflow-wrap:\s*break-word;[^}]*word-break:\s*break-word;/);
+  assert.match(sections, /#section-calendar \.event-item > div:first-child > :first-child,\s*#section-calendar \.event-item > button\s*\{[^}]*flex-shrink:\s*0;/);
+});
+
+test('Progress habit identity wraps the escaped name without sizing the color dot down', () => {
+  const source = fs.readFileSync(path.join(ROOT, 'js', 'progress.js'), 'utf8');
+  const sections = fs.readFileSync(path.join(ROOT, 'css', 'sections.css'), 'utf8');
+  assert.match(source, /class="habit-identity-dot"[^>]*width: 16px; height: 16px;/);
+  assert.match(source, /dir="auto">\s*<span class="habit-identity-name">\$\{safeHabitName\}<\/span>\s*\$\{sampleBadgeHtml\(h\)\}/);
+  assert.match(sections, /#section-progress \.habit-identity > h4\s*\{[^}]*min-width:\s*0;[^}]*max-width:\s*100%;/);
+  assert.match(sections, /#section-progress \.habit-identity-dot\s*\{[^}]*flex:\s*0 0 16px;/);
+  assert.match(sections, /#section-progress \.habit-identity-name\s*\{[^}]*min-width:\s*0;[^}]*max-width:\s*100%;[^}]*overflow-wrap:\s*break-word;[^}]*overflow-wrap:\s*anywhere;/);
+});
+
+test('Progress empty habit cells resolve both theme colors from live CSS', () => {
+  const source = fs.readFileSync(path.join(ROOT, 'js', 'progress.js'), 'utf8');
+  const sections = fs.readFileSync(path.join(ROOT, 'css', 'sections.css'), 'utf8');
+  assert.match(source, /isCompleted \? displayColor : \(isFuture \? 'transparent' : 'var\(--progress-habit-empty-bg\)'\)/);
+  assert.match(source, /cell\.style\.backgroundColor = 'var\(--progress-habit-empty-bg\)';/);
+  assert.doesNotMatch(source, /querySelectorAll\('\.habit-cell:not\(\.completed\)'\)/);
+  assert.match(sections, /#section-progress \.habit-grid-container\s*\{[^}]*--progress-habit-empty-bg: rgba\(0,0,0,0\.05\);/);
+  assert.match(sections, /:root\[data-theme="dark"\] #section-progress \.habit-grid-container\s*\{[^}]*--progress-habit-empty-bg: var\(--bg-tertiary\);/);
 });

@@ -775,3 +775,35 @@ test('Batch D P1-12: MJStorage mutations emit mj:data-changed without item conte
     Reminders._resetForTest();
   }
 });
+
+test('Reminder classification uses Calendar legacy local keys and respects deduplication and opted-out delivery', () => {
+  const env = setupTestEnv();
+  const today = getLocalTodayStr();
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  const tomorrow = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const task = { id: 'local-task', title: 'Legacy task', dueDate: `${today}T18:00:00`, status: 'todo' };
+  const goal = { id: 'local-goal', title: 'Legacy goal', deadline: `${tomorrow}T18:00:00`, status: 'active' };
+  env.sandbox.window.Calendar = { getCalendarDateKey: value => value === task.dueDate ? today : value === goal.deadline ? tomorrow : null };
+  env.collections.mj_tasks = [task, { ...task, id: 'done', status: 'done' }];
+  env.collections.mj_goals = [goal, { ...goal, id: 'completed', status: 'completed' }];
+  const summary = env.Reminders.getTodayAlertsSummary();
+  assert.equal(summary.totalCount, 2);
+  assert.strictEqual(summary.dueTasks[0], task);
+  assert.strictEqual(summary.dueGoals[0], goal);
+  let enabled = false;
+  env.sandbox.window.Settings.getNotificationSettings = () => ({ dueReminders: enabled, streakReminders: false, dailyReminder: false, sound: 'mute' });
+  env.Reminders.checkAllReminders();
+  assert.equal(env.toasts.length, 0);
+  enabled = true;
+  env.Reminders.checkAllReminders();
+  env.Reminders.checkAllReminders();
+  assert.equal(env.toasts.length, 2);
+  assert.ok(env.toasts[0].msg.includes('Legacy goal'));
+  assert.ok(env.toasts[1].msg.includes('Legacy task'));
+  const tags = JSON.parse(env.localStorageData.mj_notified_reminders);
+  assert.ok(tags[`goal-tomorrow-local-goal-${today}`]);
+  assert.ok(tags[`task-due-local-task-${today}`]);
+  assert.equal(task.dueDate, `${today}T18:00:00`);
+  assert.equal(goal.deadline, `${tomorrow}T18:00:00`);
+});

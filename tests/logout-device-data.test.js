@@ -340,6 +340,8 @@ function createMockEnvironment(options) {
   let reloadCount = 0;
   const signOutCalls = [];
   const fromCalls = [];
+  let tasksUpsertError = null;
+  let tasksUpsertAttempts = 0;
 
   const window = {
     addEventListener() {},
@@ -370,6 +372,7 @@ function createMockEnvironment(options) {
         },
         from(table) {
           fromCalls.push(table);
+          let isTasksUpsert = false;
           const builder = {
             select() { return builder; },
             insert(items) {
@@ -377,7 +380,13 @@ function createMockEnvironment(options) {
               return builder;
             },
             update() { return builder; },
-            upsert() { return builder; },
+            upsert() {
+              if (table === 'tasks') {
+                isTasksUpsert = true;
+                tasksUpsertAttempts += 1;
+              }
+              return builder;
+            },
             delete() { return builder; },
             eq() { return builder; },
             in() { return builder; },
@@ -397,6 +406,10 @@ function createMockEnvironment(options) {
               return Promise.resolve({ data: [], error: null });
             },
             then(resolve) {
+              if (isTasksUpsert && tasksUpsertError) {
+                resolve({ data: null, error: tasksUpsertError });
+                return;
+              }
               if (table === 'user_entitlements') {
                 resolve({
                   data: { plan: 'plus', status: 'active', expires_at: '2099-01-01T00:00:00.000Z' },
@@ -482,6 +495,8 @@ function createMockEnvironment(options) {
     userEmail,
     signOutCalls,
     fromCalls,
+    setTasksUpsertError(error) { tasksUpsertError = error; },
+    getTasksUpsertAttempts: () => tasksUpsertAttempts,
     getReloadCount: () => reloadCount
   };
 }
@@ -764,4 +779,179 @@ test('keep leaves device content, remove clears it, and Esc cancels', async () =
   assert.strictEqual(env.window.MJStorage.getData('mj_braindump')[0].id, 'n1');
   assert.strictEqual(env.localStorage.getItem('mj_theme'), 'dark');
   assert.strictEqual(env.localStorage.getItem(AUTH_TOKEN_KEY), null);
+});
+
+async function createExhaustedKeepEnvironment() {
+  const env = createMockEnvironment({ onLine: true });
+
+  loadModules(env.window);
+  await env.window.MJStorage.ready();
+  env.window.Entitlements.init();
+  await env.window.Auth.init();
+
+  assert.strictEqual(env.window.Auth.getUser().id, 'user-a');
+
+  // Seed after init so the initial cloud pull cannot consume the queue.
+  const stamp = '2026-01-15T12:00:00.000Z';
+  const task = {
+    id: 'keep-retry-task-1',
+    title: 'Synthetic logout retry task',
+    createdAt: stamp,
+    updatedAt: stamp
+  };
+
+  env.window.MJStorage.setLocalData('mj_tasks', [task]);
+  env.localStorage.setItem('mj_pending_offline_sync', JSON.stringify([
+    {
+      action: 'add',
+      key: 'mj_tasks',
+      id: task.id,
+      userId: 'user-a',
+      data: task,
+      timestamp: Date.parse(stamp),
+      retryCount: 2
+    }
+  ]));
+
+  env.setTasksUpsertError({
+    message: 'Synthetic task upload failure'
+  });
+  const attemptsBeforeKeep = env.getTasksUpsertAttempts();
+
+  clickElement(env.logoutBtn);
+  assert.strictEqual(env.modal.classList.contains('active'), true);
+  clickElement(env.keepBtn);
+  await new Promise(resolve => setTimeout(resolve, 200));
+
+  // The failed final attempt exhausted the queue without uploading the task.
+  assert.ok(env.getTasksUpsertAttempts() > attemptsBeforeKeep);
+  const queue = JSON.parse(
+    env.localStorage.getItem('mj_pending_offline_sync') || '[]'
+  );
+  assert.strictEqual(queue.length, 0);
+  assert.strictEqual(env.window.MJStorage.getData('mj_tasks').length, 1);
+  assert.strictEqual(env.window.MJStorage.getData('mj_tasks')[0].id, task.id);
+  assert.strictEqual(env.unsyncedModal.classList.contains('active'), true);
+  assert.strictEqual(env.signOutCalls.length, 0);
+  assert.strictEqual(env.window.Auth.getUser().id, 'user-a');
+
+  clickElement(env.stayBtn);
+  await settle();
+
+  assert.strictEqual(env.unsyncedModal.classList.contains('active'), false);
+  assert.strictEqual(env.signOutCalls.length, 0);
+  assert.strictEqual(env.window.Auth.getUser().id, 'user-a');
+  assert.strictEqual(
+    JSON.parse(env.localStorage.getItem('mj_pending_offline_sync') || '[]').length,
+    0
+  );
+
+  return env;
+}
+
+test('Keep completes logout when the exhausted upload succeeds after Stay', async () => {
+  const env = await createExhaustedKeepEnvironment();
+  const attempts = env.getTasksUpsertAttempts();
+
+  env.setTasksUpsertError(null);
+
+  clickElement(env.logoutBtn);
+  assert.strictEqual(env.modal.classList.contains('active'), true);
+  clickElement(env.keepBtn);
+  await new Promise(resolve => setTimeout(resolve, 200));
+
+  assert.ok(
+    env.getTasksUpsertAttempts() > attempts,
+    'Keep must upload the task before completing logout'
+  );
+  assert.strictEqual(env.unsyncedModal.classList.contains('active'), false);
+  assert.strictEqual(env.signOutCalls.length, 1);
+  assert.strictEqual(env.window.Auth.getUser(), null);
+  assert.strictEqual(env.window.MJStorage.getData('mj_tasks').length, 1);
+  assert.strictEqual(
+    env.window.MJStorage.getData('mj_tasks')[0].id,
+    'keep-retry-task-1'
+  );
+  assert.strictEqual(
+    JSON.parse(env.localStorage.getItem('mj_pending_offline_sync') || '[]').length,
+    0
+  );
+});
+
+test('Keep retries after Stay when a failed upload exhausted the queue', async () => {
+  const env = await createExhaustedKeepEnvironment();
+  const attempts = env.getTasksUpsertAttempts();
+
+  clickElement(env.logoutBtn);
+  assert.strictEqual(env.modal.classList.contains('active'), true);
+  clickElement(env.keepBtn);
+  await new Promise(resolve => setTimeout(resolve, 200));
+
+  // An empty queue does not mean the previous upload succeeded.
+  assert.ok(
+    env.getTasksUpsertAttempts() > attempts,
+    'Keep must retry the failed task upload even with an empty queue'
+  );
+  assert.strictEqual(env.unsyncedModal.classList.contains('active'), true);
+  assert.strictEqual(env.signOutCalls.length, 0);
+  assert.strictEqual(env.window.Auth.getUser().id, 'user-a');
+  assert.strictEqual(env.window.MJStorage.getData('mj_tasks').length, 1);
+  assert.strictEqual(
+    JSON.parse(env.localStorage.getItem('mj_pending_offline_sync') || '[]').length,
+    0
+  );
+});
+
+test('Keep warns offline after Stay when a failed upload exhausted the queue', async () => {
+  const env = await createExhaustedKeepEnvironment();
+  const attempts = env.getTasksUpsertAttempts();
+
+  env.window.navigator.onLine = false;
+
+  clickElement(env.logoutBtn);
+  assert.strictEqual(env.modal.classList.contains('active'), true);
+  clickElement(env.keepBtn);
+  await settle();
+
+  assert.strictEqual(env.getTasksUpsertAttempts(), attempts);
+  assert.strictEqual(env.unsyncedModal.classList.contains('active'), true);
+  assert.strictEqual(env.signOutCalls.length, 0);
+  assert.strictEqual(env.window.Auth.getUser().id, 'user-a');
+  assert.strictEqual(env.window.MJStorage.getData('mj_tasks').length, 1);
+  assert.strictEqual(
+    JSON.parse(env.localStorage.getItem('mj_pending_offline_sync') || '[]').length,
+    0
+  );
+});
+
+test('successful background full sync clears the exhausted upload warning after Stay', async () => {
+  const env = await createExhaustedKeepEnvironment();
+  const attempts = env.getTasksUpsertAttempts();
+
+  env.setTasksUpsertError(null);
+  const result = await env.window.Auth.syncBidirectional();
+
+  assert.strictEqual(result.success, true);
+  assert.ok(
+    env.getTasksUpsertAttempts() > attempts,
+    'Background full sync must upload the previously failed task'
+  );
+  assert.strictEqual(env.signOutCalls.length, 0);
+  assert.strictEqual(env.window.Auth.getUser().id, 'user-a');
+
+  const attemptsAfterSync = env.getTasksUpsertAttempts();
+  const requestsAfterSync = env.fromCalls.length;
+
+  clickElement(env.logoutBtn);
+  assert.strictEqual(env.modal.classList.contains('active'), true);
+  clickElement(env.keepBtn);
+  await new Promise(resolve => setTimeout(resolve, 200));
+
+  // The matching full sync already resolved the failed upload.
+  assert.strictEqual(env.getTasksUpsertAttempts(), attemptsAfterSync);
+  assert.strictEqual(env.fromCalls.length, requestsAfterSync);
+  assert.strictEqual(env.unsyncedModal.classList.contains('active'), false);
+  assert.strictEqual(env.signOutCalls.length, 1);
+  assert.strictEqual(env.window.Auth.getUser(), null);
+  assert.strictEqual(env.window.MJStorage.getData('mj_tasks').length, 1);
 });

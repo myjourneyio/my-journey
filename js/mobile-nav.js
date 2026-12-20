@@ -166,11 +166,11 @@ window.MobileNav = (function() {
       const target = tab.dataset.section;
       if (target && target === currentSection) {
         tab.classList.add('active');
-        tab.setAttribute('aria-selected', 'true');
+        tab.setAttribute('aria-current', 'page');
         matched = true;
       } else {
         tab.classList.remove('active');
-        tab.setAttribute('aria-selected', 'false');
+        tab.removeAttribute('aria-current');
       }
     });
 
@@ -180,10 +180,10 @@ window.MobileNav = (function() {
     if (moreTab) {
       if (!matched && currentSection !== 'dashboard') {
         moreTab.classList.add('active');
-        moreTab.setAttribute('aria-selected', 'true');
+        moreTab.setAttribute('aria-current', 'page');
       } else {
         moreTab.classList.remove('active');
-        moreTab.setAttribute('aria-selected', 'false');
+        moreTab.removeAttribute('aria-current');
       }
     }
 
@@ -216,10 +216,25 @@ window.MobileNav = (function() {
       : null;
     if (!fab || !fab.classList) return;
 
+    const currentSection = section || getActiveSection();
+    const opensCapture = (currentSection === 'tasks' || currentSection === 'goals') &&
+      window.QuickCapture && typeof window.QuickCapture.open === 'function';
+    if (opensCapture) {
+      if (fab.getAttribute('aria-haspopup') !== 'dialog') fab.setAttribute('aria-haspopup', 'dialog');
+      if (fab.getAttribute('aria-expanded') !== null) fab.removeAttribute('aria-expanded');
+    } else if (fab.getAttribute('aria-haspopup') === 'dialog') {
+      fab.setAttribute('aria-haspopup', 'menu');
+      fab.setAttribute('aria-expanded', isCreateMenuOpen() ? 'true' : 'false');
+    }
+
+    fab.classList.toggle('calendar-active', currentSection === 'calendar');
     if (shouldHideFab(section)) {
       fab.classList.add('hidden');
+      // Opacity and pointer-events alone do not keep Tab off an invisible FAB.
+      if (fab.getAttribute('tabindex') !== '-1') fab.tabIndex = -1;
     } else {
       fab.classList.remove('hidden');
+      if (fab.getAttribute('tabindex') === '-1') fab.removeAttribute('tabindex');
     }
   }
 
@@ -382,7 +397,7 @@ window.MobileNav = (function() {
 
     if (fab) {
       if (typeof fab.setAttribute === 'function') {
-        fab.setAttribute('aria-expanded', 'false');
+        if (fab.getAttribute('aria-haspopup') !== 'dialog') fab.setAttribute('aria-expanded', 'false');
         fab.setAttribute('aria-label', tSafe('mobile.add_new', 'Add new item'));
       }
       if (typeof document !== 'undefined' && document.activeElement && menu.contains && menu.contains(document.activeElement)) {
@@ -411,6 +426,7 @@ window.MobileNav = (function() {
       const action = item.dataset.action;
       const shouldHide = mode === 'notes' && (action === 'task' || action === 'goal' || action === 'habit');
       item.hidden = shouldHide;
+      item.tabIndex = -1; // Add is the tab stop for the entire menu.
     });
 
     if (menu.style) menu.style.display = '';
@@ -432,7 +448,7 @@ window.MobileNav = (function() {
     }
 
     // Move focus into first visible menuitem
-    const firstVisible = Array.from(items).find(it => !it.hidden);
+    const firstVisible = Array.from(items).find(it => !it.hidden && !it.disabled);
     if (firstVisible) {
       setTimeout(() => {
         if (isCreateMenuOpen() && typeof firstVisible.focus === 'function') {
@@ -461,11 +477,21 @@ window.MobileNav = (function() {
       }
     }, 10);
 
-    // Escape key closes
+    // Handle dismissal even before the delayed first-item focus.
     if (escapeKeyListener) {
       document.removeEventListener('keydown', escapeKeyListener);
     }
     escapeKeyListener = (e) => {
+      if (e.key === 'Tab' && !e.defaultPrevented && (e.target === fab || menu.contains(e.target))) {
+        closeCreateMenu();
+        // Skip the transparent search overlay after Add in DOM order.
+        const next = document.getElementById(e.shiftKey ? 'mobile-tab-more' : 'mobile-logo-btn');
+        if (next && !next.disabled) {
+          next.focus();
+          if (document.activeElement === next) e.preventDefault();
+        }
+        return;
+      }
       if (e.key === 'Escape') {
         if (e.defaultPrevented) return;
         e.preventDefault();
@@ -478,7 +504,8 @@ window.MobileNav = (function() {
 
   function closeNoteFallback() {
     if (window.BrainDump && typeof window.BrainDump.commitModalIfDirty === 'function') {
-      try { window.BrainDump.commitModalIfDirty(); } catch (e) {}
+      const result = window.BrainDump.commitModalIfDirty();
+      if (result && result.blocked) return false;
     }
     const modal = document.getElementById('modal-view-braindump');
     if (modal) {
@@ -515,6 +542,32 @@ window.MobileNav = (function() {
 
     const menu = document.getElementById('mobile-create-menu');
     if (!menu) return;
+
+    menu.addEventListener('keydown', (e) => {
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || !isCreateMenuOpen()) return;
+      if (!e.target.matches('button.create-menu-item')) return;
+
+      // Native button activation runs the existing click handler once.
+      if (e.key === 'Enter' || e.key === ' ') {
+        if (e.repeat) e.preventDefault();
+        return;
+      }
+
+      if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+      const items = Array.from(menu.querySelectorAll('.create-menu-item'))
+        .filter(item => !item.hidden && !item.disabled);
+      const index = items.indexOf(e.target);
+      if (index < 0) return;
+
+      e.preventDefault();
+      const count = items.length;
+      switch (e.key) {
+        case 'ArrowDown': items[(index + 1) % count].focus(); break;
+        case 'ArrowUp': items[(index + count - 1) % count].focus(); break;
+        case 'Home': items[0].focus(); break;
+        case 'End': items[count - 1].focus(); break;
+      }
+    });
 
     menu.addEventListener('click', (e) => {
       const item = e.target.closest('.create-menu-item');
@@ -581,13 +634,12 @@ window.MobileNav = (function() {
         }
         const btn = document.getElementById('add-habit-btn');
         if (btn) btn.click();
-        focusField('habit-name', 'habit-form-panel');
         syncFormOpen(targetSection);
       }
     });
   }
 
-  function handleFabClick() {
+  function handleFabClick(event) {
     const currentSection = getActiveSection();
 
     if (isCreateMenuOpen()) {
@@ -622,8 +674,11 @@ window.MobileNav = (function() {
       }
       case 'journal': {
         const btn = document.getElementById('new-entry-btn');
-        if (btn) btn.click();
-        focusField('journal-title');
+        if (btn) {
+          const restoresFab = event && window.Journal && typeof window.Journal.openNewEntryFromFab === 'function' &&
+            window.Journal.openNewEntryFromFab(event);
+          if (!restoresFab) btn.click();
+        }
         break;
       }
       case 'calendar': {
@@ -635,7 +690,6 @@ window.MobileNav = (function() {
       case 'progress': {
         const btn = document.getElementById('add-habit-btn');
         if (btn) btn.click();
-        focusField('habit-name', 'habit-form-panel');
         break;
       }
       case 'dashboard':
@@ -680,9 +734,9 @@ window.MobileNav = (function() {
           : null;
         const alreadyNonDashboard = (currentSection && currentSection !== 'dashboard') || (histSection && histSection !== 'dashboard');
         if (alreadyNonDashboard) {
-          window.App.navigate(section, { replaceHistory: true });
+          window.App.navigate(section, { replaceHistory: true, fromBottomTab: true });
         } else {
-          window.App.navigate(section);
+          window.App.navigate(section, { fromBottomTab: true });
         }
         updateActiveTab(section);
       }
@@ -692,7 +746,7 @@ window.MobileNav = (function() {
     if (fab) {
       fab.addEventListener('click', (e) => {
         e.preventDefault();
-        handleFabClick();
+        handleFabClick(e);
       });
     }
   }

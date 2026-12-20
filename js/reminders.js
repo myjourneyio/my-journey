@@ -68,6 +68,12 @@ window.Reminders = (function() {
     return dateStr === getLocalDateStr(tomorrow);
   }
 
+  function getReminderDueDay(value) {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T/.test(value)) return value;
+    return window.Calendar && typeof window.Calendar.getCalendarDateKey === 'function'
+      ? window.Calendar.getCalendarDateKey(value) || value : value;
+  }
+
   function getSettings() {
     if (window.Settings && window.Settings.getNotificationSettings) {
       return window.Settings.getNotificationSettings();
@@ -338,24 +344,25 @@ window.Reminders = (function() {
       if (g.status === 'completed' || !g.deadline) return;
 
       const goalId = g.id || g.title || 'goal';
-      if (g.deadline === todayStr) {
+      const dueDay = getReminderDueDay(g.deadline);
+      if (dueDay === todayStr) {
         sendNotification({
           title: t('reminders.notif_goal_today_title', 'Goal Deadline Today'),
           body: t('reminders.notif_goal_today_body', '"{title}" reaches its scheduled deadline today. Review your milestones.', { title: g.title }),
           tag: `goal-due-${goalId}-${todayStr}`,
           section: 'goals'
         });
-      } else if (isTomorrow(g.deadline)) {
+      } else if (isTomorrow(dueDay)) {
         sendNotification({
           title: t('reminders.notif_goal_tomorrow_title', 'Goal Deadline Tomorrow'),
-          body: t('reminders.notif_goal_tomorrow_body', '"{title}" is due tomorrow ({date}).', { title: g.title, date: g.deadline }),
+          body: t('reminders.notif_goal_tomorrow_body', '"{title}" is due tomorrow ({date}).', { title: g.title, date: dueDay }),
           tag: `goal-tomorrow-${goalId}-${todayStr}`,
           section: 'goals'
         });
-      } else if (g.deadline < todayStr) {
+      } else if (dueDay < todayStr) {
         sendNotification({
           title: t('reminders.notif_goal_overdue_title', 'Goal Overdue'),
-          body: t('reminders.notif_goal_overdue_body', '"{title}" was due on {date}. Check your progress to get back on track.', { title: g.title, date: g.deadline }),
+          body: t('reminders.notif_goal_overdue_body', '"{title}" was due on {date}. Check your progress to get back on track.', { title: g.title, date: dueDay }),
           tag: `goal-overdue-${goalId}-${todayStr}`,
           section: 'goals'
         });
@@ -373,7 +380,8 @@ window.Reminders = (function() {
       if (tItem.status === 'done' || !tItem.dueDate) return;
 
       const taskId = tItem.id || tItem.title || 'task';
-      if (tItem.dueDate === todayStr) {
+      const dueDay = getReminderDueDay(tItem.dueDate);
+      if (dueDay === todayStr) {
         const priorityTag = tItem.priority === 'high' ? ' [High Priority]' : '';
         sendNotification({
           title: t('reminders.notif_task_today_title', 'Task Due Today'),
@@ -381,10 +389,10 @@ window.Reminders = (function() {
           tag: `task-due-${taskId}-${todayStr}`,
           section: 'tasks'
         });
-      } else if (tItem.dueDate < todayStr) {
+      } else if (dueDay < todayStr) {
         sendNotification({
           title: t('reminders.notif_task_overdue_title', 'Overdue Task'),
-          body: t('reminders.notif_task_overdue_body', '"{title}" was due on {date}.', { title: tItem.title, date: tItem.dueDate }),
+          body: t('reminders.notif_task_overdue_body', '"{title}" was due on {date}.', { title: tItem.title, date: dueDay }),
           tag: `task-overdue-${taskId}-${todayStr}`,
           section: 'tasks'
         });
@@ -412,8 +420,15 @@ window.Reminders = (function() {
     const goals = ((window.MJStorage && window.MJStorage.getData('mj_goals')) || []).filter(g => !isStarterItem(g));
 
     const pendingHabits = habits.filter(h => !isHabitCompletedToday(h, todayStr));
-    const dueTasks = tasks.filter(t => t.status !== 'done' && t.dueDate && t.dueDate <= todayStr);
-    const dueGoals = goals.filter(g => g.status !== 'completed' && g.deadline && (g.deadline <= todayStr || isTomorrow(g.deadline)));
+    const dueTasks = tasks.filter(task => {
+      if (task.status === 'done' || !task.dueDate) return false;
+      return getReminderDueDay(task.dueDate) <= todayStr;
+    });
+    const dueGoals = goals.filter(goal => {
+      if (goal.status === 'completed' || !goal.deadline) return false;
+      const dueDay = getReminderDueDay(goal.deadline);
+      return dueDay <= todayStr || isTomorrow(dueDay);
+    });
 
     const totalCount = pendingHabits.length + dueTasks.length + dueGoals.length;
     return {
@@ -506,9 +521,10 @@ window.Reminders = (function() {
           </div>
           <div style="display: flex; flex-direction: column; gap: 0.5rem;">
             ${summary.dueTasks.map(taskItem => {
-              const isOverdue = taskItem.dueDate < todayStr;
+              const dueDay = getReminderDueDay(taskItem.dueDate);
+              const isOverdue = dueDay < todayStr;
               const dueBadge = isOverdue
-                ? `<span style="font-size: 0.725rem; font-weight: 600; color: var(--priority-high);">${t('reminders.overdue_badge', 'Overdue: {date}', { date: window.escapeHTML(taskItem.dueDate) })}</span>`
+                ? `<span style="font-size: 0.725rem; font-weight: 600; color: var(--priority-high);">${t('reminders.overdue_badge', 'Overdue: {date}', { date: window.escapeHTML(dueDay) })}</span>`
                 : `<span style="font-size: 0.725rem; color: var(--text-secondary);">${t('reminders.due_today', 'Due Today')}</span>`;
               const priorityColor = taskItem.priority === 'high' ? 'var(--priority-high)' : taskItem.priority === 'medium' ? 'var(--priority-medium)' : 'var(--priority-low)';
 
@@ -539,12 +555,13 @@ window.Reminders = (function() {
           </div>
           <div style="display: flex; flex-direction: column; gap: 0.5rem;">
             ${summary.dueGoals.map(g => {
-              const isOverdue = g.deadline < todayStr;
+              const dueDay = getReminderDueDay(g.deadline);
+              const isOverdue = dueDay < todayStr;
               const dueText = isOverdue
-                ? t('reminders.overdue_badge', 'Overdue: {date}', { date: g.deadline })
-                : g.deadline === todayStr
+                ? t('reminders.overdue_badge', 'Overdue: {date}', { date: dueDay })
+                : dueDay === todayStr
                   ? t('reminders.due_today', 'Due Today')
-                  : t('reminders.due_tomorrow', 'Due Tomorrow ({date})', { date: g.deadline });
+                  : t('reminders.due_tomorrow', 'Due Tomorrow ({date})', { date: dueDay });
               const dueColor = isOverdue ? 'var(--priority-high)' : 'var(--accent-primary)';
 
               return `

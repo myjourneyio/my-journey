@@ -24,6 +24,7 @@ global.navigator = global.window.navigator;
 
 function createEl(id) {
   const listeners = {};
+  const attrs = {};
   const node = {
     id,
     textContent: '',
@@ -50,8 +51,9 @@ function createEl(id) {
       return null;
     },
     querySelectorAll() { return []; },
-    getAttribute() { return null; },
-    setAttribute() {},
+    getAttribute(name) { return attrs[name] || null; },
+    setAttribute(name, value) { attrs[name] = String(value); },
+    removeAttribute(name) { delete attrs[name]; },
     focus() {}
   };
   return node;
@@ -68,6 +70,8 @@ el('modal-ai-writing-preview');
 el('ai-preview-title');
 el('ai-preview-subtitle');
 el('ai-preview-original');
+el('ai-preview-original-count');
+el('ai-preview-refined-count');
 el('ai-preview-original-count');
 el('ai-preview-refined');
 el('ai-preview-refined-count');
@@ -159,7 +163,8 @@ it('Grammar, refine, summarize, expand, and goal plans use the review dialog', (
   assert.ok(assistant.includes("titleEl.textContent = 'Review AI changes'"));
   assert.ok(assistant.includes('reviewTextChange'));
   assert.ok(goals.includes('reviewTextChange'), 'goal plan writes go through review');
-  assert.ok(goals.includes('onApply() {\n            commitGoalPlan();'), 'goal form writes from Apply');
+  assert.match(goals, /onApply\(\)\s*\{\s*if \(commitGoalPlan\(\) === false\) return false;/, 'goal review Apply invokes the guarded commit and rejects stale writes');
+  assert.match(goals, /const commitGoalPlan = \(\) => \{\s*if \(!isCurrentGoalForm\(ctx\)\) return false;/, 'the commit checks goal ownership before changing the form or creating tasks');
   assert.ok(goals.includes('Could not open review. The goal was not changed.'));
 });
 
@@ -173,8 +178,11 @@ it('Review dialog does not apply until Apply, and Discard leaves text alone', ()
   });
   assert.strictEqual(opened, true);
   assert.strictEqual(els['ai-preview-title'].textContent, 'Review AI changes');
+  assert.strictEqual(els['ai-preview-subtitle'].getAttribute('data-i18n'), 'ai.writing_preview_subtitle');
   assert.strictEqual(els['ai-preview-original'].textContent, 'teh note');
   assert.strictEqual(els['ai-preview-refined'].value, 'the note');
+  assert.strictEqual(els['ai-preview-original-count'].textContent, 'Words: 2, chars: 8');
+  assert.strictEqual(els['ai-preview-refined-count'].textContent, 'Words: 2, chars: 8');
   assert.strictEqual(els['modal-ai-writing-preview'].classList.contains('active'), true);
   assert.strictEqual(applied, null);
 
@@ -185,11 +193,35 @@ it('Review dialog does not apply until Apply, and Discard leaves text alone', ()
   AIAssistant.reviewTextChange({
     before: 'teh note',
     after: 'the note',
+    subtitle: 'Caller-specific subtitle',
     onApply(text) { applied = text; }
   });
+  assert.strictEqual(els['ai-preview-subtitle'].getAttribute('data-i18n'), null);
+  assert.strictEqual(els['ai-preview-subtitle'].textContent, 'Caller-specific subtitle');
   applyBtn.click();
   assert.strictEqual(applied, 'the note');
   assert.strictEqual(els['modal-ai-writing-preview'].classList.contains('active'), false);
+});
+
+it('A rejected Apply closes the review without a success toast', () => {
+  const toasts = [];
+  const originalToast = global.window.App.showToast;
+  global.window.App.showToast = (message) => toasts.push(message);
+  try {
+    let attempts = 0;
+    AIAssistant.reviewTextChange({
+      before: 'old text',
+      after: 'new text',
+      onApply() { attempts++; return false; }
+    });
+    applyBtn.click();
+    applyBtn.click();
+    assert.strictEqual(attempts, 1);
+    assert.strictEqual(els['modal-ai-writing-preview'].classList.contains('active'), false);
+    assert.deepStrictEqual(toasts, []);
+  } finally {
+    global.window.App.showToast = originalToast;
+  }
 });
 
 it('Identical text is not written back', () => {
@@ -216,7 +248,7 @@ it('New migration turns confirmApply on without editing the original migration',
 
 it('Service worker cache version was bumped for the changed assets', () => {
   const sw = fs.readFileSync('sw.js', 'utf8');
-  assert.ok(sw.includes("const CACHE_NAME = 'my-journey-v115'"));
+  assert.ok(sw.includes("const CACHE_NAME = 'my-journey-v595'"));
 });
 
 it('Review dialog traps focus and restores it when closed', () => {

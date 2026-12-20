@@ -62,6 +62,9 @@ function createMockElement(tagName, id) {
     getAttribute(name) {
       return attrs.has(name) ? attrs.get(name) : null;
     },
+    removeAttribute(name) {
+      attrs.delete(name);
+    },
     addEventListener(type, fn) {
       if (!listeners.has(type)) listeners.set(type, []);
       listeners.get(type).push(fn);
@@ -86,6 +89,12 @@ function createMockElement(tagName, id) {
       child.parentNode = el;
       el.children.push(child);
       return child;
+    },
+    contains(node) {
+      for (let cur = node; cur; cur = cur.parentNode) {
+        if (cur === el) return true;
+      }
+      return false;
     },
     closest(selector) {
       const sel = String(selector || '');
@@ -207,8 +216,6 @@ function setupBrainDumpHarness(initialLang, initialItems) {
   const colorPicker = reg('div', 'note-color-picker');
   const relatedBox = reg('div', 'view-braindump-related');
   const relatedList = reg('div', 'view-braindump-related-list');
-  const pinBtn = reg('button', 'modal-pin-braindump');
-  const archiveBtn = reg('button', 'modal-archive-braindump');
 
   modal.appendChild(titleEl);
   modal.appendChild(dateEl);
@@ -226,8 +233,6 @@ function setupBrainDumpHarness(initialLang, initialItems) {
   modal.appendChild(colorPicker);
   modal.appendChild(relatedBox);
   modal.appendChild(relatedList);
-  modal.appendChild(pinBtn);
-  modal.appendChild(archiveBtn);
 
   const docListeners = new Map();
   const mockDoc = {
@@ -387,10 +392,11 @@ function setupBrainDumpHarness(initialLang, initialItems) {
     toasts,
     quillConfigs,
     getClosedCount: () => closedCount,
-    dispatchDocKey(key) {
+    dispatchDocKey(key, flags = {}) {
       const evt = {
         type: 'keydown',
         key,
+        ...flags,
         preventDefault() { this.defaultPrevented = true; },
         stopPropagation() { this.propagationStopped = true; }
       };
@@ -430,6 +436,8 @@ test('U04 markup & CSS invariants: writing area framing, secondary AI drawer wra
   const componentsCss = read('css/components.css');
   const mobileCss = read('css/mobile.css');
 
+  assert.doesNotMatch(html, /id="modal-(?:pin|archive)-braindump"/);
+  assert.match(html, /class="note-modal-header-end"[^>]*>\s*<button[^>]*data-close-modal="modal-view-braindump"/);
   assert.match(html, /class="note-modal-meta-row"[\s\S]*id="note-save-status"/);
   assert.match(html, /<button[^>]*id="note-ai-toggle-btn"[^>]*aria-expanded="false"[^>]*aria-controls="view-braindump-ai-toolbar"/);
   assert.match(html, /<button[^>]*id="modal-discard-braindump"[^>]*role="menuitem"/);
@@ -547,6 +555,119 @@ test('U04 AI controls stay behind secondary toggle, hide on checklists, and clos
   assert.equal(h.aiToolbar.hidden, true);
 });
 
+test('U04 Note panels ignore composing Escape but keep the ordinary close and focus path', () => {
+  const h = setupBrainDumpHarness('en', []);
+  h.BrainDump.openNewThoughtModal('note');
+  for (const [button, panel] of [[h.aiToggleBtn, h.aiToolbar], [h.moreBtn, h.actionsSheet]]) {
+    h.modal.dispatchEvent({ type: 'click', target: button });
+    assert.ok(panel.classList.contains('open'));
+    for (const flags of [{ isComposing: true }, { keyCode: 229 }]) {
+      const event = h.dispatchDocKey('Escape', flags);
+      assert.equal(!!event.defaultPrevented, false);
+      assert.equal(!!event.propagationStopped, false);
+      assert.ok(panel.classList.contains('open'));
+      assert.equal(button.getAttribute('aria-expanded'), 'true');
+      assert.equal(!!button.focused, false);
+    }
+    const event = h.dispatchDocKey('Escape');
+    assert.equal(event.defaultPrevented, true);
+    assert.ok(!panel.classList.contains('open'));
+    assert.ok(button.focused);
+    assert.ok(h.modal.classList.contains('active'));
+  }
+  assert.equal(h.store.length, 0);
+});
+
+test('U04 Escape dismisses Folder outside its buttons without dismissing the topmost Note', () => {
+  const h = setupBrainDumpHarness('en', []);
+  h.BrainDump.openNewThoughtModal('note');
+  const trigger = h.document.createElement('button');
+  trigger.id = 'view-folder-dropdown-trigger';
+  trigger.setAttribute('aria-expanded', 'true');
+  const menu = h.document.getElementById('view-folder-dropdown-menu');
+  h.modal.appendChild(trigger);
+  const origGet = h.document.getElementById;
+  h.document.getElementById = id => id === trigger.id ? trigger : origGet(id);
+  menu.classList.add('open');
+  h.titleEl.value = 'Still writing';
+  h.window.App.getLayers = () => [{ id: h.modal.id }, { id: 'modal-note-discard' }];
+  let event = h.dispatchDocKey('Escape', { target: h.titleEl });
+  assert.equal(!!event.defaultPrevented, false, 'A child modal above the Note owns Escape');
+  assert.equal(menu.classList.contains('open'), true);
+  h.window.App.getLayers = () => [{ id: h.modal.id }];
+  for (const flags of [{ isComposing: true }, { keyCode: 229 }, { defaultPrevented: true }]) {
+    h.dispatchDocKey('Escape', { target: h.titleEl, ...flags });
+    assert.equal(menu.classList.contains('open'), true);
+    assert.equal(!!trigger.focused, false);
+  }
+  event = h.dispatchDocKey('Escape', { target: h.titleEl });
+  assert.equal(event.defaultPrevented, true);
+  assert.equal(event.propagationStopped, true);
+  assert.equal(menu.classList.contains('open'), false);
+  assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+  assert.equal(trigger.focused, true);
+  assert.equal(h.modal.classList.contains('active'), true);
+  assert.equal(h.titleEl.value, 'Still writing');
+  assert.equal(h.store.length, 0);
+});
+
+test('U04 new modal can start in a known folder without making a dirty draft', () => {
+  const h = setupBrainDumpHarness('en', []);
+  const { document, modal, window } = h;
+  const selected = document.getElementById('view-braindump-folder');
+  const menu = document.getElementById('view-folder-dropdown-menu');
+  const label = document.getElementById('view-folder-selected-name');
+  window.Folders = { getFolders() { return ['Ideas', 'Work', 'QA project']; } };
+  h.BrainDump.openNewThoughtModal('note', 'Work');
+  assert.equal(selected.value, 'Work');
+  assert.equal(label.getAttribute('data-i18n'), 'folders.sug_work');
+  assert.match(menu.innerHTML, /class="custom-folder-option active" aria-current="true" data-folder="Work"/);
+  assert.equal(modal.dataset.dirty, '');
+  assert.equal(h.BrainDump.commitModalIfDirty().saved, false);
+  assert.equal(h.store.length, 0);
+  h.BrainDump.openNewThoughtModal('note', 'QA project');
+  assert.equal(label.textContent, 'QA project');
+  assert.equal(label.getAttribute('data-i18n'), null);
+  h.BrainDump.openNewThoughtModal('note', 'Missing');
+  assert.equal(selected.value, '');
+  h.BrainDump.openNewThoughtModal('note');
+  assert.equal(selected.value, '');
+});
+
+test('U04 reopening Folder reads the latest choices and does not select or save a folder', () => {
+  const h = setupBrainDumpHarness('en', []);
+  h.BrainDump.openNewThoughtModal('note');
+  const { document, modal, window } = h;
+  const trigger = document.createElement('button');
+  trigger.id = 'view-folder-dropdown-trigger';
+  modal.appendChild(trigger);
+  const menu = document.getElementById('view-folder-dropdown-menu');
+  const selected = document.getElementById('view-braindump-folder');
+  selected.value = 'Work';
+  modal.dataset.dirty = 'true';
+  h.titleEl.value = 'Keep writing';
+  let reads = 0;
+  let folders = ['Ideas', 'Work'];
+  window.Folders = { getFolders() { reads++; return folders; } };
+  const toggle = () => modal.dispatchEvent({ type: 'click', target: trigger });
+  toggle();
+  assert.equal(trigger.getAttribute('aria-expanded'), 'true');
+  assert.match(menu.innerHTML, /class="custom-folder-option active" aria-current="true" data-folder="Work"/);
+  assert.doesNotMatch(menu.innerHTML, /Fresh folder/);
+  folders = ['Ideas', 'Work', 'Fresh folder'];
+  toggle();
+  assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+  assert.equal(reads, 1);
+  toggle();
+  assert.equal(reads, 2);
+  assert.match(menu.innerHTML, /data-folder="Fresh folder"/);
+  assert.match(menu.innerHTML, /class="custom-folder-option active" aria-current="true" data-folder="Work"/);
+  assert.equal(selected.value, 'Work');
+  assert.equal(modal.dataset.dirty, 'true');
+  assert.equal(h.titleEl.value, 'Keep writing');
+  assert.equal(h.store.length, 0);
+});
+
 test('U04 clear Back autosave status and explicit Discard path for new and existing items (EN & AR)', () => {
   const h = setupBrainDumpHarness('ar', [
     {
@@ -610,10 +731,126 @@ test('U04 clear Back autosave status and explicit Discard path for new and exist
   assert.equal(h.toasts[h.toasts.length - 1].message, 'Saved');
 });
 
-test('sw.js CACHE_NAME is bumped to my-journey-v115', () => {
+test('sw.js CACHE_NAME is bumped to my-journey-v595', () => {
   const sw = read('sw.js');
-  assert.match(sw, /const\s+CACHE_NAME\s*=\s*'my-journey-v115';/);
+  assert.match(sw, /const\s+CACHE_NAME\s*=\s*'my-journey-v595';/);
 });
 
 require('./u04-confirm.cjs')(setupBrainDumpHarness);
 require('./u04-rollback.cjs')(setupBrainDumpHarness);
+
+function editTitle() {
+  const h = setupBrainDumpHarness('en', [{ id: 'n', title: 'Original', text: 'Original', type: 'note' }]);
+  h.BrainDump.openThoughtModal('n');
+  h.titleEl.value = 'Local';
+  h.modal.dispatchEvent({ type: 'input', target: h.titleEl });
+  return h;
+}
+
+for (const back of [false, true]) {
+  test((back ? 'Back' : 'Save') + ' merges only the edited title', () => {
+    const h = editTitle();
+    const remote = { text: 'New', pinned: true, archived: true, tags: ['a'], folder: 'B', color: '#abcdef' };
+    Object.assign(h.store[0], remote);
+    assert.equal(back ? h.BrainDump.commitModalIfDirty().saved : h.BrainDump.saveCurrentModal(), true);
+    assert.deepEqual(h.store[0], { id: 'n', type: 'note', title: 'Local', ...remote });
+    h.window.modalQuillInstance.simulateUserInput('Later edit');
+    assert.equal(h.BrainDump.commitModalIfDirty().blocked, true);
+    assert.equal(h.store[0].text, 'New');
+  });
+}
+
+test('Save and Back preserve conflicting or unavailable drafts and failed writes', () => {
+  for (const change of [
+    h => { h.store[0].title = 'Remote'; },
+    h => { h.store[0].type = 'checklist'; },
+    h => { h.store[0].binnedAt = 1; },
+    h => h.store.pop(),
+    h => { h.window.MJStorage.updateItem = () => null; }
+  ]) {
+    const h = editTitle();
+    change(h);
+    const before = JSON.stringify(h.store);
+    assert.equal(h.BrainDump.saveCurrentModal(), false);
+    assert.equal(h.BrainDump.commitModalIfDirty().blocked, true);
+    assert.equal(h.titleEl.value, 'Local');
+    assert.equal(h.modal.dataset.dirty, 'true');
+    assert.equal(JSON.stringify(h.store), before);
+    assert.equal(h.toasts.pop().type, 'error');
+  }
+});
+
+test('Only explicit empty Checklist Save returns focus to the existing item', () => {
+  const h = setupBrainDumpHarness('en', []);
+  h.BrainDump.openNewThoughtModal('checklist');
+  const container = h.modal.querySelector('#view-braindump-checklist-container');
+  const row = createMockElement('textarea', '');
+  row.classList.add('checklist-item-input');
+  row.dataset.itemId = 'existing-row';
+  row.value = '  ';
+  container.appendChild(row);
+  h.titleEl.value = '  ';
+  let focusCalls = 0;
+  row.focus = () => { focusCalls++; h.document.activeElement = row; };
+  const toastCount = h.toasts.length;
+  assert.equal(h.BrainDump.saveCurrentModal({ silent: true }), false);
+  assert.equal(focusCalls, 0);
+  assert.equal(h.toasts.length, toastCount);
+  assert.equal(h.BrainDump.saveCurrentModal(), false);
+  assert.equal(focusCalls, 1);
+  assert.equal(h.toasts.length, toastCount + 1);
+  assert.equal(h.BrainDump.saveCurrentModal(), false);
+  assert.equal(focusCalls, 1, 'the focused row is not refocused');
+  assert.equal(row.value, '  ');
+  assert.equal(h.titleEl.value, '  ');
+  assert.equal(h.store.length, 0);
+});
+
+test('Explicit empty Note Save returns focus to its body, but silent save does not', () => {
+  const h = setupBrainDumpHarness('en', []);
+  h.BrainDump.openNewThoughtModal('note');
+  const quill = h.window.modalQuillInstance;
+  quill.root.isContentEditable = true;
+  quill.simulateUserInput('  ');
+  h.titleEl.value = '  ';
+  let focusCalls = 0;
+  quill.root.focus = () => { focusCalls++; };
+  const toastCount = h.toasts.length;
+  assert.equal(h.BrainDump.saveCurrentModal({ silent: true }), false);
+  assert.equal(focusCalls, 0);
+  assert.equal(h.toasts.length, toastCount);
+  assert.equal(h.BrainDump.saveCurrentModal(), false);
+  assert.equal(focusCalls, 1);
+  assert.equal(h.toasts.length, toastCount + 1);
+  assert.equal(h.toasts.at(-1).type, 'error');
+  assert.equal(h.titleEl.value, '  ');
+  assert.equal(h.store.length, 0);
+  quill.simulateUserInput('A new thought');
+  assert.equal(h.BrainDump.saveCurrentModal(), true);
+  assert.equal(h.store.length, 1);
+  assert.equal(h.store[0].title, '');
+});
+
+test('ordinary edits preserve untouched blank HTML, title spacing and implicit color', () => {
+  const h = setupBrainDumpHarness('en', [{ id: 'n', title: '  ', text: '<p><br></p>' }]);
+  h.BrainDump.openThoughtModal('n');
+  h.window.modalQuillInstance.simulateUserInput('Body');
+  assert.equal(h.BrainDump.saveCurrentModal(), true);
+  assert.deepEqual(h.store[0], { id: 'n', title: '  ', text: '<p>Body</p>' });
+  assert.equal(h.BrainDump.commitModalIfDirty().saved, false);
+});
+
+test('checklist text and items conflict together even after a live edit', () => {
+  const h = setupBrainDumpHarness('en', [{
+    id: 'c', type: 'checklist', title: 'List', text: '[ ] A',
+    items: [{ id: 'a', text: 'A', completed: false }]
+  }]);
+  h.BrainDump.openThoughtModal('c');
+  h.BrainDump.commitModalChecklist(h.modal, [{ id: 'a', text: 'B', completed: true }], { immediate: true });
+  h.modal.dataset.dirty = 'true';
+  h.store[0].text = '[ ] C';
+  h.store[0].items = [{ id: 'a', text: 'C', completed: false }];
+  assert.equal(h.BrainDump.commitModalIfDirty().blocked, true);
+  assert.equal(h.store[0].text, '[ ] C');
+  assert.equal(h.store[0].items[0].text, 'C');
+});

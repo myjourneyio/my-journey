@@ -348,12 +348,12 @@ test('Theme.setMode syncs native system bar style and ignores the web', async ()
   assert.doesNotThrow(() => missing.Theme.setMode('light'));
 });
 
-test('sw.js CACHE_NAME is my-journey-v115 and cache regexes accept three digits', () => {
+test('sw.js CACHE_NAME is my-journey-v595 and cache regexes accept three digits', () => {
   const sw = readRel('sw.js');
   const match = sw.match(/const\s+CACHE_NAME\s*=\s*'my-journey-v(\d+)'/);
   assert.ok(match, 'sw.js must define CACHE_NAME');
-  assert.equal(match[1], "115");
-  assert.equal(match[0].includes('my-journey-v115'), true);
+  assert.equal(match[1], "595");
+  assert.equal(match[0].includes('my-journey-v595'), true);
 
   const twoDigitClass = 'v9' + '[0-9]';
   const twoDigitQuantifier = /my-journey-v\\d\{2\}/;
@@ -392,4 +392,150 @@ test('boot navigation lands on the hashed section and marks it active', () => {
   const { App, sections } = loadApp({ hash: '#goals' });
   App.navigate(App.getInitialSection(), { isInitial: true });
   assert.equal(sections.find((el) => el.classList.contains('active')).id, 'section-goals');
+});
+
+test('Goal milestone text wraps at all widths while mobile alone sets the tap target', () => {
+  const sectionsCss = readRel('css/sections.css');
+  const mobileCss = readRel('css/mobile.css');
+  assert.match(sectionsCss, /\n\.goal-milestone-label > \.ms-checkbox\s*\{\s*flex-shrink:\s*0;\s*\}/);
+  assert.match(sectionsCss, /\n\.goal-milestone-label > \.ms-text\s*\{\s*min-width:\s*0;\s*overflow-wrap:\s*break-word;\s*overflow-wrap:\s*anywhere;\s*\}/);
+  assert.doesNotMatch(mobileCss, /\.goal-milestone-label > \.(?:ms-checkbox|ms-text)\s*\{/);
+  assert.match(mobileCss, /\.goal-milestone-label\s*\{\s*min-height:\s*44px;\s*\}/);
+});
+
+test('Goal card description and guardrail wrap without changing their direction or text escaping', () => {
+  const source = readRel('js/goals.js');
+  const sectionsCss = readRel('css/sections.css');
+  assert.match(sectionsCss, /\.goal-card \.goal-card-prose\s*\{\s*overflow-wrap:\s*break-word;\s*overflow-wrap:\s*anywhere;\s*\}/);
+  assert.equal((source.match(/class="goal-card-prose"/g) || []).length, 2);
+  assert.match(source, /<p class="goal-card-prose"[^>]+dir="auto">\$\{window\.escapeHTML\(g\.description\)\}<\/p>/);
+  assert.match(source, /<p class="goal-card-prose"[^>]+dir="auto">\$\{window\.escapeHTML\(g\.pitfalls\)\}<\/p>/);
+});
+
+test('Only the goal category tag gets scoped emergency wrapping', () => {
+  const source = readRel('js/goals.js');
+  const sectionsCss = readRel('css/sections.css');
+  assert.match(sectionsCss, /\.goal-card \.goal-category-tag\s*\{\s*min-width:\s*0;\s*max-width:\s*100%;\s*overflow-wrap:\s*break-word;\s*overflow-wrap:\s*anywhere;\s*\}/);
+  assert.equal((source.match(/goal-category-tag/g) || []).length, 1);
+  assert.match(source, /<span class="tag goal-category-tag"[^>]+dir="auto">\$\{window\.escapeHTML\(categoryLabel\)\}<\/span>/);
+});
+
+test('Task category tags wrap without pushing their metadata row beyond the card', () => {
+  const source = readRel('js/tasks.js');
+  const sectionsCss = readRel('css/sections.css');
+  assert.match(sectionsCss, /\.task-main-row > \.task-main-content\s*\{\s*min-width:\s*0;\s*\}/);
+  assert.match(sectionsCss, /\.task-item \.task-category-tag\s*\{\s*min-width:\s*0;\s*max-width:\s*100%;\s*overflow-wrap:\s*break-word;\s*overflow-wrap:\s*anywhere;\s*\}/);
+  assert.equal((source.match(/task-category-tag/g) || []).length, 1);
+  assert.match(source, /<span class="tag task-category-tag"[^>]+dir="auto">\$\{window\.escapeHTML\(categoryLabel\)\}<\/span>/);
+});
+
+test('Expanded task descriptions get only emergency wrapping and keep escaped automatic text direction', () => {
+  const source = readRel('js/tasks.js');
+  const sectionsCss = readRel('css/sections.css');
+  assert.match(sectionsCss, /\.task-item \.task-details\s*\{\s*overflow-wrap:\s*break-word;\s*overflow-wrap:\s*anywhere;\s*\}/);
+  assert.match(source, /class="task-details"[^>]+dir="auto">\s*\$\{window\.escapeHTML\(taskItem\.description\)\}/);
+});
+
+test('Task card titles wrap without changing escaped automatic text direction', () => {
+  const source = readRel('js/tasks.js');
+  const sectionsCss = readRel('css/sections.css');
+  assert.match(source, /<span data-task-title[^>]+dir="auto">\$\{window\.escapeHTML\(taskItem\.title\)\}<\/span>/);
+  assert.match(sectionsCss, /\.task-item \.task-main-content > \[data-task-title\] \{\s*min-width: 0;\s*max-width: 100%;\s*overflow-wrap: break-word;\s*overflow-wrap: anywhere;\s*\}/);
+});
+
+test('Desktop grid note folder badge wraps without changing list or Bin markup', () => {
+  const sections = readRel('css/sections.css');
+  const notes = readRel('js/braindump.js');
+  assert.match(sections, /\.braindump-card-meta \.thought-folder-label\s*\{\s*display: contents;\s*\}/);
+  assert.match(sections, /@media \(min-width: 769px\) \{[^}]+\.braindump-card-meta > div:last-child\s*\{\s*min-width: 0;\s*max-width: 100%;\s*\}[^}]+\}[^}]+\.thought-folder-label\s*\{\s*display: block;\s*min-width: 0;\s*overflow-wrap: break-word;\s*overflow-wrap: anywhere;/);
+  assert.equal((notes.match(/class="thought-folder-label"/g) || []).length, 1);
+  assert.match(notes, /isBin \? window\.escapeHTML\(folderLabel\) : `<span class="thought-folder-label">\$\{window\.escapeHTML\(folderLabel\)\}<\/span>`/);
+});
+
+test('Dashboard recent thought folder badges keep the icon and break only long labels', () => {
+  const sections = readRel('css/sections.css');
+  const dashboard = readRel('js/dashboard.js');
+  assert.match(sections, /#section-dashboard \.dashboard-thought-badges,\s*#section-dashboard \.dashboard-thought-folder\s*\{\s*min-width: 0;\s*max-width: 100%;\s*\}/);
+  assert.match(sections, /#section-dashboard \.dashboard-thought-folder > svg\s*\{\s*flex-shrink: 0;\s*\}/);
+  assert.match(sections, /#section-dashboard \.dashboard-thought-folder-label\s*\{\s*min-width: 0;\s*overflow-wrap: break-word;\s*overflow-wrap: anywhere;\s*\}/);
+  assert.match(dashboard, /class="thought-folder-tag dashboard-thought-folder" dir="auto">.+<span class="dashboard-thought-folder-label">\$\{window\.escapeHTML\(b\.folder\)\}<\/span>/);
+});
+
+test('Dashboard recent thought headings wrap long words and keep automatic direction', () => {
+  const sections = readRel('css/sections.css');
+  const dashboard = readRel('js/dashboard.js');
+  assert.match(sections, /#section-dashboard \.dashboard-note-title\s*\{\s*overflow-wrap: break-word;\s*overflow-wrap: anywhere;\s*\}/);
+  assert.equal((dashboard.match(/class="dashboard-note-title"/g) || []).length, 1);
+  assert.match(dashboard, /b\.title \? `<h3 class="dashboard-note-title" [^>]*dir="auto">\$\{window\.escapeHTML\(b\.title\)\}<\/h3>/);
+});
+
+test('Resurfaced note and journal titles wrap long words without affecting their previews', () => {
+  const sections = readRel('css/sections.css');
+  const dashboard = readRel('js/dashboard.js');
+  assert.match(sections, /\.resurfaced-title\s*\{[^}]*overflow-wrap: break-word;\s*overflow-wrap: anywhere;\s*\}/);
+  assert.match(sections, /\.resurfaced-body\s*\{[^}]*-webkit-line-clamp: 3;/);
+  assert.match(dashboard, /<h4 class="resurfaced-title" dir="auto">\$\{window\.escapeHTML\(n\.title\)\}<\/h4>/);
+});
+
+test('Dashboard From Your Past labels the actual record opened in both locales', () => {
+  const dashboard = readRel('js/dashboard.js');
+  assert.match(dashboard, /class="resurfaced-view-link">\s*<span>\$\{t\(n\.type === 'journal' \? 'dashboard\.open_entry' : 'dashboard\.open_note'\)\}<\/span>/);
+  const en = JSON.parse(readRel('locales/en.json'));
+  const ar = JSON.parse(readRel('locales/ar.json'));
+  assert.deepEqual([en['dashboard.open_entry'], ar['dashboard.open_entry']], ['Open Entry', 'فتح التدوينة']);
+  assert.deepEqual([en['dashboard.open_note'], ar['dashboard.open_note']], ['Open Note', 'فتح الملاحظة']);
+  const sandbox = {window: {}};
+  vm.runInNewContext(readRel('js/i18n.js'), sandbox);
+  const {I18n} = sandbox;
+  for (const [locale, expected] of [['en',en],['ar',ar]]) {
+    I18n.setLocale(locale);
+    assert.equal(I18n.t('dashboard.open_entry'), expected['dashboard.open_entry']);
+    assert.equal(I18n.t('dashboard.open_note'), expected['dashboard.open_note']);
+  }
+});
+
+test('Dashboard Note previews wrap hard words while retaining their line clamp and sanitized rich text', () => {
+  const sections = readRel('css/sections.css');
+  const dashboard = readRel('js/dashboard.js');
+  assert.match(sections, /\.braindump-content\.dashboard-note-preview\s*\{\s*overflow-wrap: break-word;\s*overflow-wrap: anywhere;\s*\}/);
+  assert.match(sections, /\.braindump-content\s*\{[^}]*-webkit-line-clamp: 8;[^}]*overflow: hidden;/);
+  assert.equal((dashboard.match(/dashboard-note-preview/g) || []).length, 1);
+  assert.match(dashboard, /class="braindump-content dashboard-note-preview" style="white-space: pre-wrap;[^>]+dir="auto">\$\{window\.sanitizeHTML\(b\.text\)\}/);
+});
+
+test('resurfaced Note and Journal body previews wrap long words without removing their vertical clamp', () => {
+  const sections = readRel('css/sections.css');
+  const dashboard = readRel('js/dashboard.js');
+  assert.match(sections, /\.resurfaced-body\s*\{\s*overflow-wrap: break-word;\s*overflow-wrap: anywhere;[^}]*-webkit-line-clamp: 3;[^}]*overflow: hidden;/);
+  assert.equal((dashboard.match(/class="resurfaced-body"/g) || []).length, 1);
+  assert.match(dashboard, /class="resurfaced-body" dir="auto">\$\{window\.escapeHTML\(n\.content\)\}/);
+});
+
+test('keyword result snippets wrap long tokens without changing snippet highlighting or direction', () => {
+  const css = readRel('css/components.css');
+  const search = readRel('js/search.js');
+  assert.match(css, /\.search-result-item \.search-result-snippet\s*\{\s*overflow-wrap: break-word;\s*overflow-wrap: anywhere;\s*\}/);
+  assert.match(search, /class="search-result-snippet"[^>]*dir="auto">\$\{createSnippet\(snippetRaw, keywordQuery, snippetFormat\)\}/);
+});
+
+test('keyword search bounds the Notes folder badge and wraps its escaped label', () => {
+  const css = readRel('css/components.css');
+  const search = readRel('js/search.js');
+  assert.match(search, /class="search-meta-pill search-wrap-pill" dir="auto".+?class="search-wrap-label">\$\{escapeHTML\(noteFolderLabel\(item.folder\)\)\}/);
+  assert.match(search, /group.key === 'braindump' && item.folder[^\n]+class="search-wrap-meta"/);
+  assert.match(css, /\.search-wrap-meta,\s*\.search-wrap-pill\s*\{\s*max-width: 100%;/);
+  assert.match(css, /\.search-wrap-label\s*\{\s*min-width: 0;\s*white-space: normal;\s*overflow-wrap: break-word;\s*overflow-wrap: anywhere;/);
+});
+
+test('semantic and keyword result snippets use the same scoped line wrapping', () => {
+  const search = readRel('js/search.js');
+  assert.match(search, /class="search-result-snippet"[^>]*dir="auto">\$\{createSnippet\(bodyRaw, query\)\}/);
+  assert.match(search, /class="search-result-snippet"[^>]*dir="auto">\$\{createSnippet\(snippetRaw, keywordQuery, snippetFormat\)\}/);
+});
+
+test('keyword Goals and Projects metadata bounds dynamic category labels with exact escaped text', () => {
+  const search = readRel('js/search.js');
+  assert.match(search, /group.key === 'goals' && item.category[^\n]+group.key === 'projects'[^\n]+class="search-wrap-meta"/);
+  assert.match(search, /class="search-meta-pill search-wrap-pill" dir="auto"><span class="search-wrap-label">\$\{escapeHTML\(goalCategoryLabel\(item.category\)\)\}/);
+  assert.match(search, /class="search-meta-pill search-wrap-pill" dir="auto".+data-lucide="briefcase" style="width:11px;height:11px;".+class="search-wrap-label">\$\{escapeHTML\(item.displayCategory/);
 });

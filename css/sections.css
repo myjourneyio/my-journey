@@ -85,6 +85,15 @@
   min-width: 0;
   margin-bottom: 0;
 }
+@media (min-width: 769px) {
+  /* Keep the badge and full-size actions inside narrow desktop cards. */
+  #section-braindump .braindump-masonry-col > .braindump-card:not(.braindump-bin-card):not(.braindump-list-item) > .braindump-card-top {
+    flex-wrap: wrap;
+  }
+  #section-braindump .braindump-masonry-col > .braindump-card:not(.braindump-bin-card):not(.braindump-list-item) > .braindump-card-top > .braindump-card-actions {
+    flex-shrink: 0;
+  }
+}
 #section-braindump .braindump-grid > .empty-state {
   width: 100%;
   flex: 1 1 100%;
@@ -138,6 +147,10 @@
   -webkit-line-clamp: 8;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+.braindump-content.dashboard-note-preview {
+  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
 }
 .braindump-content.expanded {
   display: block;
@@ -339,6 +352,19 @@
     justify-content: space-between;
     margin-top: 0.25rem;
   }
+  .braindump-list-item:not(.braindump-bin-card) .list-item-right {
+    flex-wrap: wrap;
+  }
+  .braindump-list-item:not(.braindump-bin-card) .thought-folder-tag {
+    min-width: 0;
+    max-width: 100%;
+    white-space: normal;
+    word-wrap: break-word;
+    word-break: break-word;
+  }
+  .braindump-list-item:not(.braindump-bin-card) .list-item-actions {
+    flex-shrink: 0;
+  }
   .braindump-list-item .list-item-actions {
     opacity: 1;
   }
@@ -428,6 +454,42 @@
 .goal-card:hover {
   box-shadow: var(--shadow-sm);
 }
+.goal-card .goal-title-btn {
+  display: block;
+  max-width: 100%;
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  text-align: inherit;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+.goal-card .goal-title-btn:focus {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+.goal-card .goal-category-tag {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
+}
+
+.goal-card .goal-card-prose {
+  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
+}
+
+.goal-milestone-label > .ms-checkbox {
+  flex-shrink: 0;
+}
+
+.goal-milestone-label > .ms-text {
+  min-width: 0;
+  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
+}
+
 .goal-card .progress-bar {
   margin: 1rem 0;
 }
@@ -459,10 +521,39 @@
 .task-item:hover {
   box-shadow: var(--shadow-sm);
 }
+.task-main-row > .task-main-content {
+  min-width: 0;
+}
+.task-item .task-main-content > [data-task-title] {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
+}
+.task-item .task-category-tag {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
+}
+
+.task-item .task-details {
+  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
+}
+
 .task-header {
   display: flex;
   align-items: center;
   gap: 1rem;
+}
+.task-checkbox-target {
+  display: flex;
+  flex: 0 0 44px;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
 }
 .task-checkbox {
   width: 20px;
@@ -484,6 +575,16 @@
 }
 
 /* Calendar */
+html[dir="rtl"] #event-form-panel #ev-title:placeholder-shown,
+html[dir="rtl"] #event-form-panel #ev-notes:placeholder-shown {
+  direction: rtl;
+  text-align: right;
+}
+
+#calendar-mobile-add {
+  display: none;
+}
+
 .calendar-container {
   background-color: transparent;
 }
@@ -503,6 +604,13 @@
   min-height: 100px;
   transition: transform var(--transition-fast), box-shadow var(--transition-fast), border-color var(--transition-fast);
   cursor: pointer;
+}
+.calendar-day[data-date]:focus {
+  outline: 3px solid var(--text-primary);
+  outline-offset: -4px;
+}
+.calendar-day[data-date]:focus:not(:focus-visible) {
+  outline: none;
 }
 .calendar-day:hover {
   transform: translateY(-2px);
@@ -584,6 +692,14 @@
 }
 .habit-cell.completed { background-color: var(--accent-success); }
 
+/* Empty tracker cells follow live changes to the effective app theme. */
+#section-progress .habit-grid-container {
+  --progress-habit-empty-bg: rgba(0,0,0,0.05);
+}
+:root[data-theme="dark"] #section-progress .habit-grid-container {
+  --progress-habit-empty-bg: var(--bg-tertiary);
+}
+
 /* Journal */
 .journal-list {
   display: flex;
@@ -601,6 +717,37 @@
 .journal-entry:hover {
   transform: translateY(-2px);
   box-shadow: var(--shadow-sm);
+}
+.journal-entry-header > .journal-entry-heading {
+  min-width: 0;
+  max-width: 100%;
+}
+.journal-entry-heading .journal-entry-tag {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  white-space: normal;
+  word-break: break-word;
+}
+.journal-disclosure {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: 100%;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  white-space: normal;
+  word-break: break-word;
+}
+.journal-disclosure:focus {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.journal-summary-container[tabindex="-1"]:focus {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
 }
 .journal-header {
   display: flex;
@@ -691,9 +838,13 @@
   font-size: 1.15rem;
   font-weight: 600;
   line-height: 1.35;
+  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
 }
 
 .resurfaced-body {
+  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
   font-size: 0.925rem;
   line-height: 1.55;
   margin-bottom: 1rem;
@@ -706,6 +857,7 @@
 
 .resurfaced-footer {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   margin-top: auto;
@@ -717,12 +869,34 @@
 
 .resurfaced-view-link {
   display: inline-flex;
+  justify-content: center;
+  max-width: 100%;
+  padding: 0;
+  white-space: normal;
+  overflow-wrap: normal;
+  word-break: normal;
   align-items: center;
   gap: 4px;
   font-weight: 600;
   color: var(--accent-primary);
   font-size: 0.8rem;
   transition: transform var(--transition-fast);
+}
+
+.resurfaced-view-link:focus {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.resurfaced-view-link:focus:not(:focus-visible) {
+  outline: none;
+}
+
+@media (max-width: 768px) {
+  .resurfaced-view-link {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
 
 .resurfaced-card:hover .resurfaced-view-link {
@@ -821,17 +995,41 @@
   font-weight: 600;
 }
 
+.folder-tab-chip {
+  display: inline-flex;
+  align-items: stretch;
+  flex-shrink: 0;
+  border-radius: var(--radius-full);
+  background: var(--accent-solid, var(--accent-primary));
+  color: var(--accent-contrast);
+  box-shadow: 0 2px 8px var(--accent-glow);
+}
+
+.folder-tab-chip .folder-tab-pill.active {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
 .folder-tab-action {
-  opacity: 0.6;
-  transition: opacity var(--transition-fast);
+  flex-shrink: 0;
+  min-width: 30px;
   padding: 2px;
-  border-radius: 50%;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
 .folder-tab-action:hover {
-  opacity: 1;
+  background: rgba(0, 0, 0, 0.15);
+}
+.folder-tab-chip > button:focus {
+  outline: 2px solid currentColor;
+  outline-offset: -3px;
 }
 
 .add-folder-pill {
@@ -872,10 +1070,50 @@
   margin-top: 0.5rem;
 }
 
+#section-dashboard .dashboard-note-title {
+  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
+}
+#section-dashboard .dashboard-thought-badges,
+#section-dashboard .dashboard-thought-folder {
+  min-width: 0;
+  max-width: 100%;
+}
+#section-dashboard .dashboard-thought-folder > svg {
+  flex-shrink: 0;
+}
+#section-dashboard .dashboard-thought-folder-label {
+  min-width: 0;
+  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
+}
+
+.braindump-card-meta .thought-folder-label {
+  display: contents;
+}
+
+@media (min-width: 769px) {
+  .braindump-grid:not(.braindump-list-view) .braindump-card:not(.braindump-bin-card) .braindump-card-meta > div:last-child {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .braindump-grid:not(.braindump-list-view) .braindump-card:not(.braindump-bin-card) .braindump-card-meta .thought-folder-tag {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .braindump-card-meta .thought-folder-label {
+    display: block;
+    min-width: 0;
+    overflow-wrap: break-word;
+    overflow-wrap: anywhere;
+  }
+}
+
 /* ===================================================
  * Refined Folder Modal (Photo 1 redesign)
  * =================================================== */
 .folder-modal-content {
+  overflow-y: auto;
   max-width: 440px !important;
   width: 92% !important;
   border-radius: 20px !important;
@@ -1275,6 +1513,20 @@
   gap: 1rem;
 }
 
+/* Let selected-day titles wrap without pushing Calendar row actions offscreen. */
+#section-calendar .event-item > div:first-child,
+#section-calendar .event-item > div:first-child > div:last-child {
+  min-width: 0;
+}
+#section-calendar .event-item > div:first-child > div:last-child {
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+#section-calendar .event-item > div:first-child > :first-child,
+#section-calendar .event-item > button {
+  flex-shrink: 0;
+}
+
 @media (max-width: 768px) {
   .dashboard-split-grid {
     grid-template-columns: 1fr !important;
@@ -1311,6 +1563,36 @@
   .responsive-form-grid-pair [style*="grid-column: 1 / -1"] {
     grid-column: auto !important;
   }
+
+  #event-form-panel > .responsive-form-grid-pair {
+    grid-template-columns: minmax(0, 1fr) 56px !important;
+    column-gap: 8px !important;
+  }
+
+  #event-form-panel #ev-title,
+  #event-form-panel #ev-date,
+  #event-form-panel #ev-notes {
+    grid-column: 1 / -1 !important;
+  }
+
+  #event-form-panel .responsive-form-grid-pair > #ev-type,
+  #event-form-panel .themed-select-trigger {
+    min-width: 0;
+    min-height: 44px;
+    padding-left: 4px;
+    padding-right: 4px;
+    gap: 4px;
+  }
+
+  #event-form-panel #ev-color {
+    min-height: 44px;
+    align-self: center;
+  }
+
+  #event-form-panel .themed-select-value {
+    white-space: normal;
+    overflow-wrap: break-word;
+  }
   
   /* Task item row mobile adaptation */
   .task-main-row {
@@ -1332,7 +1614,19 @@
   .journal-entry-header > div:last-child {
     margin-inline-start: 0 !important;
     width: 100%;
-    justify-content: flex-end;
+    /* Keep the action row clear of the mobile Add button at inline-end. */
+    justify-content: flex-start;
+  }
+
+  .journal-expanded-actions {
+    /* The actions follow the app, while the expanded prose keeps dir="auto". */
+    direction: ltr;
+    padding-right: 44px;
+  }
+  html[dir="rtl"] .journal-expanded-actions {
+    direction: rtl;
+    padding-right: 0;
+    padding-left: 44px;
   }
 
   /* Calendar mobile adaptation */
@@ -1363,7 +1657,46 @@
   }
 }
 
+/* Wrap long habit names inside the tracker card without shrinking the color dot. */
+#section-progress .habit-identity,
+#section-progress .habit-identity > h4 {
+  min-width: 0;
+  max-width: 100%;
+}
+
+#section-progress .habit-identity-dot {
+  flex: 0 0 16px;
+}
+
+#section-progress .habit-identity-name {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
+}
+
+/* Preserve room for the Calendar type label on the narrowest screens. */
+@media (max-width: 325px) {
+  #event-form-panel > .responsive-form-grid-pair {
+    grid-template-columns: minmax(0, 1fr) 48px !important;
+  }
+}
+
 @media (max-width: 480px) {
+  /* Reclaim part of the 1rem main gutter only for the month card. */
+  .calendar-container {
+    margin-left: calc(6px - 1rem);
+    margin-right: calc(6px - 1rem);
+    padding-left: 3px !important;
+    padding-right: 3px !important;
+  }
+  .calendar-grid {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    column-gap: 2px !important;
+    overflow-wrap: break-word;
+    overflow-wrap: anywhere;
+  }
+
   .section-header {
     flex-direction: column !important;
     align-items: flex-start !important;
@@ -1405,6 +1738,28 @@
   }
   .auth-card {
     padding: 1.5rem !important;
+  }
+}
+
+@media (max-width: 339px) {
+  /* At 320px, two 3px edges and six 1px gaps leave seven 44px tracks. */
+  .calendar-container {
+    margin-left: calc(1px - 1rem);
+    margin-right: calc(1px - 1rem);
+    padding-left: 1px !important;
+    padding-right: 1px !important;
+  }
+  .calendar-grid {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    grid-column-gap: 1px !important;
+    column-gap: 1px !important;
+  }
+  .calendar-day.selected {
+    box-shadow: inset 0 0 0 2px var(--accent-primary);
+  }
+  .calendar-day:focus {
+    outline: 2px solid var(--text-primary);
+    outline-offset: -4px;
   }
 }
 

@@ -19,7 +19,7 @@ describe('Modals focus trapping and Ask My Notes keyboard handling', () => {
     // Must identify the top modal via topActiveModal and get its focusable elements
     assert.match(appSource, /function\s+trapModalFocus/, 'Must declare trapModalFocus');
     assert.match(appSource, /topActiveModal\(\)/, 'Must call topActiveModal');
-    assert.match(appSource, /getFocusableElements\(topModal\)/, 'Must query focusable elements inside top modal');
+    assert.match(appSource, /getFocusableElements\(container\)/, 'Must query focusable elements inside the active overlay');
   });
 
   test('js/app.js trapModalFocus cycles Tab between first and last focusable elements', () => {
@@ -96,6 +96,44 @@ describe('Modals focus trapping and Ask My Notes keyboard handling', () => {
     fn({ key: 'Tab', shiftKey: true, preventDefault: () => { defaultPrevented = true; } });
     assert.equal(defaultPrevented, true);
     assert.equal(focusedEl, elLast, 'Outside focus on Shift+Tab must be pulled to last element');
+  });
+
+  test('Search traps Tab only when active and topmost, without overriding another modal', () => {
+    const source = fs.readFileSync(path.join(root, 'js', 'app.js'), 'utf8');
+    const code = source.slice(source.indexOf('function trapModalFocus(e)'), source.indexOf('function trapReviewFocus'));
+    let current;
+    let open = true;
+    let modal = null;
+    const stop = (id) => ({ id, focus() { current = this; } });
+    const group = (first, last) => ({ first, last, contains: (el) => el === first || el === last });
+    const search = Object.assign(group(stop('input'), stop('last-search-control')), {
+      classList: { contains: (name) => name === 'active' && open }
+    });
+    const layers = [{ id: 'search' }];
+    const doc = {
+      get activeElement() { return current; },
+      getElementById: (id) => id === 'search-overlay' ? search : null
+    };
+    const trap = new Function('topActiveModal', 'getFocusableElements', 'document', 'layers', `return ${code}`)(
+      () => modal, (el) => [el.first, el.last], doc, layers
+    );
+    const tab = (shiftKey, active) => {
+      current = active;
+      let prevented = false;
+      trap({ shiftKey, preventDefault() { prevented = true; } });
+      return [current, prevented];
+    };
+    assert.deepEqual(tab(false, search.last), [search.first, true]);
+    assert.deepEqual(tab(true, search.first), [search.last, true]);
+    open = false;
+    assert.deepEqual(tab(false, search.last), [search.last, false]);
+    open = true;
+    layers.push({ id: 'other' });
+    assert.deepEqual(tab(false, search.last), [search.last, false]);
+    layers.pop();
+    modal = group(stop('note-first'), stop('note-last'));
+    assert.deepEqual(tab(false, modal.last), [modal.first, true]);
+    assert.deepEqual(tab(true, search.first), [modal.last, true]);
   });
 
   test('Ask My Notes dialog in js/ai-notes.js closes on Escape and traps Tab focus', () => {
@@ -289,9 +327,9 @@ describe('Service Worker precache assets and cache bump', () => {
     './assets/banners/twilight.jpg',
   ];
 
-  test('sw.js defines CACHE_NAME as my-journey-v115', () => {
+  test('sw.js defines CACHE_NAME as my-journey-v595', () => {
     const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
-    assert.match(sw, /const\s+CACHE_NAME\s*=\s*['"]my-journey-v115['"]/, 'sw.js must define CACHE_NAME as my-journey-v115');
+    assert.match(sw, /const\s+CACHE_NAME\s*=\s*['"]my-journey-v595['"]/, 'sw.js must define CACHE_NAME as my-journey-v595');
   });
 
   test('sw.js ASSETS includes js/supabase-client.js, manifest.json and all share card banner images', () => {

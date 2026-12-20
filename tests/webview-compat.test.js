@@ -110,7 +110,7 @@ describe('A01 Android WebView compatibility floor and startup fix', () => {
     assert.ok(buildScript.includes('chrome65'));
 
     const sw = readRel('sw.js');
-    assert.ok(sw.includes("const CACHE_NAME = 'my-journey-v115';"));
+    assert.ok(sw.includes("const CACHE_NAME = 'my-journey-v595';"));
     assert.ok(sw.includes("'./webview-unsupported.html'"));
     assert.ok(sw.includes("'./js/webview-gate.js'"));
     assert.ok(sw.includes("'./js/compat-polyfills.js'"));

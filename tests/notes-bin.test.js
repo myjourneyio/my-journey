@@ -1330,7 +1330,7 @@ describe('Batch J4: Notes Bin (mj_braindump_bin)', () => {
     h.windowStub.BrainDump.render();
     assert.equal(brainContainer.innerHTML.includes('Active Secret'), true);
     assert.equal(brainContainer.innerHTML.includes('Binned Secret'), false);
-    const allPill = brainContainer.querySelector('.folder-tab-pill[data-folder="all"]');
+    const allPill = brainContainer.querySelector('.folder-tab-pill[data-all-folders]');
     const workPill = brainContainer.querySelector('.folder-tab-pill[data-folder="Work"]');
     const allCountEl = allPill && allPill.querySelector('.folder-count');
     const workCountEl = workPill && workPill.querySelector('.folder-count');
@@ -1348,6 +1348,142 @@ describe('Batch J4: Notes Bin (mj_braindump_bin)', () => {
     assert.ok(braindumpGroup);
     assert.deepEqual(Array.from(braindumpGroup.items).map(it => it.id), [act1.id]);
     assert.equal(searchRes.counts.braindump, 1);
+  });
+
+  test('A literal folder named all is distinct from the All Notes filter', async () => {
+    const h = createStorageAndBackupHarness();
+    await h.MJStorage.init();
+    const container = createDomElement('section', { id: 'section-braindump', class: 'active' });
+    h.documentStub.body.appendChild(container);
+    h.documentStub.getElementById = id => id === 'section-braindump' ? container : null;
+    h.windowStub.I18n = { t(k) { return k; }, formatDate() { return 'Jan 1'; } };
+    h.windowStub.Settings = { getNoteSetting() { return null; } };
+    h.windowStub.Folders = { getFolders() { return ['all', 'Work']; } };
+    h.MJStorage.addItem('mj_braindump', { title: 'Literal all only', folder: 'all' });
+    h.MJStorage.addItem('mj_braindump', { title: 'Work only', folder: 'Work' });
+    vm.runInContext(readRel('js/braindump.js'), h.sandbox, { filename: path.join(ROOT, 'js/braindump.js') });
+    const { init, render } = h.windowStub.BrainDump;
+    const selected = () => container.querySelectorAll('.folder-tab-pill[aria-pressed="true"]');
+    init();
+    render();
+    assert.equal(selected().length, 1);
+    assert.equal(selected()[0].hasAttribute('data-all-folders'), true);
+    container.querySelector('.folder-tab-pill[data-folder="all"]').click();
+    assert.equal(selected().length, 1);
+    assert.equal(selected()[0].dataset.folder, 'all');
+    assert.equal(container.innerHTML.includes('Literal all only'), true);
+    assert.equal(container.innerHTML.includes('Work only'), false);
+    assert.equal(container.querySelector('.rename-folder-btn').dataset.folder, 'all');
+    container.querySelector('.folder-tab-pill[data-all-folders]').click();
+    assert.equal(selected().length, 1);
+    assert.equal(selected()[0].hasAttribute('data-all-folders'), true);
+    assert.equal(container.innerHTML.includes('Work only'), true);
+  });
+
+  test('Folder filtering and its management actions are independently operable sibling buttons', async () => {
+    const h = createStorageAndBackupHarness();
+    await h.MJStorage.init();
+    const container = createDomElement('section', { id: 'section-braindump', class: 'active' });
+    h.documentStub.body.appendChild(container);
+    h.documentStub.getElementById = id => id === 'section-braindump' ? container : null;
+    h.windowStub.I18n = { t(k) { return k; }, formatDate() { return 'Jan 1'; } };
+    h.windowStub.Settings = { getNoteSetting() { return null; } };
+    h.windowStub.Folders = { getFolders() { return ['Work']; } };
+    vm.runInContext(readRel('js/braindump.js'), h.sandbox, { filename: path.join(ROOT, 'js/braindump.js') });
+    h.windowStub.BrainDump.init();
+    h.windowStub.BrainDump.render();
+    const all = () => container.querySelector('.folder-tab-pill[data-all-folders]');
+    const work = () => container.querySelector('.folder-tab-pill[data-folder="Work"]');
+    assert.equal(all().getAttribute('aria-pressed'), 'true');
+    assert.equal(work().getAttribute('aria-pressed'), 'false');
+    assert.equal(container.querySelector('.rename-folder-btn'), null);
+    work().click();
+    assert.equal(work().getAttribute('aria-pressed'), 'true');
+    assert.equal(all().getAttribute('aria-pressed'), 'false');
+    for (const name of ['rename', 'delete']) {
+      const action = container.querySelector(`.${name}-folder-btn`);
+      assert.equal(action.tagName, 'BUTTON');
+      assert.equal(action.getAttribute('type'), 'button');
+      assert.equal(action.getAttribute('aria-label'), name === 'rename' ? 'Rename Folder' : 'Delete Folder');
+      assert.equal(action.dataset.folder, 'Work');
+      assert.equal(action.parentElement, work().parentElement);
+      assert.equal(work().contains(action), false);
+    }
+    all().click();
+    assert.equal(container.querySelector('.delete-folder-btn'), null);
+    assert.equal(all().getAttribute('aria-pressed'), 'true');
+  });
+
+  test('Keyboard confirmation of folder deletion restores All Notes focus, unlike pointer confirmation', async () => {
+    const h = createStorageAndBackupHarness();
+    await h.MJStorage.init();
+    const container = createDomElement('section', { id: 'section-braindump', class: 'active' });
+    const doc = h.documentStub;
+    doc.body.appendChild(container);
+    doc.getElementById = id => id === 'section-braindump' ? container : null;
+    let focused;
+    Object.defineProperty(doc, 'activeElement', { get: () => container.querySelectorAll('button').includes(focused) ? focused : doc.body });
+    const allSelector = '.folder-tab-pill[data-all-folders]';
+    const query = container.querySelector.bind(container);
+    container.querySelector = selector => {
+      const result = query(selector);
+      if (result && selector === allSelector) {
+        result.getClientRects = () => [1];
+        result.focus = () => { focused = result; };
+      }
+      return result;
+    };
+    h.sandbox.getComputedStyle = () => ({ visibility: 'visible' });
+    h.windowStub.I18n = { t(k) { return k; }, formatDate() { return 'Jan 1'; } };
+    h.windowStub.Settings = { getNoteSetting() { return null; } };
+    let folders = ['Ideas', 'Work'];
+    h.windowStub.Folders = { getFolders: () => folders, deleteFolder: name => { folders = folders.filter(f => f !== name); } };
+    let pending;
+    h.windowStub.App.confirmDelete = (callback, opts) => {
+      assert.equal(opts.passKeyboardEvent, true);
+      pending = callback;
+    };
+    vm.runInContext(readRel('js/braindump.js'), h.sandbox, { filename: path.join(ROOT, 'js/braindump.js') });
+    h.windowStub.BrainDump.init();
+    h.windowStub.BrainDump.render();
+    for (const [name, keyboardEvent] of [['Work', { detail: 0 }], ['Ideas', null]]) {
+      query(`.folder-tab-pill[data-folder="${name}"]`).click();
+      focused = query('.delete-folder-btn');
+      focused.click();
+      assert.equal(folders.includes(name), true);
+      pending(keyboardEvent);
+      assert.equal(folders.includes(name), false);
+      assert.equal(query(allSelector).getAttribute('aria-pressed'), 'true');
+      assert.ok(doc.activeElement === (keyboardEvent ? query(allSelector) : doc.body), 'focus after deleting ' + name);
+    }
+  });
+
+  test('Notes retains only the affected active folder after a confirmed storage rename', async () => {
+    const h = createStorageAndBackupHarness();
+    await h.MJStorage.init();
+    const container = createDomElement('section', { id: 'section-braindump', class: 'active' });
+    h.documentStub.body.appendChild(container);
+    h.documentStub.getElementById = id => id === 'section-braindump' ? container : null;
+    h.windowStub.I18n = { t(k) { return k; }, formatDate() { return 'Jan 1'; } };
+    h.windowStub.Settings = { getNoteSetting() { return null; } };
+    let folders = ['Ideas', 'Work'];
+    h.windowStub.Folders = { getFolders() { return folders; } };
+    vm.runInContext(readRel('js/braindump.js'), h.sandbox, { filename: path.join(ROOT, 'js/braindump.js') });
+    const { init, render } = h.windowStub.BrainDump;
+    const selected = () => container.querySelector('.folder-tab-pill[aria-pressed="true"]').dataset.folder;
+    init();
+    render();
+    container.querySelector('.folder-tab-pill[data-folder="Work"]').click();
+    render({ renamedFrom: 'Work', renamedTo: 'work' });
+    assert.equal(selected(), 'Work');
+    folders = ['Renamed Ideas', 'Work'];
+    render({ renamedFrom: 'Ideas', renamedTo: 'Renamed Ideas' });
+    assert.equal(selected(), 'Work');
+    render({ renamedFrom: 'Work', renamedTo: 'Renamed Ideas' });
+    assert.equal(selected(), 'Work');
+    folders = ['Renamed Ideas', 'Renamed Work'];
+    render({ renamedFrom: 'Work', renamedTo: 'Renamed Work' });
+    assert.equal(selected(), 'Renamed Work');
   });
 
   test('12. All 10 new braindump Bin keys exist in locales JSON and js/i18n.js EN/AR dictionaries with genuine Arabic and zero emojis', () => {
@@ -1384,9 +1520,9 @@ describe('Batch J4: Notes Bin (mj_braindump_bin)', () => {
     });
   });
 
-  test('13. Service worker CACHE_NAME is bumped to my-journey-v115', () => {
+  test('13. Service worker CACHE_NAME is bumped to my-journey-v595', () => {
     const sw = readRel('sw.js');
-    assert.match(sw, /const\s+CACHE_NAME\s*=\s*'my-journey-v115'/);
+    assert.match(sw, /const\s+CACHE_NAME\s*=\s*'my-journey-v595'/);
   });
 
   test('14. Bin Undo toast uses common.undo (localized in Arabic) and moveToBin failure uses braindump.bin_write_failed', async () => {

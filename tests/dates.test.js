@@ -163,9 +163,10 @@ test('calendar and dashboard parse date-only strings as local dates', () => {
     !dashCode.includes('new Date(j.date)'),
     'js/dashboard.js must not use new Date(j.date)'
   );
-  assert.ok(
-    dashCode.includes('parseLocalDate(j.date)'),
-    'js/dashboard.js must use parseLocalDate(j.date)'
+  assert.match(
+    dashCode,
+    /const day = getJournalDayKey\(j\.date\);[\s\S]*?date: day \? parseLocalDate\(day\) : null/,
+    'Dashboard must parse the validated Journal day as a local date'
   );
 });
 

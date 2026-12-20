@@ -652,6 +652,7 @@ describe('4. No AI credits if not signed up ("Sign up to try this feature")', ()
       ['mj_ai_settings', JSON.stringify({ mode: 'cloud', allowRemote: true, autoMetadata: false, apiKey: '' })]
     ]);
     const viewModal = makeElement({ id: 'modal-view-braindump', classes: ['active'] });
+    let validNoteEditor = false;
 
     const documentMock = {
       documentElement: makeElement({ attrs: { dir: 'ltr' } }),
@@ -687,6 +688,11 @@ describe('4. No AI credits if not signed up ("Sign up to try this feature")', ()
       modalQuillInstance: {
         getSelection() { return null; },
         getText() { return 'Draft text for AI assistance'; }
+      },
+      BrainDump: {
+        captureWritingReview(quill) {
+          return validNoteEditor && quill === windowMock.modalQuillInstance ? () => validNoteEditor : null;
+        }
       }
     };
     windowMock.window = windowMock;
@@ -719,13 +725,16 @@ describe('4. No AI credits if not signed up ("Sign up to try this feature")', ()
 
     toasts.length = 0;
     await AIAssistant.runAction('grammar');
+    assert.equal(toasts.length, 0, 'an invalid source must not dispatch a writing request');
+    validNoteEditor = true;
+    await AIAssistant.runAction('grammar');
     const authToasts = toasts.filter((item) => item.type !== 'info');
     assert.equal(authToasts.length, 1, 'runAction must emit only 1 non-info toast on requiresAuth');
     assert.equal(authToasts[0].msg, 'Sign up to try this feature');
     assert.equal(authToasts[0].type, 'warning');
   });
 
-  test('4-catalog i18n parity, zero emojis in changed files/locales, and sw.js CACHE_NAME is my-journey-v115', () => {
+  test('4-catalog i18n parity, zero emojis in changed files/locales, and sw.js CACHE_NAME is my-journey-v595', () => {
     const enJson = JSON.parse(readRel('locales/en.json'));
     const arJson = JSON.parse(readRel('locales/ar.json'));
     const i18nSrc = readRel('js/i18n.js');
@@ -772,6 +781,6 @@ describe('4. No AI credits if not signed up ("Sign up to try this feature")', ()
     }
 
     const swSrc = readRel('sw.js');
-    assert.ok(swSrc.includes("const CACHE_NAME = 'my-journey-v115';"));
+    assert.ok(swSrc.includes("const CACHE_NAME = 'my-journey-v595';"));
   });
 });

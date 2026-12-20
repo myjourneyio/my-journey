@@ -16,6 +16,19 @@ describe('Arabic translation and RTL gaps verification', () => {
   const arJson = JSON.parse(fs.readFileSync(path.join(ROOT, 'locales', 'ar.json'), 'utf8'));
   const I18n = require(path.join(ROOT, 'js', 'i18n.js'));
 
+  test('Journal date identifies the entry in EN and AR, not a task deadline', () => {
+    const key = 'journal.entry_date_aria';
+    const labels = { en: 'Journal entry date', ar: 'تاريخ التدوينة' };
+    for (const [locale, catalog] of [['en', enJson], ['ar', arJson]]) {
+      I18n.setLocale(locale);
+      assert.equal(catalog[key], labels[locale]);
+      assert.equal(I18n.t(key), labels[locale]);
+      assert.notEqual(catalog[key], catalog['tasks.due_date']);
+    }
+    const journal = fs.readFileSync(path.join(ROOT, 'js', 'journal.js'), 'utf8');
+    assert.match(journal, /id="journal-date"[^>]*aria-label="\$\{window\.escapeHTML\(t\('journal\.entry_date_aria', 'Journal entry date'\)\)\}"/);
+  });
+
   test('Key parity across all 4 dictionary locations with zero emojis', () => {
     const enKeys = Object.keys(enJson).sort();
     const arKeys = Object.keys(arJson).sort();
@@ -146,9 +159,9 @@ describe('Arabic translation and RTL gaps verification', () => {
     assert.ok(!privacyAr.includes('Google Fonts'), 'privacy-ar.html should not state fonts are loaded from Google Fonts');
   });
 
-  test('Service worker cache is bumped to my-journey-v115', () => {
+  test('Service worker cache is bumped to my-journey-v595', () => {
     const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-    assert.ok(sw.includes("const CACHE_NAME = 'my-journey-v115';"), 'sw.js CACHE_NAME must be my-journey-v115');
+    assert.ok(sw.includes("const CACHE_NAME = 'my-journey-v595';"), 'sw.js CACHE_NAME must be my-journey-v595');
   });
 
   test('Calendar events heading renders real date without "{date}" placeholder', () => {

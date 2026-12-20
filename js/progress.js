@@ -18,6 +18,11 @@ window.Progress = (function() {
 
   // Pre-defined vibrant colors for the habit picker
   const vividColors = ['#3B82F6', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#EC4899'];
+  const habitColorKeys = [
+    'braindump.color_blue', 'braindump.color_green',
+    'progress.color_amber', 'progress.color_red',
+    'braindump.color_purple', 'braindump.color_pink'
+  ];
   let selectedColor = vividColors[0];
 
   // Map legacy pastel colors (from old dummy data) to vibrant colors
@@ -119,23 +124,151 @@ window.Progress = (function() {
       }
     }
 
-    function openAddHabitFlow() {
-      withTransition(() => {
-        const panel = document.getElementById('habit-form-panel');
-        if (panel) panel.style.display = 'block';
+    const emptyHabitAdd = '.empty-state-cta[data-empty-action="add-habit"]';
+    let openedFromEmptyHabitAdd = false;
+    let openingHabitColor = selectedColor;
+    let stopHabitReveal = null;
+
+    function armHabitKeyboardReveal(panel, name) {
+      if (stopHabitReveal) stopHabitReveal();
+      if (!isMobileLayout()) return;
+      const root = document.documentElement;
+      const vv = window.visualViewport;
+      let timer;
+      const observer = typeof MutationObserver === 'function' ? new MutationObserver(schedule) : null;
+      const expiry = setTimeout(stop, 2000);
+
+      function stop() {
+        clearTimeout(timer);
+        clearTimeout(expiry);
+        if (observer) observer.disconnect();
+        if (vv && typeof vv.removeEventListener === 'function') vv.removeEventListener('resize', schedule);
+        name.removeEventListener('blur', stop);
+        window.removeEventListener('touchmove', stop, true);
+        window.removeEventListener('wheel', stop, true);
+        if (stopHabitReveal === stop) stopHabitReveal = null;
+      }
+
+      function schedule() {
+        clearTimeout(timer);
+        timer = setTimeout(reveal, 100);
+      }
+
+      function reveal() {
+        if (!container.classList.contains('active') || document.activeElement !== name ||
+            !name.isConnected || !isMobileLayout() || !panel.getClientRects().length) return stop();
+        const inset = parseFloat(root.style.getPropertyValue('--kb-inset')) || 0;
+        if (!root.classList.contains('kb-open') && inset <= 120) return;
+        const vvh = parseFloat(root.style.getPropertyValue('--vvh'));
+        const offset = vv && vv.offsetTop > 0 ? vv.offsetTop : 0;
+        const header = document.getElementById('mobile-header');
+        const top = Math.max(offset, header ? header.getBoundingClientRect().bottom : 0) + 8;
+        const bottom = Math.min(window.innerHeight - inset,
+          vv && vv.height > 0 ? offset + vv.height : window.innerHeight,
+          vvh > 0 ? offset + vvh : window.innerHeight) - 8;
+        if (bottom <= top) return;
+
+        const field = name.getBoundingClientRect();
+        const save = panel.querySelector('#save-habit').getBoundingClientRect();
+        const cancel = panel.querySelector('#cancel-habit').getBoundingClientRect();
+        const end = Math.max(field.bottom, save.bottom, cancel.bottom);
+        const target = end - field.top <= bottom - top ? end : field.bottom;
+        const down = Math.max(0, Math.ceil(target - bottom));
+        const allowedDown = Math.max(0, Math.floor(field.top - top));
+        const delta = field.top < top ? Math.floor(field.top - top) : Math.min(down, allowedDown);
+        stop();
+        if (delta) (document.scrollingElement || root).scrollTop += delta;
+      }
+
+      stopHabitReveal = stop;
+      if (observer) observer.observe(root, { attributes: true,
+        attributeFilter: ['class', 'style', 'data-native-kb-inset'] });
+      if (vv && typeof vv.addEventListener === 'function') vv.addEventListener('resize', schedule);
+      name.addEventListener('blur', stop);
+      window.addEventListener('touchmove', stop, { capture: true, passive: true });
+      window.addEventListener('wheel', stop, { capture: true, passive: true });
+      schedule();
+    }
+
+    function closeHabitForm(update, e) {
+      if (stopHabitReveal) stopHabitReveal();
+      const panel = document.getElementById('habit-form-panel');
+      const active = document.activeElement;
+      if (!e || e.detail !== 0 || !panel || !panel.contains(active) ||
+          !container.classList.contains('active')) {
+        withTransition(update);
+        return;
+      }
+
+      // Complete keyboard closure before the next Tab can land on the page body.
+      update();
+      if (!container.classList.contains('active') ||
+          (document.activeElement !== document.body && document.activeElement !== active)) return;
+      if (isMobileLayout() && window.MobileNav && typeof window.MobileNav.syncFormOpen === 'function') {
+        window.MobileNav.syncFormOpen('progress');
+      }
+      const origin = openedFromEmptyHabitAdd ? container.querySelector(emptyHabitAdd) : null;
+      const primary = document.getElementById(isMobileLayout() ? 'mobile-fab' : 'add-habit-btn');
+      const visible = node => node && !node.disabled && node.offsetWidth &&
+        window.getComputedStyle(node).visibility === 'visible';
+      const target = visible(origin) ? origin : visible(primary) ? primary : null;
+      if (target) target.focus();
+    }
+
+    function selectHabitColor(color) {
+      selectedColor = color;
+      container.querySelectorAll('.habit-color-circle').forEach(swatch => {
+        const selected = swatch.dataset.color === selectedColor;
+        swatch.setAttribute('aria-pressed', String(selected));
+        swatch.style.border = selected ? '2px solid var(--text-primary)' : '1px solid var(--border)';
+        if (selected) swatch.classList.add('selected');
+        else swatch.classList.remove('selected');
       });
+    }
+
+    function openAddHabitFlow() {
+      const panel = document.getElementById('habit-form-panel');
+      if (!panel) return;
+      if (panel.style.display !== 'block') openingHabitColor = selectedColor;
+      // Reveal before focusing so mobile keyboards can open in the original tap.
+      panel.style.display = 'block';
       const habitName = document.getElementById('habit-name');
       if (habitName && typeof habitName.focus === 'function') {
+        armHabitKeyboardReveal(panel, habitName);
         try {
           habitName.focus({ preventScroll: true });
         } catch (err) {
           habitName.focus();
         }
+        if (isMobileLayout()) {
+          const header = document.getElementById('mobile-header');
+          const viewport = window.visualViewport;
+          const viewportTop = viewport ? viewport.offsetTop : 0;
+          const visibleTop = Math.max(viewportTop, header ? header.getBoundingClientRect().bottom : 0) + 12;
+          const visibleBottom = viewportTop + (viewport ? viewport.height : window.innerHeight) - 12;
+          const nameBounds = habitName.getBoundingClientRect();
+          if (nameBounds.top < visibleTop || nameBounds.bottom > visibleBottom) {
+            window.scrollBy(0, nameBounds.top - visibleTop);
+          }
+        }
       }
     }
 
+    container.addEventListener('keydown', function(e) {
+      if (e.target.id !== 'habit-name' || e.key !== 'Enter' || e.defaultPrevented ||
+          !e.cancelable || e.isComposing || e.keyCode === 229 || e.repeat ||
+          e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      const save = container.querySelector('#save-habit');
+      if (save) {
+        e.preventDefault();
+        save.click();
+      }
+    });
+
     container.addEventListener('click', function(e) {
-      if (e.target.closest('#add-habit-btn') || e.target.closest('.empty-state-cta[data-empty-action="add-habit"]')) {
+      const emptyAdd = e.target.closest(emptyHabitAdd);
+      if (e.target.closest('#add-habit-btn') || emptyAdd) {
+        openedFromEmptyHabitAdd = !!emptyAdd;
         openAddHabitFlow();
         return;
       }
@@ -156,37 +289,33 @@ window.Progress = (function() {
         return;
       }
       if (e.target.closest('#cancel-habit')) {
-        withTransition(() => {
-          document.getElementById('habit-form-panel').style.display = 'none';
-        });
+        closeHabitForm(() => {
+          const panel = document.getElementById('habit-form-panel');
+          panel.querySelector('#habit-name').value = '';
+          selectHabitColor(openingHabitColor);
+          panel.style.display = 'none';
+        }, e);
       }
-      if (e.target.closest('.habit-color-circle')) {
-        const circle = e.target.closest('.habit-color-circle');
-        selectedColor = circle.dataset.color;
-        // Re-render just the form panel visually without full re-render
-        container.querySelectorAll('.habit-color-circle').forEach(c => {
-          c.style.border = c.dataset.color === selectedColor ? '2px solid var(--text-primary)' : '1px solid var(--border)';
-          if (c.dataset.color === selectedColor) {
-            c.classList.add('selected');
-          } else {
-            c.classList.remove('selected');
-          }
-        });
-      }
+      const swatch = e.target.closest('.habit-color-circle');
+      if (swatch) selectHabitColor(swatch.dataset.color);
       if (e.target.closest('#save-habit')) {
-        const name = container.querySelector('#habit-name').value.trim();
-        if (!name) return window.App.showToast(t('progress.name_required'), 'error');
+        const nameInput = container.querySelector('#habit-name');
+        const name = nameInput.value.trim();
+        if (!name) {
+          if (document.activeElement !== nameInput) openAddHabitFlow();
+          return window.App.showToast(t('progress.name_required'), 'error');
+        }
 
         window.MJStorage.addItem('mj_habits', { name, color: selectedColor, entries: {} });
         window.App.showToast(t('progress.habit_added'), 'success');
-        withTransition(render);
+        closeHabitForm(render, e);
       }
       const toggleTodayBtn = e.target.closest('.habit-toggle-today-btn');
       if (toggleTodayBtn) {
         const habitId = toggleTodayBtn.dataset ? toggleTodayBtn.dataset.habitId : toggleTodayBtn.getAttribute('data-habit-id');
         const localTodayStr = getLocalDateString(new Date());
         if (habitId && localTodayStr && toggleHabitDate(habitId, localTodayStr)) {
-          render();
+          renderAfterHabitToggle(toggleTodayBtn, habitId);
         }
         return;
       }
@@ -210,11 +339,11 @@ window.Progress = (function() {
           cell.style.backgroundColor = displayColor;
         } else {
           cell.classList.remove('completed');
-          cell.style.backgroundColor = document.body.dataset.theme === 'dark' ? 'var(--bg-tertiary)' : 'rgba(0,0,0,0.05)';
+          cell.style.backgroundColor = 'var(--progress-habit-empty-bg)';
         }
         
         // Render without heavy ViewTransition to keep it snappy
-        render();
+        renderAfterHabitToggle(cell, habitId);
       }
       if (e.target.closest('.share-challenge-btn')) {
         const id = e.target.closest('.habit-item').dataset.id;
@@ -233,7 +362,7 @@ window.Progress = (function() {
         const id = e.target.closest('.habit-item').dataset.id;
         window.App.confirmDelete(() => {
           window.MJStorage.deleteItem('mj_habits', id);
-          withTransition(render);
+          withTransition(renderKeepingOpenHabitForm);
         });
       }
       if (e.target.closest('#btn-generate-trend-insights')) {
@@ -328,6 +457,76 @@ window.Progress = (function() {
     });
   }
 
+  function renderKeepingOpenHabitForm() {
+    const panel = container.classList.contains('active')
+      ? container.querySelector('#habit-form-panel') : null;
+    const draft = panel && panel.style.display === 'block' ? panel : null;
+    render();
+    if (draft) {
+      const placeholder = container.querySelector('#habit-form-panel');
+      if (placeholder && placeholder.parentNode && typeof placeholder.parentNode.replaceChild === 'function') {
+        placeholder.parentNode.replaceChild(draft, placeholder);
+      }
+    }
+  }
+
+  function renderAfterHabitToggle(button, habitId) {
+    const restoreFocus = document.activeElement === button;
+    const date = button.dataset.date;
+    const offsets = new Map();
+    container.querySelectorAll('.habit-grid-container').forEach(grid => {
+      offsets.set(grid.dataset.id, grid.scrollLeft);
+    });
+
+    renderKeepingOpenHabitForm();
+
+    container.querySelectorAll('.habit-grid-container').forEach(grid => {
+      const id = grid.dataset.id;
+      if (restoreFocus && id === habitId) {
+        const target = date
+          ? Array.from(grid.querySelectorAll('.habit-cell')).find(cell => cell.dataset.date === date)
+          : grid.closest('.habit-item').querySelector('.habit-toggle-today-btn');
+        if (target) target.focus({ preventScroll: true });
+      }
+      if (offsets.has(id)) grid.scrollLeft = offsets.get(id);
+    });
+  }
+
+  function goalsProgressHtml(goals) {
+    return goals.length === 0 ? `
+          <div class="empty-state empty-state-block">
+            <i data-lucide="target" class="empty-state-icon" aria-hidden="true"></i>
+            <h3 class="empty-state-title">${window.escapeHTML(t('progress.empty_goals_title', 'No goals set yet'))}</h3>
+            <p class="empty-state-subtitle">${window.escapeHTML(t('progress.empty_goals_subtitle', 'Create a goal with milestones to track your progress here.'))}</p>
+            <button type="button" class="btn btn-primary empty-state-cta" data-empty-action="add-goal">${window.escapeHTML(t('goals.add_goal', 'Add Goal'))}</button>
+          </div>
+        ` : goals.map(g => {
+          const total = g.milestones ? g.milestones.length : 0;
+          const completed = g.milestones ? g.milestones.filter(m => m.completed).length : 0;
+          const pct = total === 0 ? 0 : Math.round((completed / total) * 100);
+          return `
+            <div style="margin-bottom: 1.5rem; last-child { margin-bottom: 0; }">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem;">
+                <span style="font-weight: 500; display: inline-flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; min-width: 0;" dir="auto"><span class="goals-progress-name" style="min-width: 0; max-width: 100%; overflow-wrap: break-word; overflow-wrap: anywhere;">${window.escapeHTML(g.title)}</span> ${sampleBadgeHtml(g)}</span>
+                <span style="color: var(--text-secondary); font-size: 0.9rem; flex-shrink: 0;">${pct}%</span>
+              </div>
+              <div class="progress-bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="${window.escapeHTML(g.title)} ${window.escapeHTML(t('goals.progress', 'Progress'))}">
+                <div class="progress-fill" style="width: ${pct}%; background-color: ${pct === 100 ? 'var(--accent-success)' : 'var(--accent-primary)'};"></div>
+              </div>
+            </div>
+          `;
+        }).join('');
+  }
+
+  function refreshGoalsProgressList() {
+    const section = document.getElementById('section-progress');
+    if (!section || !section.classList.contains('active')) return;
+    const list = section.querySelector('.goals-progress-list');
+    if (!list) return;
+    list.innerHTML = goalsProgressHtml(window.MJStorage.getData('mj_goals'));
+    if (window.lucide) window.lucide.createIcons({ root: list });
+  }
+
   function render() {
     const habits = window.MJStorage.getData('mj_habits');
     const goals = window.MJStorage.getData('mj_goals');
@@ -376,9 +575,11 @@ window.Progress = (function() {
       <div id="habit-form-panel" class="card" style="display: none; padding: 1.5rem; margin-bottom: 2rem;">
         <div style="display: flex; gap: 1rem; align-items: center; flex-wrap: wrap;">
           <input type="text" id="habit-name" class="input" dir="auto" placeholder="${t('progress.habit_name_placeholder')}" style="flex: 1; min-width: 200px;">
-          <div style="display: flex; gap: 0.5rem;">
-            ${vividColors.map(c => `
-              <div class="habit-color-circle ${c === selectedColor ? 'selected' : ''}" data-color="${c}" style="width: 28px; height: 28px; border-radius: 50%; background-color: ${c}; cursor: pointer; border: ${c === selectedColor ? '2px solid var(--text-primary)' : '1px solid var(--border)'};"></div>
+          <div role="group" aria-label="${window.escapeHTML(t('progress.habit_color', 'Habit color'))}" style="display: flex; gap: 0.5rem;">
+            ${vividColors.map((c, i) => `
+              <button type="button" class="habit-color-circle ${c === selectedColor ? 'selected' : ''}" data-color="${c}"
+                aria-label="${window.escapeHTML(t(habitColorKeys[i]))}" aria-pressed="${c === selectedColor}"
+                style="-webkit-appearance: none; padding: 0; margin: 0; width: 28px; height: 28px; border-radius: 50%; background-color: ${c}; cursor: pointer; border: ${c === selectedColor ? '2px solid var(--text-primary)' : '1px solid var(--border)'};"></button>
             `).join('')}
           </div>
           <button id="cancel-habit" class="btn btn-secondary">${t('common.cancel')}</button>
@@ -468,7 +669,7 @@ window.Progress = (function() {
             const cellDate = new Date(startDate);
             cellDate.setDate(cellDate.getDate() + i);
             const dateStr = getLocalDateString(cellDate);
-            const isCompleted = h.entries[dateStr];
+            const isCompleted = !!h.entries[dateStr];
             
             // Strictly check if cell is in the future
             const isFuture = dateStr > todayStr;
@@ -478,26 +679,24 @@ window.Progress = (function() {
               : cellDate.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
             
             // Styling logic for clear contrast
-            const bgColor = isCompleted ? displayColor : (isFuture ? 'transparent' : 'rgba(0,0,0,0.05)');
+            const bgColor = isCompleted ? displayColor : (isFuture ? 'transparent' : 'var(--progress-habit-empty-bg)');
             const opacity = isFuture ? 0 : 1;
             const cursor = isFuture ? 'not-allowed' : 'pointer';
-            // Dark mode adjustment for empty cells
-            const darkBgAdjustment = isCompleted ? displayColor : (isFuture ? 'transparent' : 'var(--bg-tertiary)');
-            
+
             const safeDateStr = window.escapeHTML(dateStr);
             const completedSuffix = isCompleted ? ` (${t('progress.completed_label', 'Completed')})` : '';
             const tooltipText = isFuture ? '' : (tooltipDate + completedSuffix);
             const safeTooltip = window.escapeHTML(tooltipText);
-            gridCells += `<button type="button" class="habit-cell ${isCompleted ? 'completed' : ''} ${isFuture ? 'future' : ''}" data-date="${safeDateStr}" role="button" aria-pressed="${isCompleted}" aria-label="${safeHabitName} ${safeTooltip}" style="width: 24px; height: 24px; border-radius: 4px; background-color: var(--theme-adjust-bg, ${darkBgAdjustment}); cursor: ${cursor}; opacity: ${opacity}; border: none; padding: 0;" title="${safeTooltip}"></button>`;
+            gridCells += `<button type="button" class="habit-cell ${isCompleted ? 'completed' : ''} ${isFuture ? 'future' : ''}" data-date="${safeDateStr}" role="button" aria-pressed="${isCompleted}" aria-label="${safeHabitName} ${safeTooltip}" style="width: 24px; height: 24px; border-radius: 4px; background-color: ${bgColor}; cursor: ${cursor}; opacity: ${opacity}; border: none; padding: 0;" title="${safeTooltip}"></button>`;
           }
 
           return `
           <div class="habit-item card" data-id="${safeHabitId}" style="padding: 1.5rem; view-transition-name: habit-${safeHabitId};">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; flex-wrap: wrap; gap: 0.75rem;">
-              <div style="display: flex; align-items: center; gap: 0.75rem;">
-                <div style="width: 16px; height: 16px; border-radius: 50%; background-color: ${displayColor};"></div>
+              <div class="habit-identity" style="display: flex; align-items: center; gap: 0.75rem;">
+                <div class="habit-identity-dot" style="width: 16px; height: 16px; border-radius: 50%; background-color: ${displayColor};"></div>
                 <h4 style="margin: 0; font-size: 1.1rem; display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;" dir="auto">
-                  ${safeHabitName}
+                  <span class="habit-identity-name">${safeHabitName}</span>
                   ${sampleBadgeHtml(h)}
                   ${h.isChallenge ? `<span class="tag" style="background: rgba(139, 92, 246, 0.1); color: #8B5CF6; font-size: 0.7rem; border: 1px solid rgba(139, 92, 246, 0.2);"><i data-lucide="users" style="width: 12px; height: 12px;"></i> ${challengeLabel}</span>` : ''}
                 </h4>
@@ -535,52 +734,61 @@ window.Progress = (function() {
       <!-- Goals Progress Overview -->
       <h3>${t('progress.goals_progress', 'Goals Progress')}</h3>
       <div class="goals-progress-list card" style="padding: 1.5rem;">
-        ${goals.length === 0 ? `
-          <div class="empty-state empty-state-block">
-            <i data-lucide="target" class="empty-state-icon" aria-hidden="true"></i>
-            <h3 class="empty-state-title">${window.escapeHTML(t('progress.empty_goals_title', 'No goals set yet'))}</h3>
-            <p class="empty-state-subtitle">${window.escapeHTML(t('progress.empty_goals_subtitle', 'Create a goal with milestones to track your progress here.'))}</p>
-            <button type="button" class="btn btn-primary empty-state-cta" data-empty-action="add-goal">${window.escapeHTML(t('goals.add_goal', 'Add Goal'))}</button>
-          </div>
-        ` : goals.map(g => {
-          const total = g.milestones ? g.milestones.length : 0;
-          const completed = g.milestones ? g.milestones.filter(m => m.completed).length : 0;
-          const pct = total === 0 ? 0 : Math.round((completed / total) * 100);
-          return `
-            <div style="margin-bottom: 1.5rem; last-child { margin-bottom: 0; }">
-              <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem;">
-                <span style="font-weight: 500; display: inline-flex; align-items: center; gap: 0.4rem; flex-wrap: wrap;" dir="auto">${window.escapeHTML(g.title)} ${sampleBadgeHtml(g)}</span>
-                <span style="color: var(--text-secondary); font-size: 0.9rem;">${pct}%</span>
-              </div>
-              <div class="progress-bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="${window.escapeHTML(g.title)} ${window.escapeHTML(t('goals.progress', 'Progress'))}">
-                <div class="progress-fill" style="width: ${pct}%; background-color: ${pct === 100 ? 'var(--accent-success)' : 'var(--accent-primary)'};"></div>
-              </div>
-            </div>
-          `;
-        }).join('')}
+        ${goalsProgressHtml(goals)}
       </div>
     `;
 
     container.innerHTML = html;
     if (window.lucide) window.lucide.createIcons();
-    
-    // Apply dark mode fix to empty cells
-    const isDark = document.body.dataset.theme === 'dark';
-    if(isDark) {
-      container.querySelectorAll('.habit-cell:not(.completed)').forEach(cell => {
-         if(cell.style.opacity == 1) { // not future
-            cell.style.backgroundColor = 'var(--bg-tertiary)';
-         }
-      });
-    } else {
-      container.querySelectorAll('.habit-cell:not(.completed)').forEach(cell => {
-         if(cell.style.opacity == 1) { // not future
-            cell.style.backgroundColor = 'rgba(0,0,0,0.05)';
-         }
-      });
-    }
   }
 
-  return { init, render };
+  function revealKeywordHabit(id, restoreAfterHistory) {
+    if (!id || !container || !container.classList.contains('active')) return;
+    const panel = container.querySelector('#habit-form-panel');
+    if (panel && panel.style.display === 'block') return;
+    const card = Array.from(container.querySelectorAll('.habit-item[data-id]'))
+      .find(item => item.dataset.id === String(id));
+    const heading = card && card.querySelector('h4');
+    if (!heading || !heading.getClientRects().length) return;
+    heading.setAttribute('tabindex', '-1');
+    try { heading.focus({ preventScroll: true }); } catch (err) { heading.focus(); }
+    function reveal() {
+      const rect = heading.getBoundingClientRect();
+      const x = rect.left + rect.width / 2;
+      const inset = Math.min(2, rect.height / 2);
+      if ([rect.top + inset, rect.top + rect.height / 2, rect.bottom - inset]
+          .some(y => !heading.contains(document.elementFromPoint(x, y)))) {
+        heading.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+      }
+    }
+    reveal();
+    if (!restoreAfterHistory || document.activeElement !== heading) return;
+
+    // Same-section Search may restore the old page scroll on Back.
+    const inputEvents = ['pointerdown', 'touchmove', 'wheel', 'keydown'];
+    let cancelled = false;
+    let timeout;
+    function cancel() {
+      cancelled = true;
+      window.clearTimeout(timeout);
+      window.removeEventListener('popstate', afterHistory);
+      heading.removeEventListener('blur', cancel);
+      inputEvents.forEach(type => document.removeEventListener(type, cancel, true));
+    }
+    function afterHistory() {
+      window.removeEventListener('popstate', afterHistory);
+      window.requestAnimationFrame(() => {
+        if (!cancelled && container.classList.contains('active') && container.contains(heading) &&
+            document.activeElement === heading) reveal();
+        cancel();
+      });
+    }
+    window.addEventListener('popstate', afterHistory);
+    heading.addEventListener('blur', cancel);
+    inputEvents.forEach(type => document.addEventListener(type, cancel, true));
+    timeout = window.setTimeout(cancel, 1500);
+  }
+
+  return { init, render, refreshGoalsProgressList, revealKeywordHabit };
 })();
 

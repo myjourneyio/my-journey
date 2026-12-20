@@ -390,7 +390,11 @@ function loadNoteModal() {
         return promise;
       }
     },
-    App: { openModal() {}, closeModal() {} }
+    App: {
+      getActiveSection() { return 'braindump'; },
+      openModal() { modal.classList.add('active'); },
+      closeModal() { modal.classList.remove('active'); }
+    }
   };
   windowStub.Quill = function Quill(selector, options) {
     quillCalls.push({ selector, options });
@@ -458,6 +462,13 @@ test('note editor passes scrollingContainer and does not show a search placehold
   await ui.relatedCalls[1].promise;
   assert.equal(ui.related.style.display, 'block');
   assert.equal(ui.focusCount(), 0);
+
+  ui.BrainDump.openThoughtModal('n1');
+  ui.modal.classList.remove('active');
+  ui.relatedCalls[2].resolve([{ id: 'r1', score: 0.5, text: 'x', rawItem: { title: 'Late', text: 'x' } }]);
+  await ui.relatedCalls[2].promise;
+  assert.equal(ui.related.style.display, 'none');
+  assert.equal(ui.relatedList.innerHTML, '');
 
   const callsBeforeChecklist = ui.relatedCalls.length;
   ui.BrainDump.openThoughtModal('c1');
@@ -607,9 +618,9 @@ test('keyboard debug readout stays off unless mj_debug_kb is 1 and then shows nu
   assert.equal(/[A-Za-z]/.test(rest.replace(/px/g, '')), false);
 });
 
-test('sw.js CACHE_NAME is my-journey-v115', () => {
+test('sw.js CACHE_NAME is my-journey-v595', () => {
   const sw = readRel('sw.js');
   const match = sw.match(/const\s+CACHE_NAME\s*=\s*['"]([^'"]+)['"]/);
   assert.ok(match);
-  assert.equal(match[1], 'my-journey-v115');
+  assert.equal(match[1], 'my-journey-v595');
 });

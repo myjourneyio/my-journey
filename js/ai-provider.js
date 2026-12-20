@@ -79,7 +79,7 @@ window.AIProvider = (function() {
   function saveSettings() {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
     if (window.App && window.App.showToast) {
-      window.App.showToast(tSafe('toast.ai_settings_saved', 'AI settings saved on this device'), 'success');
+      window.App.showToast(tSafe('toast.ai_settings_saved', 'AI settings saved on this device'), 'success', { source: 'settings-save' });
     }
   }
 
@@ -355,6 +355,7 @@ window.AIProvider = (function() {
 
       const title = document.createElement('h3');
       title.id = 'ai-cloud-consent-title';
+      title.setAttribute('data-i18n', 'ai.cloud_consent_title');
       title.textContent = 'Enable Cloud AI Processing?';
       header.appendChild(title);
 
@@ -363,8 +364,9 @@ window.AIProvider = (function() {
       closeBtn.className = 'modal-close';
       closeBtn.id = 'ai-cloud-consent-close-btn';
       closeBtn.setAttribute('data-close-modal', 'modal-ai-cloud-consent');
+      closeBtn.setAttribute('data-i18n-aria-label', 'common.close');
       closeBtn.setAttribute('aria-label', 'Close');
-      closeBtn.innerHTML = '<i data-lucide="x" aria-hidden="true"></i>';
+      closeBtn.innerHTML = '<svg class="lucide" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M18 6 6 18M6 6l12 12"/></svg>';
       header.appendChild(closeBtn);
 
       content.appendChild(header);
@@ -373,7 +375,8 @@ window.AIProvider = (function() {
       body.className = 'modal-body';
       const desc = document.createElement('p');
       desc.id = 'ai-cloud-consent-desc';
-      desc.textContent = 'To provide advanced suggestions, your note or journal text snippet is sent securely to our cloud AI gateway. Cloud AI is completely optional. If you decline, all writing tools stay local on this device with zero data transmitted.';
+      desc.setAttribute('data-i18n', 'ai.cloud_consent_body');
+      desc.textContent = 'To provide advanced suggestions, your note or journal text snippet is sent securely to our cloud AI gateway. For Ask My Notes, your question and the text of up to 5 of your notes that match your question are sent. Cloud AI is completely optional. If you decline, all writing tools stay local on this device with zero data transmitted.';
       body.appendChild(desc);
       content.appendChild(body);
 
@@ -389,6 +392,7 @@ window.AIProvider = (function() {
       declineBtn.id = 'ai-cloud-consent-decline-btn';
       declineBtn.setAttribute('data-initial-focus', '');
       declineBtn.setAttribute('data-close-modal', 'modal-ai-cloud-consent');
+      declineBtn.setAttribute('data-i18n', 'ai.cloud_consent_decline');
       declineBtn.textContent = 'Keep Local';
       footer.appendChild(declineBtn);
 
@@ -396,6 +400,7 @@ window.AIProvider = (function() {
       allowBtn.type = 'button';
       allowBtn.className = 'btn btn-primary';
       allowBtn.id = 'ai-cloud-consent-allow-btn';
+      allowBtn.setAttribute('data-i18n', 'ai.cloud_consent_allow');
       allowBtn.textContent = 'Allow Cloud AI';
       footer.appendChild(allowBtn);
 
@@ -432,17 +437,27 @@ window.AIProvider = (function() {
         window.I18n.translateDOM(modal);
       }
 
+      // A replacement prompt reuses the open modal and its history entry.
+      if (modal.dismissCloudConsent) modal.dismissCloudConsent();
+
       let settled = false;
 
-      function finish(allowed) {
+      function dismiss() {
+        finish(false, false);
+      }
+
+      function finish(allowed, closeModal = true) {
         if (settled) return;
         settled = true;
+        delete modal.dismissCloudConsent;
 
         if (allowBtn) allowBtn.removeEventListener('click', onAllow);
         if (declineBtn) declineBtn.removeEventListener('click', onDecline);
         if (closeBtn) closeBtn.removeEventListener('click', onDecline);
         modal.removeEventListener('click', onBackdrop);
         document.removeEventListener('keydown', onKeyDown);
+
+        if (!closeModal) return resolve(false);
 
         if (window.App && typeof window.App.closeModal === 'function') {
           window.App.closeModal('modal-ai-cloud-consent');
@@ -476,6 +491,7 @@ window.AIProvider = (function() {
         }
       }
 
+      modal.dismissCloudConsent = dismiss;
       if (allowBtn) allowBtn.addEventListener('click', onAllow);
       if (declineBtn) declineBtn.addEventListener('click', onDecline);
       if (closeBtn) closeBtn.addEventListener('click', onDecline);

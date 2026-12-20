@@ -33,6 +33,7 @@
   let docKeydownHandler = null;
   let docClickHandler = null;
   let winResizeHandler = null;
+  let stopPriorityViewportTracking = null;
   let winLocaleHandler = null;
   let domReadyHandler = null;
 
@@ -630,6 +631,10 @@
   }
 
   function removeOpenListeners() {
+    if (stopPriorityViewportTracking) {
+      stopPriorityViewportTracking();
+      stopPriorityViewportTracking = null;
+    }
     if (typeof document !== 'undefined') {
       if (docKeydownHandler) {
         document.removeEventListener('keydown', docKeydownHandler, true);
@@ -837,6 +842,56 @@
     });
   }
 
+  function capturePrioritySheet(trigger) {
+    return typeof trigger.closest === 'function' &&
+      trigger.closest('.qc-priority-group') && trigger.closest('#quick-capture-sheet');
+  }
+
+  function trackCapturePriorityViewport(inst) {
+    const root = document.documentElement;
+    const sheet = capturePrioritySheet(inst.trigger);
+    if (!root || !sheet) return;
+    const vv = window.visualViewport;
+    const options = sheet.querySelector('.qc-sheet-options');
+    let trackedKeyboard = root.classList.contains('kb-open');
+    let frame = 0;
+    const reposition = () => {
+      if (activeInstance !== inst || inst.disposed || window.innerWidth > MOBILE_BREAKPOINT) return;
+      trackedKeyboard = trackedKeyboard || root.classList.contains('kb-open');
+      if (!trackedKeyboard || frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        if (activeInstance === inst && !inst.disposed) positionPopover(inst);
+      });
+    };
+    const observer = typeof MutationObserver === 'function' ? new MutationObserver(reposition) : null;
+    if (observer) observer.observe(root, { attributes: true, attributeFilter: ['class', 'style'] });
+    const sizeObserver = typeof window.ResizeObserver === 'function' ? new window.ResizeObserver(reposition) : null;
+    if (sizeObserver) {
+      sizeObserver.observe(sheet);
+      if (options) sizeObserver.observe(options);
+    }
+    if (options) options.addEventListener('scroll', reposition);
+    sheet.addEventListener('animationend', reposition);
+    sheet.addEventListener('transitionend', reposition);
+    if (vv && typeof vv.addEventListener === 'function') {
+      vv.addEventListener('resize', reposition);
+      vv.addEventListener('scroll', reposition);
+    }
+    stopPriorityViewportTracking = () => {
+      if (observer) observer.disconnect();
+      if (sizeObserver) sizeObserver.disconnect();
+      if (options) options.removeEventListener('scroll', reposition);
+      sheet.removeEventListener('animationend', reposition);
+      sheet.removeEventListener('transitionend', reposition);
+      if (frame) window.cancelAnimationFrame(frame);
+      if (vv && typeof vv.removeEventListener === 'function') {
+        vv.removeEventListener('resize', reposition);
+        vv.removeEventListener('scroll', reposition);
+      }
+    };
+  }
+
   function positionPopover(inst) {
     if (!popoverEl || !inst || !inst.trigger) return;
     const { trigger } = inst;
@@ -853,6 +908,24 @@
       : { top: 40, bottom: 84, left: 16, right: 216, width: 200, height: 44 };
 
     const isMobile = vw <= MOBILE_BREAKPOINT;
+    const root = document.documentElement;
+    const captureSheet = isMobile && capturePrioritySheet(trigger);
+    const keyboardSheet = captureSheet && root && root.classList.contains('kb-open') ? captureSheet : null;
+    let usableTop = VIEWPORT_MARGIN;
+    let usableBottom = vh - VIEWPORT_MARGIN;
+    if (keyboardSheet) {
+      const vv = window.visualViewport;
+      const offset = vv ? Math.max(0, vv.offsetTop || 0) : 0;
+      const vvh = parseFloat(root.style.getPropertyValue('--vvh'));
+      const inset = parseFloat(root.style.getPropertyValue('--kb-inset'));
+      usableTop = offset + VIEWPORT_MARGIN;
+      usableBottom = Math.min(vh, vv && vv.height > 0 ? offset + vv.height : vh,
+        vvh > 0 ? offset + vvh : vh, inset > 0 && inset < vh ? vh - inset : vh) - VIEWPORT_MARGIN;
+      // Keep the popup out of the writing row whenever the options area has room to scroll it.
+      const row = keyboardSheet.querySelector('.qc-input-row');
+      const rowBottom = row ? Math.ceil(row.getBoundingClientRect().bottom) + POPOVER_GAP : 0;
+      if (usableBottom - rowBottom >= 60) usableTop = Math.max(usableTop, rowBottom);
+    }
     const isRtl = typeof document !== 'undefined' &&
       document.documentElement &&
       typeof document.documentElement.getAttribute === 'function' &&
@@ -885,10 +958,10 @@
     const estimatedHeight = Math.min(280, Math.max(1, optionCount) * 44 + groupCount * 28 + 14);
     const neededHeight = (popRect && popRect.height > 0) ? popRect.height : estimatedHeight;
 
-    const spaceBelow = Math.max(0, vh - rect.bottom - POPOVER_GAP - VIEWPORT_MARGIN);
-    const spaceAbove = Math.max(0, rect.top - POPOVER_GAP - VIEWPORT_MARGIN);
+    const spaceBelow = Math.max(0, usableBottom - rect.bottom - POPOVER_GAP);
+    const spaceAbove = Math.max(0, rect.top - POPOVER_GAP - usableTop);
 
-    if (isMobile && Math.max(spaceBelow, spaceAbove) < neededHeight) {
+    if (isMobile && !keyboardSheet && Math.max(spaceBelow, spaceAbove) < neededHeight) {
       if (popoverEl.classList) popoverEl.classList.add('is-sheet');
       if (scrimEl && scrimEl.classList) scrimEl.classList.add('is-sheet');
       if (popoverEl.style) {
@@ -906,20 +979,25 @@
     clearInertBehindSheet();
 
     const openBelow = spaceBelow >= neededHeight || spaceBelow >= spaceAbove;
-    const availH = openBelow ? spaceBelow : spaceAbove;
+    const sideH = openBelow ? spaceBelow : spaceAbove;
+    // If neither side fits, let this non-modal popup overlap optional controls instead of the title.
+    const canOverlap = keyboardSheet && sideH < neededHeight;
+    const availH = canOverlap ? Math.max(1, usableBottom - usableTop) : sideH;
     const flip = !openBelow;
     const usedH = Math.min(neededHeight, availH > 0 ? availH : neededHeight);
 
     let top = openBelow
       ? rect.bottom + POPOVER_GAP
-      : Math.max(VIEWPORT_MARGIN, rect.top - POPOVER_GAP - usedH);
+      : Math.max(usableTop, rect.top - POPOVER_GAP - usedH);
 
-    if (top + usedH > vh - VIEWPORT_MARGIN) {
-      top = Math.max(VIEWPORT_MARGIN, vh - VIEWPORT_MARGIN - usedH);
+    if (keyboardSheet) top = Math.max(usableTop, top);
+    if (top + usedH > usableBottom) {
+      top = Math.max(usableTop, usableBottom - usedH);
     }
 
     if (listboxEl && listboxEl.style && availH > 0 && neededHeight > availH) {
-      listboxEl.style.maxHeight = Math.max(96, Math.floor(availH - 14)) + 'px';
+      const chromeH = keyboardSheet ? Math.max(0, popoverEl.offsetHeight - listboxEl.offsetHeight) : 14;
+      listboxEl.style.maxHeight = Math.max(keyboardSheet ? 1 : 96, Math.floor(availH - chromeH)) + 'px';
     }
 
     const popWidth = (popRect && popRect.width > 0)
@@ -1193,6 +1271,7 @@
         if (activeInstance) positionPopover(activeInstance);
       };
       window.addEventListener('resize', winResizeHandler);
+      trackCapturePriorityViewport(inst);
     }
 
     const enabledOpts = getEnabledOptionButtons();

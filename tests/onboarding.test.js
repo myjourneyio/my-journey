@@ -200,7 +200,7 @@ queue.push(it('Welcome copy, Skip controls, and Sync entry are in the page', () 
   assert.ok(css.includes('[dir="rtl"] .onboard-choice'));
   assert.ok(css.includes('[dir="rtl"] .getting-started-item'));
   assert.ok(css.includes('margin-inline-start: auto'));
-  assert.ok(sw.includes("const CACHE_NAME = 'my-journey-v115'"));
+  assert.ok(sw.includes("const CACHE_NAME = 'my-journey-v595'"));
   assert.ok(!appJs.includes('Welcome to My Journey!'), 'silent signup journal entry is gone');
   assert.ok(!authJs.includes('data: { name'), 'display name is not sent to the account');
 }));
@@ -213,12 +213,43 @@ queue.push(it('Fresh install with the network off finishes onboarding without a 
   assert.strictEqual(byId('auth-step-welcome').hidden, false);
   assert.strictEqual(byId('auth-step-login').hidden, true);
   assert.strictEqual(global.window.App.started, false);
+  const dialogName = () => byId('auth-screen').getAttribute('aria-labelledby');
+  assert.strictEqual(dialogName(), 'onboard-welcome-title');
+  click('onboard-have-account');
+  assert.strictEqual(dialogName(), 'auth-title');
+  click('show-signup');
+  assert.strictEqual(dialogName(), 'onboard-signup-heading');
+  click('signup-back');
+  assert.strictEqual(dialogName(), 'auth-title');
+  click('auth-back');
+  assert.strictEqual(dialogName(), 'onboard-welcome-title');
 
   click('onboard-get-started');
+  assert.strictEqual(dialogName(), 'onboard-name-heading');
   assert.strictEqual(byId('auth-step-name').hidden, false);
   assert.strictEqual(byId('onboard-name-skip').disabled, false);
 
+  const name = byId('onboard-name');
+  name.value = 'Composition in progress';
+  const continueButton = byId('onboard-name-continue');
+  const oldClick = continueButton.click;
+  let continueCount = 0;
+  continueButton.click = () => { continueCount++; };
+  for (const flags of [{ isComposing: true }, { keyCode: 229 }, { defaultPrevented: true }]) {
+    let preventCount = 0;
+    byId('auth-screen').dispatch('keydown', {
+      key: 'Enter', target: name, preventDefault() { preventCount++; }, ...flags
+    });
+    assert.strictEqual(preventCount, 0);
+    assert.strictEqual(continueCount, 0);
+    assert.strictEqual(localStorage.getItem('mj_display_name'), null);
+    assert.strictEqual(byId('auth-step-name').hidden, false);
+  }
+  continueButton.click = oldClick;
+
+
   click('onboard-name-skip');
+  assert.strictEqual(dialogName(), 'onboard-focus-heading');
   assert.strictEqual(localStorage.getItem('mj_display_name'), null);
 
   click('focus-goals');
@@ -226,6 +257,7 @@ queue.push(it('Fresh install with the network off finishes onboarding without a 
   click('focus-journal');
   click('focus-braindump');
   click('onboard-focus-continue');
+  assert.strictEqual(dialogName(), 'onboard-theme-heading');
   assert.strictEqual(byId('auth-step-theme').hidden, false);
   assert.strictEqual(byId('theme-system').getAttribute('aria-checked'), 'true');
 

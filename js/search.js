@@ -49,11 +49,16 @@ window.Search = (function() {
   }
 
   let debounceTimeout;
+  let currentSearch = null;
+  let renderedSearch = null;
+  let pendingNoteOpen = null;
   let activeFilter = 'all';
   let activeResultsFlat = [];
   let selectedResultIndex = -1;
   let resizeListener = null;
   let previousFocusedEl = null;
+  let drawerMoreContext = null;
+  let cancelDrawerReturn = null;
   let suppressFocusRestore = false;
 
   function isNodeInDocument(node) {
@@ -146,8 +151,8 @@ window.Search = (function() {
 
     // Keyboard shortcuts & navigation
     document.addEventListener('keydown', (e) => {
+      if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
       if (e.key === 'Escape') {
-        if (e.defaultPrevented) return;
         if (!searchOverlay || !searchOverlay.classList.contains('active')) return;
         if (window.App && typeof window.App.getLayers === 'function') {
           const currentLayers = window.App.getLayers();
@@ -159,6 +164,11 @@ window.Search = (function() {
       }
       if ((e.ctrlKey || e.metaKey) && e.key && e.key.toLowerCase() === 'k') {
         e.preventDefault();
+        const currentLayers = window.App && typeof window.App.getLayers === 'function'
+          ? window.App.getLayers()
+          : [];
+        // The drawer can be replaced by Search; other layers keep their keyboard context.
+        if (currentLayers.some(layer => layer.id !== 'drawer')) return;
         open();
       }
 
@@ -166,11 +176,11 @@ window.Search = (function() {
       if (searchOverlay && searchOverlay.classList.contains('active')) {
         if (e.key === 'ArrowDown') {
           e.preventDefault();
-          moveSelection(1);
+          if (isCurrentSearch(renderedSearch)) moveSelection(1);
         } else if (e.key === 'ArrowUp') {
           e.preventDefault();
-          moveSelection(-1);
-        } else if (e.key === 'Enter') {
+          if (isCurrentSearch(renderedSearch)) moveSelection(-1);
+        } else if (e.key === 'Enter' && isCurrentSearch(renderedSearch)) {
           var activeEl = typeof document !== 'undefined' ? document.activeElement : null;
           var isInteractiveControl = Boolean(
             activeEl && (
@@ -191,10 +201,12 @@ window.Search = (function() {
     });
 
     if (searchInput) {
+      searchInput.addEventListener('blur', clearSelectionStatus);
       searchInput.addEventListener('input', (e) => {
-        clearTimeout(debounceTimeout);
+        if (isCurrentSearch(currentSearch)) return;
+        const request = beginSearch(e.target.value);
         debounceTimeout = setTimeout(() => {
-          performSearch(e.target.value);
+          performSearch(request);
         }, 200);
       });
     }
@@ -281,14 +293,15 @@ window.Search = (function() {
             }
           );
         }
-        if (searchInput && searchInput.value.trim()) {
-          performSearch(searchInput.value);
+        if (searchInput) {
+          performSearch(beginSearch(searchInput.value));
         }
       });
     }
   }
 
   function renderInitialHint() {
+    clearSelectionStatus();
     const searchResults = document.getElementById('search-results');
     if (searchResults) {
       searchResults.innerHTML = `
@@ -312,7 +325,77 @@ window.Search = (function() {
     });
   }
 
+  function cancelPendingNoteOpen() {
+    if (pendingNoteOpen === null) return;
+    clearTimeout(pendingNoteOpen);
+    pendingNoteOpen = null;
+  }
+
+  function focusSearchReturnTarget(target) {
+    try {
+      target.focus({ preventScroll: true });
+    } catch (e) {
+      try { target.focus(); } catch (err2) {}
+    }
+  }
+
+  function keyboardHidesMore(bar) {
+    return bar.classList.contains('keyboard-open') || document.documentElement.classList.contains('kb-open');
+  }
+
+  function waitForDrawerMore(target, overlay, bar, context) {
+    if (typeof MutationObserver !== 'function') return;
+    const app = window.App;
+    const cancelEvents = ['keydown', 'pointerdown', 'focusin'];
+    const observer = new MutationObserver(restoreWhenVisible);
+    const expiry = setTimeout(stop, 1200);
+
+    function stop() {
+      observer.disconnect();
+      clearTimeout(expiry);
+      cancelEvents.forEach(type => document.removeEventListener(type, stop, true));
+      document.removeEventListener('focusout', afterSearchFocusOut, true);
+      window.removeEventListener('blur', stop);
+      window.removeEventListener('resize', restoreWhenVisible);
+      bar.removeEventListener('transitionend', restoreWhenVisible);
+      if (cancelDrawerReturn === stop) cancelDrawerReturn = null;
+    }
+
+    function afterSearchFocusOut(event) {
+      if (overlay.contains(event.target)) Promise.resolve().then(restoreWhenVisible);
+    }
+
+    function restoreWhenVisible() {
+      const active = document.activeElement;
+      if (cancelDrawerReturn !== stop || !document.hasFocus() || window.innerWidth > 768 ||
+          overlay.classList.contains('active') || app.getNavigationOrOpenIntent() !== context.intent ||
+          app.getActiveSection() !== context.section || !isNodeInDocument(target) || target.disabled ||
+          target !== document.getElementById('mobile-tab-more') || !bar.contains(target) ||
+          (active !== document.body && !overlay.contains(active))) {
+        stop();
+        return;
+      }
+      if (active !== document.body || keyboardHidesMore(bar) || !target.getClientRects().length ||
+          window.getComputedStyle(target).visibility !== 'visible' ||
+          bar.getBoundingClientRect().top >= window.innerHeight - 1) return;
+      stop();
+      focusSearchReturnTarget(target);
+    }
+
+    cancelDrawerReturn = stop;
+    observer.observe(bar, { attributes: true, attributeFilter: ['class'] });
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    cancelEvents.forEach(type => document.addEventListener(type, stop, true));
+    document.addEventListener('focusout', afterSearchFocusOut, true);
+    window.addEventListener('blur', stop);
+    window.addEventListener('resize', restoreWhenVisible);
+    bar.addEventListener('transitionend', restoreWhenVisible);
+    restoreWhenVisible();
+  }
+
   function open() {
+    cancelPendingNoteOpen();
+    if (cancelDrawerReturn) cancelDrawerReturn();
     const searchOverlay = document.getElementById('search-overlay');
     if (searchOverlay && searchOverlay.classList.contains('active')) return;
 
@@ -320,6 +403,11 @@ window.Search = (function() {
       (!searchOverlay || typeof searchOverlay.contains !== 'function' || !searchOverlay.contains(document.activeElement)))
       ? document.activeElement
       : null;
+    const app = window.App;
+    const drawerTarget = previousFocusedEl && app && typeof app.getDrawerReturnTarget === 'function'
+      ? app.getDrawerReturnTarget(previousFocusedEl) : null;
+    if (drawerTarget) previousFocusedEl = drawerTarget;
+    drawerMoreContext = null;
 
     const searchInput = document.getElementById('search-input');
     syncPlaceholder();
@@ -327,6 +415,10 @@ window.Search = (function() {
     if (searchOverlay) searchOverlay.classList.add('active');
     if (window.App && typeof window.App.openLayer === 'function') {
       window.App.openLayer('search', closeDOM);
+    }
+    if (drawerTarget && drawerTarget.id === 'mobile-tab-more' && typeof app.getNavigationOrOpenIntent === 'function' &&
+        typeof app.getActiveSection === 'function') {
+      drawerMoreContext = { intent: app.getNavigationOrOpenIntent(), section: app.getActiveSection() };
     }
     if (searchInput) {
       searchInput.value = '';
@@ -336,11 +428,11 @@ window.Search = (function() {
     activeFilter = 'all';
     resetFilterCounts();
     updatePillVisuals();
-    selectedResultIndex = -1;
-    activeResultsFlat = [];
+    invalidateSearch();
   }
 
   function closeDOM() {
+    clearSelectionStatus();
     const searchOverlay = document.getElementById('search-overlay');
     const shouldRestoreFocus = !suppressFocusRestore && Boolean(
       searchOverlay &&
@@ -350,17 +442,19 @@ window.Search = (function() {
       searchOverlay.contains(document.activeElement)
     );
     if (searchOverlay) searchOverlay.classList.remove('active');
-    selectedResultIndex = -1;
-    activeResultsFlat = [];
+    invalidateSearch();
     suppressFocusRestore = false;
 
     const restoreTarget = previousFocusedEl;
+    const moreContext = drawerMoreContext;
     previousFocusedEl = null;
+    drawerMoreContext = null;
     if (shouldRestoreFocus && restoreTarget && isNodeInDocument(restoreTarget) && typeof restoreTarget.focus === 'function') {
-      try {
-        restoreTarget.focus({ preventScroll: true });
-      } catch (e) {
-        try { restoreTarget.focus(); } catch (err2) {}
+      const bar = moreContext && document.getElementById('mobile-tab-bar');
+      if (bar && bar.contains(restoreTarget) && keyboardHidesMore(bar)) {
+        waitForDrawerMore(restoreTarget, searchOverlay, bar, moreContext);
+      } else {
+        focusSearchReturnTarget(restoreTarget);
       }
     }
   }
@@ -377,7 +471,13 @@ window.Search = (function() {
     }
   }
 
+  function clearSelectionStatus() {
+    const status = document.getElementById('search-selection-status');
+    if (status && status.textContent) status.textContent = '';
+  }
+
   function clearSelection() {
+    clearSelectionStatus();
     selectedResultIndex = -1;
     if (typeof document !== 'undefined' && typeof document.querySelectorAll === 'function') {
       const items = document.querySelectorAll('.search-result-item.keyboard-selected');
@@ -387,13 +487,35 @@ window.Search = (function() {
     }
   }
 
-  function setFilter(filter) {
-    activeFilter = filter;
+  function invalidateSearch() {
+    clearTimeout(debounceTimeout);
+    currentSearch = null;
+    renderedSearch = null;
     clearSelection();
+    activeResultsFlat = [];
+  }
+
+  function beginSearch(query) {
+    invalidateSearch();
+    // Identity distinguishes repeated queries, including after close and reopen.
+    currentSearch = { query, filter: activeFilter };
+    return currentSearch;
+  }
+
+  function isCurrentSearch(request) {
+    if (!request || request !== currentSearch || request.filter !== activeFilter) return false;
+    const input = document.getElementById('search-input');
+    const overlay = document.getElementById('search-overlay');
+    return input && input.value === request.query && overlay && overlay.classList.contains('active');
+  }
+
+  function setFilter(filter) {
+    if (filter === activeFilter && isCurrentSearch(currentSearch)) return;
+    activeFilter = filter;
     updatePillVisuals();
     const searchInput = document.getElementById('search-input');
-    if (searchInput && searchInput.value.trim()) {
-      performSearch(searchInput.value);
+    if (searchInput) {
+      performSearch(beginSearch(searchInput.value));
     }
   }
 
@@ -401,6 +523,7 @@ window.Search = (function() {
     const pills = document.querySelectorAll('.search-filter-pill');
     pills.forEach(p => {
       const isSelected = Boolean(p.dataset && p.dataset.filter === activeFilter);
+      p.tabIndex = isSelected ? 0 : -1;
       if (isSelected) {
         p.classList.add('active');
       } else {
@@ -412,9 +535,59 @@ window.Search = (function() {
     });
   }
 
-  function stripHtml(html) {
+  function calendarTypeLabel(type) {
+    return ['event', 'deadline', 'reminder'].includes(type) ? t(`calendar.type_${type}`, '') : '';
+  }
+
+  function noteFolderLabel(folder) {
+    if (!folder) return '';
+    return window.BrainDump && typeof window.BrainDump.getFolderLabel === 'function'
+      ? window.BrainDump.getFolderLabel(folder) || folder : folder;
+  }
+
+  function goalCategoryLabel(category) {
+    if (!category) return '';
+    return window.Goals && typeof window.Goals.getCategoryLabel === 'function'
+      ? window.Goals.getCategoryLabel(category) || category : category;
+  }
+
+  function taskPriorityLabel(priority) {
+    if (priority === 'high') return t('tasks.priority_high', 'High Priority');
+    if (priority === 'low') return t('tasks.priority_low', 'Low Priority');
+    if (priority === 'medium') return t('tasks.priority_medium', 'Medium Priority');
+    return '';
+  }
+
+  function journalMoodLabel(mood) {
+    return ['great', 'good', 'okay', 'bad', 'awful'].includes(mood) ? t(`journal.mood_${mood}`, mood) : (mood || '');
+  }
+
+  function findDisplayedJournalTag(tags, lowerQuery) {
+    if (!Array.isArray(tags) || lowerQuery.length < 2 || lowerQuery[0] !== '#') return '';
+    return tags.find(tag => typeof tag === 'string' && '#' + tag.toLowerCase() === lowerQuery) || '';
+  }
+
+  function isRichSearchNote(item) {
+    return !item.type || item.type === 'note';
+  }
+
+  function normalizeSnippetWhitespace(text) {
+    return text.replace(/\s+/g, ' ').trim();
+  }
+
+  function stripHtml(html, richNote = false) {
     if (!html) return '';
-    return html.replace(/<[^>]*>?/gm, ' ').replace(/\s+/g, ' ').trim();
+    // Inline formatting can split a visible word without adding a space.
+    const source = richNote
+      ? html.replace(/<\/?(?:b|strong|i|em|u|s|strike|del|code|span|a|sub|sup)(?=[\s/>])(?:[^<>"']|"[^"]*"|'[^']*')*>/gi, '')
+      : html;
+    let text = source.replace(/<[^>]*>?/gm, ' ');
+    if (richNote) {
+      // Decode editor serialization once, after tag removal. User-entered entities stay literal.
+      const entities = { amp: '&', lt: '<', gt: '>', nbsp: ' ' };
+      text = text.replace(/&(amp|lt|gt|nbsp);/g, (_, name) => entities[name]);
+    }
+    return normalizeSnippetWhitespace(text);
   }
 
   function escapeHTML(str) {
@@ -440,10 +613,55 @@ window.Search = (function() {
     }).join('');
   }
 
-  function createSnippet(rawText, query) {
-    const clean = stripHtml(rawText);
+  function splitsSurrogatePair(text, index) {
+    const high = text.charCodeAt(index - 1);
+    const low = text.charCodeAt(index);
+    return high >= 0xD800 && high <= 0xDBFF && low >= 0xDC00 && low <= 0xDFFF;
+  }
+
+  function openingSnippet(text) {
+    const end = splitsSurrogatePair(text, 130) ? 131 : 130;
+    return text.length > end ? text.substring(0, end) + '...' : text;
+  }
+
+  function goalDetailText(value) {
+    return typeof value === 'string' ? value : '';
+  }
+
+  function goalMilestoneLabels(item) {
+    if (!Array.isArray(item.milestones)) return [];
+    return item.milestones.map(milestone => milestone &&
+      (goalDetailText(milestone.text) || goalDetailText(milestone.title)) || '').filter(Boolean);
+  }
+
+  function matchesGoalOptionalDetail(item, lowerQuery) {
+    const pitfalls = goalDetailText(item.pitfalls).toLowerCase();
+    const milestones = goalMilestoneLabels(item).join(' ').toLowerCase();
+    return pitfalls.includes(lowerQuery) || milestones.includes(lowerQuery);
+  }
+
+  function goalDetailSnippet(item, lowerQuery) {
+    const description = goalDetailText(item.description);
+    const pitfalls = goalDetailText(item.pitfalls);
+    const fallback = description || pitfalls;
+    if ((item.title || '').toLowerCase().includes(lowerQuery)) return fallback;
+    const matchingDetail = [description, pitfalls].find(text => text.toLowerCase().includes(lowerQuery));
+    return matchingDetail || goalMilestoneLabels(item).find(text => text.toLowerCase().includes(lowerQuery)) || fallback;
+  }
+
+  function checklistSnippet(item, lowerQuery, fallback) {
+    if (item.type !== 'checklist' || !Array.isArray(item.items) || item.items.length === 0) return fallback;
+    const matchingItem = item.items.find(it => (it.text || '').toLowerCase().includes(lowerQuery));
+    return matchingItem ? matchingItem.text : item.items.map(it => it.text).join(' ');
+  }
+
+  function createSnippet(rawText, query, format = 'html') {
+    if (!rawText) return '';
+    const clean = format === 'plain'
+      ? normalizeSnippetWhitespace(rawText)
+      : stripHtml(rawText, format === 'rich-note');
     if (!clean) return '';
-    if (!query) return escapeHTML(clean.length > 130 ? clean.substring(0, 130) + '...' : clean);
+    if (!query) return escapeHTML(openingSnippet(clean));
 
     const lower = clean.toLowerCase();
     const qLower = query.toLowerCase();
@@ -451,11 +669,13 @@ window.Search = (function() {
 
     let snippet = clean;
     if (idx > -1) {
-      const start = Math.max(0, idx - 45);
-      const end = Math.min(clean.length, idx + query.length + 95);
+      let start = Math.max(0, idx - 45);
+      let end = Math.min(clean.length, idx + query.length + 95);
+      if (splitsSurrogatePair(clean, start)) start--;
+      if (splitsSurrogatePair(clean, end)) end++;
       snippet = (start > 0 ? '... ' : '') + clean.substring(start, end) + (end < clean.length ? ' ...' : '');
     } else {
-      snippet = clean.length > 130 ? clean.substring(0, 130) + '...' : clean;
+      snippet = openingSnippet(clean);
     }
 
     return highlightQuery(snippet, query);
@@ -480,11 +700,12 @@ window.Search = (function() {
     // 1. BrainDump Notes
     const noteMatches = braindump.filter(item => {
       const t = (item.title || '').toLowerCase();
-      const txt = stripHtml(item.text || '').toLowerCase();
+      const txt = stripHtml(item.text || '', isRichSearchNote(item)).toLowerCase();
       const folder = (item.folder || '').toLowerCase();
       const tags = (item.tags || []).join(' ').toLowerCase();
       const itemTexts = (Array.isArray(item.items) ? item.items.map(it => (it.text || '').toLowerCase()).join(' ') : '');
-      return t.includes(lowerQuery) || txt.includes(lowerQuery) || folder.includes(lowerQuery) || tags.includes(lowerQuery) || itemTexts.includes(lowerQuery);
+      return t.includes(lowerQuery) || txt.includes(lowerQuery) || folder.includes(lowerQuery) ||
+        noteFolderLabel(item.folder).toLowerCase().includes(lowerQuery) || tags.includes(lowerQuery) || itemTexts.includes(lowerQuery);
     });
 
     // 2. Habits
@@ -497,39 +718,40 @@ window.Search = (function() {
     // 3. Goals
     const goalMatches = goals.filter(item => {
       const t = (item.title || '').toLowerCase();
-      const desc = (item.description || '').toLowerCase();
+      const desc = goalDetailText(item.description).toLowerCase();
       const cat = (item.category || '').toLowerCase();
-      const pitfalls = (item.pitfalls || '').toLowerCase();
-      const milestones = (item.milestones || []).map(m => (m.text || m.title || '')).join(' ').toLowerCase();
-      return t.includes(lowerQuery) || desc.includes(lowerQuery) || cat.includes(lowerQuery) || pitfalls.includes(lowerQuery) || milestones.includes(lowerQuery);
+      return t.includes(lowerQuery) || desc.includes(lowerQuery) || cat.includes(lowerQuery) ||
+        goalCategoryLabel(item.category).toLowerCase().includes(lowerQuery) || matchesGoalOptionalDetail(item, lowerQuery);
     });
 
     // 4. Projects (Cross-entity aggregation of project goals, notes, and tasks)
     const projectMatches = [];
     goals.forEach(item => {
       const cat = (item.category || '').toLowerCase();
-      const t = (item.title || '').toLowerCase();
-      const desc = (item.description || '').toLowerCase();
-      const isProject = cat.includes('project') || t.includes('project') || item.pitfalls;
-      if (isProject && (t.includes(lowerQuery) || desc.includes(lowerQuery) || cat.includes(lowerQuery))) {
+      const titleLower = (item.title || '').toLowerCase();
+      const desc = goalDetailText(item.description).toLowerCase();
+      const isProject = cat.includes('project') || titleLower.includes('project') || goalDetailText(item.pitfalls);
+      const localizedCategory = goalCategoryLabel(item.category);
+      if (isProject && (titleLower.includes(lowerQuery) || desc.includes(lowerQuery) || cat.includes(lowerQuery) ||
+                        localizedCategory.toLowerCase().includes(lowerQuery) || matchesGoalOptionalDetail(item, lowerQuery))) {
         projectMatches.push({
           ...item,
           projectSource: 'goal',
-          displayCategory: item.category || t('search.project', 'Project')
+          displayCategory: localizedCategory || t('search.project', 'Project')
         });
       }
     });
 
     braindump.forEach(item => {
       const folder = (item.folder || '').toLowerCase();
-      const t = (item.title || '').toLowerCase();
-      const txt = stripHtml(item.text || '').toLowerCase();
+      const titleLower = (item.title || '').toLowerCase();
+      const txt = stripHtml(item.text || '', isRichSearchNote(item)).toLowerCase();
       const isProjectNote = folder.includes('project') || (item.tags || []).some(tg => tg.toLowerCase().includes('project'));
-      if (isProjectNote && (t.includes(lowerQuery) || txt.includes(lowerQuery))) {
+      if (isProjectNote && (titleLower.includes(lowerQuery) || txt.includes(lowerQuery))) {
         projectMatches.push({
           ...item,
           projectSource: 'note',
-          displayCategory: item.folder || t('search.filter_projects', 'Projects')
+          displayCategory: noteFolderLabel(item.folder) || t('search.filter_projects', 'Projects')
         });
       }
     });
@@ -540,7 +762,11 @@ window.Search = (function() {
       const desc = (item.description || '').toLowerCase();
       const cat = (item.category || '').toLowerCase();
       const prio = (item.priority || '').toLowerCase();
-      return t.includes(lowerQuery) || desc.includes(lowerQuery) || cat.includes(lowerQuery) || prio.includes(lowerQuery);
+      const categoryLabel = item.category && window.Tasks && typeof window.Tasks.getCategoryLabel === 'function'
+        ? window.Tasks.getCategoryLabel(item.category).toLowerCase() : '';
+      return t.includes(lowerQuery) || desc.includes(lowerQuery) || cat.includes(lowerQuery) ||
+        categoryLabel.includes(lowerQuery) || prio.includes(lowerQuery) ||
+        taskPriorityLabel(item.priority).toLowerCase().includes(lowerQuery);
     });
 
     // 6. Journal Entries
@@ -549,7 +775,9 @@ window.Search = (function() {
       const content = (item.content || '').toLowerCase();
       const tags = (item.tags || []).join(' ').toLowerCase();
       const mood = (item.mood || '').toLowerCase();
-      return t.includes(lowerQuery) || content.includes(lowerQuery) || tags.includes(lowerQuery) || mood.includes(lowerQuery);
+      return t.includes(lowerQuery) || content.includes(lowerQuery) || tags.includes(lowerQuery) ||
+        Boolean(findDisplayedJournalTag(item.tags, lowerQuery)) || mood.includes(lowerQuery) ||
+        journalMoodLabel(item.mood).toLowerCase().includes(lowerQuery);
     });
 
     // 7. Calendar Events
@@ -557,7 +785,8 @@ window.Search = (function() {
       const t = (item.title || '').toLowerCase();
       const notes = (item.notes || '').toLowerCase();
       const type = (item.type || '').toLowerCase();
-      return t.includes(lowerQuery) || notes.includes(lowerQuery) || type.includes(lowerQuery);
+      const typeLabel = calendarTypeLabel(item.type).toLowerCase();
+      return t.includes(lowerQuery) || notes.includes(lowerQuery) || type.includes(lowerQuery) || typeLabel.includes(lowerQuery);
     });
 
     const counts = {
@@ -605,7 +834,17 @@ window.Search = (function() {
     items.forEach((item, idx) => {
       if (idx === selectedResultIndex) {
         item.classList.add('keyboard-selected');
-        if (!keepInputFocus && typeof item.focus === 'function') {
+        if (keepInputFocus) {
+          const status = document.getElementById('search-selection-status');
+          const title = item.querySelector('.search-result-title');
+          if (status && title) {
+            status.textContent = t('search.selected_result', '{title}, result {position} of {total}', {
+              title: title.textContent,
+              position: idx + 1,
+              total: activeResultsFlat.length
+            });
+          }
+        } else if (typeof item.focus === 'function') {
           try {
             item.focus({ preventScroll: true });
           } catch (err) {
@@ -627,6 +866,7 @@ window.Search = (function() {
 
   function activateResult(result) {
     if (!result) return;
+    cancelPendingNoteOpen();
     const type = result.type;
     const item = result.item;
 
@@ -661,6 +901,10 @@ window.Search = (function() {
       ? window.App.getActiveSection()
       : null;
 
+    const historyState = window.history && window.history.state;
+    const sameSearchLayer = isActive && currentSection === targetSection &&
+      historyState && historyState.mj === 'layer' && historyState.id === 'search';
+
     if (isActive && targetSection && currentSection && targetSection !== currentSection) {
       close({ consumeOnly: true, restoreFocus: false });
       if (window.App && typeof window.App.navigate === 'function') {
@@ -673,12 +917,46 @@ window.Search = (function() {
       }
     }
 
+    if (result.isKeywordResult && targetSection === 'goals' && window.Goals &&
+        typeof window.Goals.revealKeywordGoal === 'function') {
+      window.Goals.revealKeywordGoal(item.id, Boolean(sameSearchLayer));
+    }
+
+    if (result.isKeywordResult && type === 'tasks' && window.Tasks &&
+        typeof window.Tasks.revealKeywordTask === 'function') {
+      window.Tasks.revealKeywordTask(item.id, Boolean(sameSearchLayer));
+    }
+
+    if (result.isKeywordResult && type === 'habits' && window.Progress &&
+        typeof window.Progress.revealKeywordHabit === 'function') {
+      window.Progress.revealKeywordHabit(item.id, Boolean(sameSearchLayer));
+    }
+
+    if (type === 'journal' && window.Journal && typeof window.Journal.revealEntry === 'function') {
+      window.Journal.revealEntry(item.id, Boolean(sameSearchLayer));
+    }
+
+    if (type === 'events' && window.Calendar && typeof window.Calendar.showEventDate === 'function') {
+      window.Calendar.showEventDate(item.date);
+      if (result.isKeywordResult && typeof window.Calendar.revealKeywordEvent === 'function') {
+        window.Calendar.revealKeywordEvent(item.id, Boolean(sameSearchLayer));
+      }
+    }
+
     if (openThoughtId && window.BrainDump && typeof window.BrainDump.openThoughtModal === 'function') {
-      setTimeout(() => window.BrainDump.openThoughtModal(openThoughtId), 120);
+      pendingNoteOpen = setTimeout(() => {
+        pendingNoteOpen = null;
+        if (!window.App || typeof window.App.getActiveSection !== 'function' ||
+            window.App.getActiveSection() !== targetSection) return;
+        window.BrainDump.openThoughtModal(openThoughtId);
+      }, 120);
     }
   }
 
-  async function performSearch(query) {
+  async function performSearch(request) {
+    if (!isCurrentSearch(request)) return;
+    const query = request.query;
+    clearSelectionStatus();
     const searchResults = document.getElementById('search-results');
     const aiToggle = document.getElementById('ai-search-toggle');
     if (!searchResults) return;
@@ -705,9 +983,16 @@ window.Search = (function() {
         </div>
       `;
       if (window.lucide) window.lucide.createIcons();
-      const aiItems = await window.AISearch.search(query);
+      let aiItems = [];
+      try {
+        aiItems = await window.AISearch.search(query);
+      } catch (err) {
+        // Fall through to keyword results if local inference fails.
+      }
+      if (!isCurrentSearch(request)) return;
+      clearSelectionStatus();
       if (aiItems && aiItems.length > 0) {
-        renderAiSearchResults(aiItems.map(a => a.rawItem), query);
+        renderAiSearchResults(aiItems, query, request);
         return;
       }
     }
@@ -737,6 +1022,8 @@ window.Search = (function() {
     activeResultsFlat = [];
     let html = '';
 
+    const keywordQuery = query.trim();
+    const lowerQuery = keywordQuery.toLowerCase();
     groups.forEach(group => {
       const matchCountLabel = group.items.length === 1 ? t('search.match_singular', 'match') : t('search.match_plural', 'matches');
       html += `
@@ -758,64 +1045,66 @@ window.Search = (function() {
 
         if (group.key === 'braindump') {
           titleRaw = item.title || t('search.untitled_note', 'Untitled Note');
-          if (item.type === 'checklist' && Array.isArray(item.items) && item.items.length > 0) {
-            const matchingItem = item.items.find(it => (it.text || '').toLowerCase().includes(lowerQuery));
-            snippetRaw = matchingItem ? matchingItem.text : item.items.map(it => it.text).join(' ');
-          } else {
-            snippetRaw = item.text || '';
-          }
-          if (item.folder) metaBadge = `<span class="search-meta-pill" dir="auto"><i data-lucide="folder" style="width:11px;height:11px;"></i> ${escapeHTML(item.folder)}</span>`;
+          snippetRaw = checklistSnippet(item, lowerQuery, item.text || '');
+          if (item.folder) metaBadge = `<span class="search-meta-pill search-wrap-pill" dir="auto"><i data-lucide="folder" style="width:11px;height:11px;"></i> <span class="search-wrap-label">${escapeHTML(noteFolderLabel(item.folder))}</span></span>`;
         } else if (group.key === 'habits') {
           titleRaw = item.name || t('search.habit', 'Habit');
           snippetRaw = item.streak ? t('search.streak_snippet', 'Current streak: {count} days', { count: item.streak }) : t('search.habit_snippet', 'Daily habit tracking');
           metaBadge = `<span class="search-meta-pill" style="color: #10B981;"><i data-lucide="check" style="width:11px;height:11px;"></i> ${t('search.habit', 'Habit')}</span>`;
         } else if (group.key === 'goals') {
           titleRaw = item.title || t('search.goal', 'Goal');
-          snippetRaw = item.description || item.pitfalls || '';
-          if (item.category) metaBadge = `<span class="search-meta-pill" dir="auto">${escapeHTML(item.category)}</span>`;
+          snippetRaw = goalDetailSnippet(item, lowerQuery);
+          if (item.category) metaBadge = `<span class="search-meta-pill search-wrap-pill" dir="auto"><span class="search-wrap-label">${escapeHTML(goalCategoryLabel(item.category))}</span></span>`;
         } else if (group.key === 'projects') {
           titleRaw = item.title || t('search.project', 'Project');
           snippetRaw = item.description || item.text || item.pitfalls || '';
-          metaBadge = `<span class="search-meta-pill" dir="auto" style="color: var(--accent-primary);"><i data-lucide="briefcase" style="width:11px;height:11px;"></i> ${escapeHTML(item.displayCategory || t('search.project', 'Project'))}</span>`;
+          if (item.projectSource === 'note') snippetRaw = checklistSnippet(item, lowerQuery, snippetRaw);
+          if (item.projectSource === 'goal') snippetRaw = goalDetailSnippet(item, lowerQuery);
+          metaBadge = `<span class="search-meta-pill search-wrap-pill" dir="auto" style="color: var(--accent-primary);"><i data-lucide="briefcase" style="width:11px;height:11px;"></i> <span class="search-wrap-label">${escapeHTML(item.displayCategory || t('search.project', 'Project'))}</span></span>`;
         } else if (group.key === 'tasks') {
           titleRaw = item.title || t('search.task', 'Task');
           snippetRaw = item.description || '';
           const prioColor = item.priority === 'high' ? 'var(--priority-high)' : (item.priority === 'low' ? 'var(--text-tertiary)' : 'var(--accent-primary)');
-          const priorityLabel = item.priority === 'high'
-            ? t('tasks.priority_high', 'High Priority')
-            : (item.priority === 'low'
-              ? t('tasks.priority_low', 'Low Priority')
-              : (item.priority === 'medium'
-                ? t('tasks.priority_medium', 'Medium Priority')
-                : t('search.task', 'Task')));
+          const priorityLabel = taskPriorityLabel(item.priority) || t('search.task', 'Task');
           metaBadge = `<span class="search-meta-pill" style="color: ${prioColor};">${escapeHTML(priorityLabel)}</span>`;
         } else if (group.key === 'journal') {
           titleRaw = item.title || t('search.journal_entry', 'Journal Entry');
           snippetRaw = item.content || '';
+          if (!(item.title || '').toLowerCase().includes(lowerQuery) && !snippetRaw.toLowerCase().includes(lowerQuery)) {
+            const matchingTag = findDisplayedJournalTag(item.tags, lowerQuery) ||
+              (item.tags || []).find(tag => typeof tag === 'string' && tag.toLowerCase().includes(lowerQuery));
+            if (matchingTag) snippetRaw = '#' + matchingTag;
+          }
           if (item.mood) {
-            const moodKey = ['great', 'good', 'okay', 'bad', 'awful'].includes(item.mood) ? `journal.mood_${item.mood}` : '';
-            const moodLabel = moodKey ? t(moodKey, item.mood) : item.mood;
+            const moodLabel = journalMoodLabel(item.mood);
             metaBadge = `<span class="search-meta-pill" dir="auto">${escapeHTML(moodLabel)}</span>`;
           }
         } else if (group.key === 'events') {
           titleRaw = item.title || t('search.event', 'Event');
           snippetRaw = item.notes || '';
-          if (item.date) metaBadge = `<span class="search-meta-pill">${escapeHTML(item.date)}</span>`;
+          if (item.date) {
+            const label = window.Calendar && typeof window.Calendar.getDateLabel === 'function'
+              ? window.Calendar.getDateLabel(item.date) || item.date : item.date;
+            metaBadge = `<span class="search-meta-pill" dir="auto">${escapeHTML(label)}</span>`;
+          }
         }
 
+        const noteResult = group.key === 'braindump' || (group.key === 'projects' && item.projectSource === 'note');
+        const snippetFormat = !noteResult || item.type === 'checklist' ? 'plain'
+          : isRichSearchNote(item) ? 'rich-note' : 'html';
         const flatIdx = activeResultsFlat.length;
-        activeResultsFlat.push({ type: group.key, item });
+        activeResultsFlat.push({ type: group.key, item, isKeywordResult: true });
 
         html += `
           <div class="search-result-item" data-flat-index="${flatIdx}" tabindex="0" role="button" style="padding: 0.65rem 0.85rem; cursor: pointer; border-radius: var(--radius-md); border: 1px solid transparent; transition: all var(--transition-fast);">
             <div style="display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 0.35rem 0.5rem; margin-bottom: 2px;">
-              <span class="search-result-title" style="font-weight: 600; font-size: 0.95rem; color: var(--text-primary); line-height: 1.3; min-width: 0; overflow-wrap: anywhere;" dir="auto">${highlightQuery(titleRaw, query)}</span>
-              <span style="display: inline-flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; flex-shrink: 0;">
+              <span class="search-result-title" style="font-weight: 600; font-size: 0.95rem; color: var(--text-primary); line-height: 1.3; min-width: 0; overflow-wrap: anywhere;" dir="auto">${highlightQuery(titleRaw, keywordQuery)}</span>
+              <span${((group.key === 'braindump' && item.folder) || (group.key === 'goals' && item.category) || group.key === 'projects') ? ' class="search-wrap-meta"' : ''} style="display: inline-flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; flex-shrink: 0;">
                 ${sampleBadgeHtml(item)}
                 ${metaBadge}
               </span>
             </div>
-            ${snippetRaw ? `<div class="search-result-snippet" style="font-size: 0.825rem; color: var(--text-secondary); line-height: 1.45;" dir="auto">${createSnippet(snippetRaw, query)}</div>` : ''}
+            ${snippetRaw ? `<div class="search-result-snippet" style="font-size: 0.825rem; color: var(--text-secondary); line-height: 1.45;" dir="auto">${createSnippet(snippetRaw, keywordQuery, snippetFormat)}</div>` : ''}
           </div>
         `;
       });
@@ -829,14 +1118,16 @@ window.Search = (function() {
     searchResults.innerHTML = html;
     if (window.lucide) window.lucide.createIcons();
     selectedResultIndex = -1;
-    bindResultCardInteractions(searchResults);
+    bindResultCardInteractions(searchResults, request);
   }
 
-  function bindResultCardInteractions(searchResults) {
+  function bindResultCardInteractions(searchResults, request) {
+    renderedSearch = request;
     if (!searchResults) return;
     const cardEls = searchResults.querySelectorAll('.search-result-item');
     cardEls.forEach(card => {
       function handleActivate() {
+        if (!isCurrentSearch(request)) return;
         const idx = parseInt(card.dataset.flatIndex, 10);
         if (!isNaN(idx) && activeResultsFlat[idx]) {
           activateResult(activeResultsFlat[idx]);
@@ -844,6 +1135,7 @@ window.Search = (function() {
       }
       // Tab and pointer focus must establish the same anchor as arrow navigation.
       card.addEventListener('focusin', () => {
+        if (!isCurrentSearch(request)) return;
         const idx = parseInt(card.dataset.flatIndex, 10);
         if (idx === selectedResultIndex || !activeResultsFlat[idx]) return;
         clearSelection();
@@ -885,7 +1177,7 @@ window.Search = (function() {
     }
   }
 
-  function renderAiSearchResults(items, query) {
+  function renderAiSearchResults(items, query, request) {
     const searchResults = document.getElementById('search-results');
     if (!searchResults) return;
 
@@ -902,8 +1194,12 @@ window.Search = (function() {
         <div style="display: flex; flex-direction: column; gap: 4px;">
     `;
 
-    items.forEach(item => {
-      const type = item.content !== undefined ? 'journal' : (item.text !== undefined ? 'braindump' : 'tasks');
+    items.forEach(({ rawItem: item, type: semanticType }) => {
+      const inferredType = item.content !== undefined ? 'journal' : (item.text !== undefined ? 'braindump' : 'tasks');
+      const type = semanticType === 'goal' ? 'goals'
+        : semanticType === 'task' ? 'tasks'
+        : (semanticType === 'braindump' || semanticType === 'journal') ? semanticType
+        : inferredType;
       const titleRaw = item.title || t('search.matched_note', 'Matched Note');
       const bodyRaw = item.content || item.text || item.description || '';
       const flatIdx = activeResultsFlat.length;
@@ -912,7 +1208,7 @@ window.Search = (function() {
       html += `
         <div class="search-result-item" data-flat-index="${flatIdx}" tabindex="0" role="button" style="padding: 0.65rem 0.85rem; cursor: pointer; border-radius: var(--radius-md); border: 1px solid transparent; transition: all var(--transition-fast);">
           <div class="search-result-title" style="font-weight: 600; font-size: 0.95rem; color: var(--text-primary); margin-bottom: 2px; overflow-wrap: anywhere;" dir="auto">${escapeHTML(titleRaw)}</div>
-          <div style="font-size: 0.825rem; color: var(--text-secondary); line-height: 1.45;" dir="auto">${createSnippet(bodyRaw, query)}</div>
+          <div class="search-result-snippet" style="font-size: 0.825rem; color: var(--text-secondary); line-height: 1.45;" dir="auto">${createSnippet(bodyRaw, query)}</div>
         </div>
       `;
     });
@@ -925,12 +1221,13 @@ window.Search = (function() {
     searchResults.innerHTML = html;
     if (window.lucide) window.lucide.createIcons();
     selectedResultIndex = -1;
-    bindResultCardInteractions(searchResults);
+    bindResultCardInteractions(searchResults, request);
   }
 
   return {
     init,
     open,
+    cancelPendingNoteOpen,
     close,
     search,
     setFilter,

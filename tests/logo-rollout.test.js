@@ -5,7 +5,7 @@
  * 3. index.html, privacy.html, and privacy-ar.html link new favicons and apple-touch-icon while keeping theme-color #2A59FF.
  * 4. #mobile-logo-btn, .sidebar-header .logo-badge, About badge, and welcome logo use assets/logo.png cleanly.
  * 5. css/mobile.css keeps #mobile-menu-btn hidden and #mobile-logo-btn 44px; .logo-badge img stays 34px.
- * 6. sw.js CACHE_NAME is my-journey-v115, ASSETS includes all web icon files, push icon/badge use ./assets/icon-192.png.
+ * 6. sw.js CACHE_NAME is my-journey-v595, ASSETS includes all web icon files, push icon/badge use ./assets/icon-192.png.
  * 7. Android adaptive icon background is #012154, adaptive XML intact, all densities and splash sizes present.
  * 8. Zero emojis across all modified files and this test file.
  */
@@ -115,9 +115,9 @@ test('5. CSS hides #mobile-menu-btn, enforces 44px on #mobile-logo-btn, and size
   assert.ok(badgeImg && badgeImg[0].includes('width: 34px') && badgeImg[0].includes('height: 34px'));
 });
 
-test('6. sw.js CACHE_NAME is my-journey-v115, precaches web icon assets, and uses PNG push icons', () => {
+test('6. sw.js CACHE_NAME is my-journey-v595, precaches web icon assets, and uses PNG push icons', () => {
   const sw = read('sw.js');
-  assert.ok(sw.includes("const CACHE_NAME = 'my-journey-v115';"), 'sw.js CACHE_NAME must be my-journey-v115');
+  assert.ok(sw.includes("const CACHE_NAME = 'my-journey-v595';"), 'sw.js CACHE_NAME must be my-journey-v595');
 
   const requiredAssets = [
     "'./assets/favicon.svg'",
