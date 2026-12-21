@@ -692,6 +692,30 @@ html[dir="rtl"] #event-form-panel #ev-notes:placeholder-shown {
 }
 .habit-cell.completed { background-color: var(--accent-success); }
 
+/* One-time confirmation on the exact control that recorded the check-in. */
+.motion-habit-confirmed {
+  position: relative;
+}
+
+.motion-habit-confirmed::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 2px var(--text-primary);
+  pointer-events: none;
+  animation: mjHabitConfirm 180ms var(--ease-out, ease-out) both;
+}
+
+@keyframes mjHabitConfirm {
+  from { opacity: 0.48; }
+  to { opacity: 0; }
+}
+
+
 /* Empty tracker cells follow live changes to the effective app theme. */
 #section-progress .habit-grid-container {
   --progress-habit-empty-bg: rgba(0,0,0,0.05);
@@ -1894,4 +1918,15 @@ html[dir="rtl"] #event-form-panel #ev-notes:placeholder-shown {
   background: var(--bg-secondary);
   box-shadow: var(--shadow-sm);
   font-weight: 600;
+}
+
+/* The detail is visible immediately. Only its text moves; controls and layout do not. */
+.task-details.motion-detail-reveal,
+.content-full.motion-detail-reveal > .journal-body-text {
+  animation: mjDetailReveal 140ms var(--ease-out, ease-out);
+}
+
+@keyframes mjDetailReveal {
+  from { transform: translateY(4px); }
+  to { transform: translateY(0); }
 }

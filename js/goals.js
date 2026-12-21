@@ -835,13 +835,30 @@ window.Goals = (function() {
     });
   }
 
+  const percentCounterOwners = new WeakMap();
+
+  function goalMotionIsReduced() {
+    return Boolean(window.App && typeof window.App.prefersReducedMotion === 'function' && window.App.prefersReducedMotion());
+  }
+
   function animatePercentCounter(element, start, end, duration) {
-    if (start === end) {
+    // A reversal before the first frame can start at the already-correct value.
+    // It still needs to stop the previous counter from writing its stale target.
+    if (start === end || goalMotionIsReduced()) {
+      percentCounterOwners.delete(element);
       element.textContent = `${end}%`;
       return;
     }
+    const owner = {};
+    percentCounterOwners.set(element, owner);
     const startTime = performance.now();
     function tick(currentTime) {
+      if (percentCounterOwners.get(element) !== owner) return;
+      if (goalMotionIsReduced()) {
+        element.textContent = `${end}%`;
+        percentCounterOwners.delete(element);
+        return;
+      }
       const elapsed = currentTime - startTime;
       const progress = Math.min(elapsed / duration, 1);
       // Quintic ease out for silky smooth feel
@@ -852,6 +869,7 @@ window.Goals = (function() {
         requestAnimationFrame(tick);
       } else {
         element.textContent = `${end}%`;
+        percentCounterOwners.delete(element);
       }
     }
     requestAnimationFrame(tick);

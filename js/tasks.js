@@ -502,6 +502,7 @@ window.Tasks = (function() {
       if (!details) return false;
       const willOpen = details.style.display === 'none';
       details.style.display = willOpen ? 'block' : 'none';
+      details.classList.toggle('motion-detail-reveal', willOpen);
       if (typeof taskCard.setAttribute === 'function') {
         taskCard.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
       }

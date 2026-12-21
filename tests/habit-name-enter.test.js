@@ -55,6 +55,12 @@ test('Habit Name uses normal Save for plain Enter without stealing other keys', 
   assert.equal(enter({ keyCode: 229 }), false);
   assert.equal(enter({ cancelable: false }), false);
   assert.equal(enter({ target: swatch }), false);
+  for (const cls of ['habit-toggle-today-btn', 'habit-cell', 'delete-habit-btn']) {
+    const target = { classList: { contains: name => name === cls } };
+    assert.equal(enter({ target }), false, `${cls}: initial Enter stays native`);
+    assert.equal(enter({ target, key: ' ', repeat: true }), false, `${cls}: Space stays native`);
+    assert.equal(enter({ target, repeat: true }), cls !== 'delete-habit-btn', `${cls}: repeat guard is scoped`);
+  }
   assert.deepEqual(saved, []);
   swatch.classList = { contains: () => false };
   listeners.click({ target: swatch });

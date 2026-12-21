@@ -2560,11 +2560,15 @@ body[data-contrast="high"][data-theme="dark"] {
   .qc-add-btn,
   .mobile-group-items:not(.collapsed),
   .item-new-appear,
+  .motion-habit-confirmed::after,
+  .task-details.motion-detail-reveal,
+  .content-full.motion-detail-reveal > .journal-body-text,
   ::view-transition-group(*),
   ::view-transition-old(*),
   ::view-transition-new(*),
   .braindump-keep-bar,
   .checklist-ticked-toggle .checklist-ticked-chevron,
+  .checklist-ticked-toggle .motion-checklist-chevron,
   #modal-view-braindump .braindump-checklist-item,
   .mobile-create-menu,
   .mobile-create-scrim,
@@ -2620,6 +2624,9 @@ body[data-contrast="high"][data-theme="dark"] {
 [data-reduced-motion="true"] .qc-add-btn,
 [data-reduced-motion="true"] .mobile-group-items:not(.collapsed),
 [data-reduced-motion="true"] .item-new-appear,
+[data-reduced-motion="true"] .motion-habit-confirmed::after,
+[data-reduced-motion="true"] .task-details.motion-detail-reveal,
+[data-reduced-motion="true"] .content-full.motion-detail-reveal > .journal-body-text,
 [data-reduced-motion="true"]::view-transition-group(*),
 [data-reduced-motion="true"]::view-transition-old(*),
 [data-reduced-motion="true"]::view-transition-new(*),
@@ -3698,16 +3705,32 @@ html[dir="rtl"] #habit-form-panel #habit-name:placeholder-shown {
   text-align: start;
 }
 
-.checklist-ticked-toggle .checklist-ticked-chevron {
-  transition: transform 150ms ease;
+.checklist-ticked-toggle {
+  --checklist-closed-angle: -90deg;
+}
+
+[dir="rtl"] .checklist-ticked-toggle {
+  --checklist-closed-angle: 90deg;
 }
 
 .checklist-ticked-toggle[aria-expanded="false"] .checklist-ticked-chevron {
-  transform: rotate(-90deg);
+  transform: rotate(var(--checklist-closed-angle));
 }
 
-[dir="rtl"] .checklist-ticked-toggle[aria-expanded="false"] .checklist-ticked-chevron {
-  transform: rotate(90deg);
+.checklist-ticked-toggle .motion-checklist-chevron {
+  --checklist-turn-from: var(--checklist-closed-angle);
+  --checklist-turn-to: 0deg;
+  animation: mjChecklistTurn 150ms var(--ease-out, ease-out);
+}
+
+.checklist-ticked-toggle[aria-expanded="false"] .motion-checklist-chevron {
+  --checklist-turn-from: 0deg;
+  --checklist-turn-to: var(--checklist-closed-angle);
+}
+
+@keyframes mjChecklistTurn {
+  from { transform: rotate(var(--checklist-turn-from)); }
+  to { transform: rotate(var(--checklist-turn-to)); }
 }
 
 .bd-check-preview {
@@ -3818,6 +3841,10 @@ html[dir="rtl"] #habit-form-panel #habit-name:placeholder-shown {
   color: inherit;
   opacity: 0.8;
   font-size: 0.9rem;
+}
+
+[data-reduced-motion="true"] .checklist-ticked-toggle .motion-checklist-chevron {
+  animation: none !important;
 }
 
 [data-reduced-motion="true"] .checklist-ticked-toggle .checklist-ticked-chevron,

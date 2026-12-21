@@ -380,6 +380,19 @@ test('renderModalChecklist uses growing textareas, unticked first, and no reorde
   assert.equal(ui.chk.querySelector('#modal-add-checklist-item') != null, true);
 });
 
+test('only the Completed items button cancels repeated Enter', () => {
+  const ui = loadChecklistApp();
+  for (const cls of ['checklist-ticked-toggle', 'checklist-item-check']) {
+    const button = makeElement('button');
+    button.setAttribute('class', cls);
+    ui.modal.appendChild(button);
+    assert.equal(ui.emit(button, 'keydown', { key: 'Enter', repeat: false }).defaultPrevented, false);
+    assert.equal(ui.emit(button, 'keydown', { key: ' ', repeat: true }).defaultPrevented, false);
+    assert.equal(ui.emit(button, 'keydown', { key: 'Enter', repeat: true }).defaultPrevented,
+      cls === 'checklist-ticked-toggle');
+  }
+});
+
 test('the checklist container is not its own scroller', () => {
   const html = read('index.html');
   const inline = html.match(/id="view-braindump-checklist-container"[^>]*>/)[0];
@@ -729,8 +742,8 @@ test('new checklist i18n keys exist in both catalogs with Arabic text', () => {
   });
 });
 
-test('sw.js CACHE_NAME is my-journey-v595', () => {
+test('sw.js CACHE_NAME is my-journey-v596', () => {
   const sw = read('sw.js');
   const match = sw.match(/const CACHE_NAME = '([^']+)'/);
-  assert.equal(match[1], 'my-journey-v595');
+  assert.equal(match[1], 'my-journey-v596');
 });

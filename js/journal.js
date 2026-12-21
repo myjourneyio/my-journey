@@ -234,6 +234,7 @@ window.Journal = (function() {
       disclosure.setAttribute('aria-expanded', String(expand));
       contentPreview.style.display = expand ? 'none' : 'block';
       contentFull.style.display = expand ? 'block' : 'none';
+      contentFull.classList.toggle('motion-detail-reveal', expand);
       if (expand) {
 
         // Load related notes
@@ -995,7 +996,7 @@ window.Journal = (function() {
             <div class="content-preview" dir="auto" style="color: var(--text-secondary); white-space: pre-wrap; overflow-wrap: break-word; line-height: 1.6;">${formattedPreview}</div>
             <div class="content-full" id="${detailsId}" dir="auto" style="display: none; margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--border);">
               <div class="journal-summary-container" style="display: none;"></div>
-              <div style="white-space: pre-wrap; overflow-wrap: break-word; line-height: 1.6; margin-bottom: 1.5rem;">${formattedFull}</div>
+              <div class="journal-body-text" style="white-space: pre-wrap; overflow-wrap: break-word; line-height: 1.6; margin-bottom: 1.5rem;">${formattedFull}</div>
               <div class="journal-expanded-actions" style="display: flex; gap: 0.5rem; margin-bottom: 1.5rem; flex-wrap: wrap;">
                 <button class="btn btn-secondary btn-sm journal-summarize-btn"><i data-lucide="sparkles"></i> ${t('braindump.summarize', 'Summarize')}</button>
                 <button class="btn btn-secondary btn-sm share-journal-btn"><i data-lucide="share-2"></i> ${t('braindump.share_card', 'Share as card')}</button>

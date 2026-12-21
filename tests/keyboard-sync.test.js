@@ -704,9 +704,9 @@ describe('Keyboard-synced note footer and editor', () => {
     assert.equal(h.modal.classList.contains('active'), false);
   });
 
-  test('sw.js CACHE_NAME is bumped to my-journey-v595 and touched files contain zero emojis', () => {
+  test('sw.js CACHE_NAME is bumped to my-journey-v596 and touched files contain zero emojis', () => {
     const sw = readRel('sw.js');
-    assert.match(sw, /const\s+CACHE_NAME\s*=\s*'my-journey-v595'/);
+    assert.match(sw, /const\s+CACHE_NAME\s*=\s*'my-journey-v596'/);
     const emojiRegex = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
     [
       'android/app/src/main/java/com/myjourney/app/MainActivity.java',

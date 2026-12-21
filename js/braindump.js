@@ -1980,6 +1980,21 @@ window.BrainDump = (function() {
         }
       });
     }
+    if (focus && focus.which === 'ticked-toggle' &&
+        !(window.App && typeof window.App.prefersReducedMotion === 'function' && window.App.prefersReducedMotion())) {
+      const chevron = chkContainer.querySelector('.checklist-ticked-chevron');
+      if (chevron) {
+        chevron.classList.add('motion-checklist-chevron');
+        const finish = event => {
+          if (event.animationName !== 'mjChecklistTurn') return;
+          chevron.classList.remove('motion-checklist-chevron');
+          chevron.removeEventListener('animationend', finish);
+          chevron.removeEventListener('animationcancel', finish);
+        };
+        chevron.addEventListener('animationend', finish);
+        chevron.addEventListener('animationcancel', finish);
+      }
+    }
     focusChecklistControl(chkContainer, focus);
     revealCreatedChecklistRow(modal, chkContainer, focus);
   }
@@ -3893,6 +3908,12 @@ window.BrainDump = (function() {
 
       viewModal.addEventListener('keydown', function(e) {
         if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+        // Leave native button activation intact, but not repeats after a checklist redraw.
+        if (e.key === 'Enter' && e.repeat && e.target && e.target.classList &&
+            e.target.classList.contains('checklist-ticked-toggle')) {
+          e.preventDefault();
+          return;
+        }
         const onInput = e.target && e.target.classList && e.target.classList.contains('checklist-item-input');
         const onHandle = e.target && e.target.classList && e.target.classList.contains('checklist-drag-handle');
         if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.altKey && (onInput || onHandle)) {

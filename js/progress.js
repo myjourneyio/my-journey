@@ -255,6 +255,12 @@ window.Progress = (function() {
     }
 
     container.addEventListener('keydown', function(e) {
+      // Renders replace these buttons; cancel native repeat on the focused replacement too.
+      if (e.key === 'Enter' && e.repeat && e.target.classList &&
+          (e.target.classList.contains('habit-toggle-today-btn') || e.target.classList.contains('habit-cell'))) {
+        e.preventDefault();
+        return;
+      }
       if (e.target.id !== 'habit-name' || e.key !== 'Enter' || e.defaultPrevented ||
           !e.cancelable || e.isComposing || e.keyCode === 229 || e.repeat ||
           e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
@@ -314,9 +320,8 @@ window.Progress = (function() {
       if (toggleTodayBtn) {
         const habitId = toggleTodayBtn.dataset ? toggleTodayBtn.dataset.habitId : toggleTodayBtn.getAttribute('data-habit-id');
         const localTodayStr = getLocalDateString(new Date());
-        if (habitId && localTodayStr && toggleHabitDate(habitId, localTodayStr)) {
-          renderAfterHabitToggle(toggleTodayBtn, habitId);
-        }
+        const result = toggleHabitDate(habitId, localTodayStr);
+        if (result) renderAfterHabitToggle(toggleTodayBtn, habitId, result.isNowCompleted);
         return;
       }
       if (e.target.classList.contains('habit-cell')) {
@@ -343,7 +348,7 @@ window.Progress = (function() {
         }
         
         // Render without heavy ViewTransition to keep it snappy
-        renderAfterHabitToggle(cell, habitId);
+        renderAfterHabitToggle(cell, habitId, result.isNowCompleted);
       }
       if (e.target.closest('.share-challenge-btn')) {
         const id = e.target.closest('.habit-item').dataset.id;
@@ -470,7 +475,7 @@ window.Progress = (function() {
     }
   }
 
-  function renderAfterHabitToggle(button, habitId) {
+  function renderAfterHabitToggle(button, habitId, isNowCompleted) {
     const restoreFocus = document.activeElement === button;
     const date = button.dataset.date;
     const offsets = new Map();
@@ -482,11 +487,25 @@ window.Progress = (function() {
 
     container.querySelectorAll('.habit-grid-container').forEach(grid => {
       const id = grid.dataset.id;
-      if (restoreFocus && id === habitId) {
+      if ((restoreFocus || isNowCompleted) && id === habitId) {
         const target = date
           ? Array.from(grid.querySelectorAll('.habit-cell')).find(cell => cell.dataset.date === date)
           : grid.closest('.habit-item').querySelector('.habit-toggle-today-btn');
-        if (target) target.focus({ preventScroll: true });
+        if (target) {
+          if (restoreFocus) target.focus({ preventScroll: true });
+          if (isNowCompleted && target.getAttribute('aria-pressed') === 'true' &&
+              !(window.App && typeof window.App.prefersReducedMotion === 'function' && window.App.prefersReducedMotion())) {
+            target.classList.add('motion-habit-confirmed');
+            const finish = event => {
+              if (event.animationName !== 'mjHabitConfirm') return;
+              target.classList.remove('motion-habit-confirmed');
+              target.removeEventListener('animationend', finish);
+              target.removeEventListener('animationcancel', finish);
+            };
+            target.addEventListener('animationend', finish);
+            target.addEventListener('animationcancel', finish);
+          }
+        }
       }
       if (offsets.has(id)) grid.scrollLeft = offsets.get(id);
     });
