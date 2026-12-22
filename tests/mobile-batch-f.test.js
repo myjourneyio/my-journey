@@ -7,7 +7,7 @@
  * 5. Scroll-row items in mobile.css 44px list keep flex-shrink: 0 / flex: 0 0 auto.
  * 6. js/boot.js purges/unregisters SW on native Capacitor with sessionStorage guard.
  * 7. js/reminders.js testMobilePushReadiness uses getRegistration() instead of ready.
- * 8. sw.js CACHE_NAME is bumped to my-journey-v596.
+ * 8. sw.js CACHE_NAME is bumped to my-journey-v597.
  */
 
 const { test } = require('node:test');
@@ -176,7 +176,7 @@ test('7. js/reminders.js testMobilePushReadiness uses getRegistration() instead 
   assert.ok(!fnMatch[0].includes('serviceWorker.ready'), 'must not await serviceWorker.ready');
 });
 
-test('8. sw.js CACHE_NAME is bumped to my-journey-v596', () => {
+test('8. sw.js CACHE_NAME is bumped to my-journey-v597', () => {
   const sw = read('sw.js');
-  assert.ok(sw.includes("const CACHE_NAME = 'my-journey-v596';"), 'sw.js CACHE_NAME must be my-journey-v596');
+  assert.ok(sw.includes("const CACHE_NAME = 'my-journey-v597';"), 'sw.js CACHE_NAME must be my-journey-v597');
 });

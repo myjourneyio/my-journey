@@ -515,8 +515,11 @@ window.Tasks = (function() {
         // Native Space activation sends a zero-detail click before change.
         keyboardCheckbox = e.detail === 0 && document.activeElement === e.target ? e.target : null;
       }
-      if (e.target.closest('#export-tasks-csv-btn')) {
+      const csvExport = e.target.closest('#export-tasks-csv-btn');
+      if (csvExport) {
+        if (window.App && window.App.completeSecondaryOption) window.App.completeSecondaryOption(csvExport);
         if (window.Backup) window.Backup.exportTasksCSV();
+        return;
       }
       const emptyAdd = e.target.closest('.empty-state-cta[data-empty-action="add-task"]');
       if (e.target.closest('#add-task-btn') || emptyAdd) {
@@ -827,16 +830,20 @@ window.Tasks = (function() {
     const todayStr = getLocalDateStr();
 
     let html = `
-      <div class="section-header">
+      <div class="section-header secondary-options-header">
         <h2 class="section-title">${t('tasks.title')}</h2>
         <div style="display: flex; gap: 0.5rem; align-items: center;">
-          ${tasks.length > 0 ? `
-          <button id="export-tasks-csv-btn" class="btn btn-secondary btn-sm" title="${window.escapeHTML(t('tasks.export_csv', 'Export CSV'))}" style="display: inline-flex; align-items: center; gap: 0.4rem;">
-            <i data-lucide="download" style="width: 14px; height: 14px;"></i>
-            <span>${t('tasks.export_csv')}</span>
-          </button>
-          ` : ''}
           <button id="add-task-btn" class="btn btn-primary">${t('tasks.add_task')}</button>
+          ${tasks.length > 0 ? `
+          <details class="secondary-options secondary-options-page">
+            <summary aria-label="${window.escapeHTML(t('tasks.page_options', 'Task options'))}">${window.escapeHTML(t('common.page_options', 'Options'))}</summary>
+            <div class="secondary-options-panel">
+              <strong>${window.escapeHTML(t('tasks.page_options', 'Task options'))}</strong>
+              <button type="button" id="export-tasks-csv-btn">${window.escapeHTML(t('common.export_spreadsheet', 'Export spreadsheet (CSV)'))}</button>
+              <small>${window.escapeHTML(t('common.export_settings_hint', 'Also in Settings: Data & Backup.'))}</small>
+            </div>
+          </details>
+          ` : ''}
         </div>
       </div>
 

@@ -1390,5 +1390,9 @@
   "permissions.notifications_title": "الإشعارات",
   "permissions.notifications_body": "تُستخدم لتذكيرات العادات والمهام ومواعيد الأهداف. يمكنك تغيير ذلك لاحقا من الإعدادات.",
   "permissions.allow": "السماح",
-  "permissions.not_now": "ليس الآن"
+  "permissions.not_now": "ليس الآن",
+  "common.page_options": "خيارات",
+  "common.export_spreadsheet": "تصدير كجدول بيانات (CSV)",
+  "common.export_settings_hint": "متاح أيضًا في الإعدادات: البيانات والنسخ الاحتياطي.",
+  "tasks.page_options": "خيارات المهام"
 }

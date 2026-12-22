@@ -1604,7 +1604,7 @@ test('Batch I: a real blur to a non-input closes the keyboard chrome after the d
 
 test('Batch I: sw.js CACHE_NAME is bumped', () => {
   const sw = readRel('sw.js');
-  assert.match(sw, /const CACHE_NAME = 'my-journey-v596';/);
+  assert.match(sw, /const CACHE_NAME = 'my-journey-v597';/);
 });
 
 test('Batch I: no emojis in changed sources', () => {

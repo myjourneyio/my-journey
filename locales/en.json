@@ -1390,5 +1390,9 @@
   "permissions.notifications_title": "Notifications",
   "permissions.notifications_body": "Used for reminders about habits, tasks, and goal deadlines. You can change this later in Settings.",
   "permissions.allow": "Allow",
-  "permissions.not_now": "Not now"
+  "permissions.not_now": "Not now",
+  "common.page_options": "Options",
+  "common.export_spreadsheet": "Export spreadsheet (CSV)",
+  "common.export_settings_hint": "Also in Settings: Data & Backup.",
+  "tasks.page_options": "Task options"
 }

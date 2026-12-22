@@ -5431,3 +5431,73 @@ html[lang="ar"][dir="rtl"] .braindump-keep-composer[data-composer-type="checklis
 .braindump-keep-composer #quick-folder-dropdown-container .custom-folder-trigger {
   min-height: 44px;
 }
+
+/* Less frequent Tasks actions (native disclosure + ordinary buttons). */
+.secondary-options { position: relative; }
+.secondary-options > summary {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: .85rem;
+  font-weight: 600;
+  list-style: none;
+}
+.secondary-options > summary::-webkit-details-marker { display: none; }
+.secondary-options-panel {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 6px);
+  right: 0;
+  box-sizing: border-box;
+  width: 246px;
+  max-width: calc(100vw - 24px);
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+  box-shadow: 0 5px 24px rgba(0, 0, 0, .15);
+  overflow-y: auto;
+  color: var(--text-primary);
+  cursor: auto;
+}
+[dir="rtl"] .secondary-options-panel { right: auto; left: 0; }
+.secondary-options-panel strong, .secondary-options-panel small { display: block; color: var(--text-secondary); padding: 4px 0; }
+.secondary-options-panel > button {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 7px 3px;
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--border);
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  text-align: start;
+}
+.secondary-options-panel > small { border-top: 1px solid var(--border); }
+@media (max-width: 768px) {
+  #section-tasks > .section-header.secondary-options-header {
+    position: relative;
+    z-index: 25;
+    display: flex;
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: flex-start;
+    gap: .5rem !important;
+  }
+  #section-tasks > .secondary-options-header > div { width: auto !important; }
+  .secondary-options-header .section-title { margin-block: 0; }
+  .secondary-options-page { position: static; }
+  .secondary-options-page .secondary-options-panel { top: 100%; left: 0; right: auto; }
+  [dir="rtl"] .secondary-options-page .secondary-options-panel { left: auto; right: 0; }
+}

@@ -322,9 +322,9 @@ describe('AI Gateway Burst Rate Limiting', () => {
   });
 
   // ---- 5. Service Worker Cache Version Check ----
-  test('service worker cache is bumped to my-journey-v596', () => {
+  test('service worker cache is bumped to my-journey-v597', () => {
     const sw = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
-    assert.ok(sw.includes("const CACHE_NAME = 'my-journey-v596';"), 'sw.js must define CACHE_NAME as my-journey-v596');
+    assert.ok(sw.includes("const CACHE_NAME = 'my-journey-v597';"), 'sw.js must define CACHE_NAME as my-journey-v597');
   });
 
 });

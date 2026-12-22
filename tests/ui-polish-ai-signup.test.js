@@ -734,7 +734,7 @@ describe('4. No AI credits if not signed up ("Sign up to try this feature")', ()
     assert.equal(authToasts[0].type, 'warning');
   });
 
-  test('4-catalog i18n parity, zero emojis in changed files/locales, and sw.js CACHE_NAME is my-journey-v596', () => {
+  test('4-catalog i18n parity, zero emojis in changed files/locales, and sw.js CACHE_NAME is my-journey-v597', () => {
     const enJson = JSON.parse(readRel('locales/en.json'));
     const arJson = JSON.parse(readRel('locales/ar.json'));
     const i18nSrc = readRel('js/i18n.js');
@@ -781,6 +781,6 @@ describe('4. No AI credits if not signed up ("Sign up to try this feature")', ()
     }
 
     const swSrc = readRel('sw.js');
-    assert.ok(swSrc.includes("const CACHE_NAME = 'my-journey-v596';"));
+    assert.ok(swSrc.includes("const CACHE_NAME = 'my-journey-v597';"));
   });
 });

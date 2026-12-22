@@ -1520,9 +1520,9 @@ describe('Batch J4: Notes Bin (mj_braindump_bin)', () => {
     });
   });
 
-  test('13. Service worker CACHE_NAME is bumped to my-journey-v596', () => {
+  test('13. Service worker CACHE_NAME is bumped to my-journey-v597', () => {
     const sw = readRel('sw.js');
-    assert.match(sw, /const\s+CACHE_NAME\s*=\s*'my-journey-v596'/);
+    assert.match(sw, /const\s+CACHE_NAME\s*=\s*'my-journey-v597'/);
   });
 
   test('14. Bin Undo toast uses common.undo (localized in Arabic) and moveToBin failure uses braindump.bin_write_failed', async () => {

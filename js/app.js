@@ -50,7 +50,66 @@ window.App = (function() {
     return prefersReducedMotion() ? 'auto' : 'smooth';
   }
 
+  function completeSecondaryOption(button) {
+    const details = button && button.closest('#section-tasks .secondary-options[open]');
+    if (!details) return;
+    if (details.contains(document.activeElement)) details.querySelector('summary').focus();
+    details.open = false;
+  }
+
+  let secondaryOptionsBound = false;
+  function bindSecondaryOptions() {
+    if (secondaryOptionsBound) return;
+    secondaryOptionsBound = true;
+    const selector = '#section-tasks .secondary-options[open]';
+    function align(details) {
+      const panel = details.querySelector('.secondary-options-panel');
+      if (!panel || !details.open || !details.getClientRects().length) return;
+      panel.style.transform = '';
+      panel.style.maxHeight = '';
+      const viewport = window.visualViewport;
+      const insetTop = viewport ? viewport.offsetTop : 0;
+      const visibleHeight = viewport ? viewport.height : document.documentElement.clientHeight;
+      const bottomBar = document.getElementById('mobile-tab-bar');
+      const bottom = bottomBar && bottomBar.offsetHeight ? bottomBar.getBoundingClientRect().top : insetTop + visibleHeight;
+      const limit = document.documentElement.clientWidth;
+      const trigger = details.querySelector('summary').getBoundingClientRect();
+      const topEdge = insetTop + 12;
+      const bottomEdge = Math.min(bottom, insetTop + visibleHeight) - 12;
+      const rect = panel.getBoundingClientRect();
+      const above = trigger.top - topEdge - 6;
+      const below = bottomEdge - rect.top;
+      const flip = rect.bottom > bottomEdge && above > below;
+      const space = flip ? above : below;
+      if (space >= 48 && rect.height > space) panel.style.maxHeight = space + 'px';
+      const dx = Math.max(0, 12 - rect.left) - Math.max(0, rect.right - limit + 12);
+      const dy = flip ? trigger.top - 6 - rect.top - panel.offsetHeight : 0;
+      if (dx || dy) panel.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+    }
+    document.addEventListener('toggle', event => {
+      const el = event.target;
+      if (!el.matches || !el.matches(selector)) return;
+      align(el);
+    }, true);
+    document.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || event.defaultPrevented || !event.target.closest) return;
+      const details = event.target.closest(selector);
+      if (!details) return;
+      event.preventDefault();
+      event.stopPropagation();
+      completeSecondaryOption(event.target);
+    }, true);
+    document.addEventListener('click', event => {
+      const target = event.target;
+      Array.from(document.querySelectorAll(selector)).forEach(details => {
+        if (!details.contains(target)) details.open = false;
+      });
+    });
+    window.addEventListener('resize', () => Array.from(document.querySelectorAll(selector)).forEach(align));
+  }
+
   async function init() {
+    bindSecondaryOptions();
     // Theme.init() is called by Auth before App.init(), so skip it here
     if (window.StarterContent && typeof window.StarterContent.init === 'function') {
       try {
@@ -1789,6 +1848,7 @@ window.App = (function() {
     openModal,
     closeModal,
     confirmDelete,
+    completeSecondaryOption,
     animateListTransition,
     revealTextareaOnKeyboard,
     getActiveSection,
