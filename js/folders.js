@@ -6,26 +6,55 @@ window.Folders = (function() {
   const STORAGE_KEY = 'mj_folders';
   const DEFAULT_FOLDERS = ['Ideas', 'Work', 'Personal'];
 
-  function getFolders() {
+  function readLocalStorageFolders() {
     try {
+      if (typeof localStorage === 'undefined' || !localStorage) return null;
       const data = localStorage.getItem(STORAGE_KEY);
-      if (data) {
+      if (data !== null) {
         const parsed = JSON.parse(data);
-        if (Array.isArray(parsed)) return parsed;
+        if (Array.isArray(parsed)) return parsed.slice();
       }
     } catch (e) {
       console.warn('Failed to parse folders:', e);
     }
+    return null;
+  }
+
+  function getFolders() {
+    const storage = typeof window !== 'undefined' ? window.MJStorage : null;
+    if (storage && typeof storage.hasData === 'function') {
+      if (storage.hasData(STORAGE_KEY)) {
+        const stored = storage.getData(STORAGE_KEY);
+        if (Array.isArray(stored)) return stored.slice();
+      }
+      // Wait for initial IndexedDB hydration before persisting defaults over a stored list.
+      if (typeof storage.isReady === 'function' && !storage.isReady()) {
+        return DEFAULT_FOLDERS.slice();
+      }
+    } else {
+      const parsed = readLocalStorageFolders();
+      if (parsed !== null) return parsed;
+    }
     // Set default initial folders
-    saveFolders(DEFAULT_FOLDERS);
-    return DEFAULT_FOLDERS;
+    const defaults = DEFAULT_FOLDERS.slice();
+    saveFolders(defaults);
+    return defaults;
   }
 
   function saveFolders(folders) {
+    const list = Array.isArray(folders) ? folders.slice() : [];
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(folders));
-      if (window.Auth && window.Auth.getUser && window.Auth.getUser()) {
-        window.Auth.syncSetData(STORAGE_KEY, folders);
+      const storage = typeof window !== 'undefined' ? window.MJStorage : null;
+      const hasStorageWrite = Boolean(storage && typeof storage.setData === 'function');
+      if (hasStorageWrite) {
+        storage.setData(STORAGE_KEY, list);
+      }
+      const hasRealStorage = Boolean(hasStorageWrite && typeof storage.hasData === 'function');
+      if (!hasRealStorage && typeof localStorage !== 'undefined' && localStorage) {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+      }
+      if (!hasStorageWrite && window.Auth && window.Auth.getUser && window.Auth.getUser()) {
+        window.Auth.syncSetData(STORAGE_KEY, list);
       }
     } catch (e) {
       console.error('Failed to save folders:', e);

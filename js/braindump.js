@@ -2845,6 +2845,11 @@ window.BrainDump = (function() {
       }
       if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
         window.addEventListener('pagehide', handlePageLeave);
+        window.addEventListener('storage:ready', function() {
+          if (container && container.classList && container.classList.contains('active')) {
+            render();
+          }
+        });
         window.addEventListener('mj:data-changed', function(e) {
           if (container && !isInternalUpdate && e && e.detail && e.detail.key === 'mj_braindump_bin') {
             render();
