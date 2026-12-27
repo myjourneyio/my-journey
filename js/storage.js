@@ -170,6 +170,8 @@ window.MJStorage = (function() {
 
   // In-memory cache for synchronous, zero-latency reads
   const cache = {};
+  const presentKeys = new Set();
+  const dirtyBeforeReady = new Set();
   let dbInstance = null;
   let isDbReady = false;
   let readyResolve = null;
@@ -179,8 +181,15 @@ window.MJStorage = (function() {
   LOCAL_COLLECTION_KEYS.forEach(key => {
     try {
       const val = localStorage.getItem(key);
-      cache[key] = val ? JSON.parse(val) : [];
-      if (!Array.isArray(cache[key])) cache[key] = [];
+      if (val !== null) {
+        const parsed = JSON.parse(val);
+        if (Array.isArray(parsed)) {
+          cache[key] = parsed;
+          presentKeys.add(key);
+          return;
+        }
+      }
+      cache[key] = [];
     } catch (e) {
       cache[key] = [];
     }
@@ -303,9 +312,20 @@ window.MJStorage = (function() {
 
         if (storedCollections && storedCollections.length > 0) {
           // IndexedDB already has records: hydrate in-memory cache
-          storedCollections.forEach(record => {
+          const seenKeys = new Set();
+          for (const record of storedCollections) {
             if (record && record.key && Array.isArray(record.data)) {
+              seenKeys.add(record.key);
+              if (dirtyBeforeReady.has(record.key)) {
+                await idbPut('collections', {
+                  key: record.key,
+                  data: cache[record.key] || [],
+                  updatedAt: new Date().toISOString()
+                });
+                continue;
+              }
               cache[record.key] = record.data;
+              presentKeys.add(record.key);
               // Mirror to localStorage as safety copy
               try {
                 localStorage.setItem(record.key, JSON.stringify(record.data));
@@ -313,10 +333,21 @@ window.MJStorage = (function() {
                 // Ignore QuotaExceededError in localStorage, IndexedDB is primary
               }
             }
-          });
+          }
+          for (const key of LOCAL_COLLECTION_KEYS) {
+            if (!seenKeys.has(key) && (dirtyBeforeReady.has(key) || (key === 'mj_folders' && presentKeys.has(key)))) {
+              await idbPut('collections', {
+                key: key,
+                data: cache[key] || [],
+                updatedAt: new Date().toISOString()
+              });
+            }
+          }
+          dirtyBeforeReady.clear();
         } else {
           // One-time automatic migration: migrate localStorage into IndexedDB
           await migrateFromLocalStorage();
+          dirtyBeforeReady.clear();
         }
       }
 
@@ -334,8 +365,11 @@ window.MJStorage = (function() {
   async function migrateFromLocalStorage() {
     if (!dbInstance) return;
     try {
-      // 1. Migrate Collections
+      // 1. Migrate Collections (keep missing mj_folders distinct from intentionally empty [])
       for (const key of LOCAL_COLLECTION_KEYS) {
+        if (key === 'mj_folders' && !presentKeys.has(key)) {
+          continue;
+        }
         const data = cache[key] || [];
         await idbPut('collections', {
           key: key,
@@ -513,6 +547,10 @@ window.MJStorage = (function() {
   function setLocalData(key, data) {
     const list = Array.isArray(data) ? data : [];
     cache[key] = list;
+    presentKeys.add(key);
+    if (!isDbReady) {
+      dirtyBeforeReady.add(key);
+    }
 
     if (dbInstance) {
       idbPut('collections', {
@@ -990,6 +1028,8 @@ window.MJStorage = (function() {
   }
 
   function resetMemoryCache() {
+    presentKeys.clear();
+    dirtyBeforeReady.clear();
     Object.keys(cache).forEach(key => {
       delete cache[key];
     });
@@ -1071,6 +1111,7 @@ window.MJStorage = (function() {
     isPersisted,
     requestPersistence,
     getStorageInfo,
+    hasData: key => presentKeys.has(key),
     getData,
     setData,
     setLocalData,
