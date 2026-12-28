@@ -1481,7 +1481,7 @@ test('ThemedSelect static invariants: sw.js v89 precache order, index.html scrip
   const sw = readRel('sw.js');
   const cacheMatch = sw.match(/const\s+CACHE_NAME\s*=\s*['"]([^'"]+)['"]/);
   assert.ok(cacheMatch, 'sw.js must define CACHE_NAME');
-  assert.equal(cacheMatch[1], 'my-journey-v598');
+  assert.equal(cacheMatch[1], 'my-journey-v599');
 
   const swI18nIdx = sw.indexOf("'./js/i18n.js'");
   const swThemedIdx = sw.indexOf("'./js/themed-select.js'");
@@ -2418,6 +2418,334 @@ test('i18n reactivity (myjourney:locale-changed), MutationObserver disconnect cl
 
     // Zero console.* messages emitted by ThemedSelect
     assert.equal(h.consoleLogs.length, 0, 'ThemedSelect must never log option labels or selected values');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('AI Settings checkboxes use their own visible localized title and description', () => {
+  const h = createThemedSelectHarness();
+  try {
+    const { I18n } = h.window;
+    const doc = h.document;
+    const rows = [
+      ['ai-preserve-style', 'ai_preserve_voice'],
+      ['ai-auto-metadata', 'ai_auto_metadata'],
+      ['ai-allow-remote', 'ai_remote_processing']
+    ];
+    for (const locale of ['en', 'ar']) {
+      I18n.setLocale(locale, false);
+      for (const [id, key] of rows) {
+        const input = doc.getElementById(id);
+        assert.equal(input.getAttribute('type'), 'checkbox');
+        assert.equal(input.getAttribute('role'), null);
+        for (const [attr, suffix] of [['aria-labelledby', 'title'], ['aria-describedby', 'desc']]) {
+          const visibleText = doc.getElementById(input.getAttribute(attr));
+          assert.equal(visibleText.textContent, I18n.locales[locale][`settings.${key}_${suffix}`]);
+          assert.equal(visibleText.closest('.settings-toggle-row'), input.closest('.settings-toggle-row'));
+        }
+      }
+    }
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Daily reminder time has a localized name distinct from the native daily reminder checkbox', () => {
+  const h = createThemedSelectHarness();
+  try {
+    const { I18n } = h.window;
+    const doc = h.document;
+    const input = doc.getElementById('notif-daily-time');
+    const toggle = doc.getElementById('notif-daily-toggle');
+    assert.equal(input.getAttribute('type'), 'time');
+    assert.equal(input.getAttribute('role'), null);
+    for (const locale of ['en', 'ar']) {
+      I18n.setLocale(locale, false);
+      const toggleTitle = doc.getElementById(toggle.getAttribute('aria-labelledby'));
+      const timeLabel = I18n.locales[locale]['settings.notif_daily_reminder_time_aria'];
+      assert.equal(input.getAttribute('aria-label'), timeLabel);
+      assert.notEqual(input.getAttribute('aria-label'), toggleTitle.textContent);
+      assert.equal(input.value, '20:00');
+    }
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Reminder preference checkboxes reference the matching translated row text', () => {
+  const h = createThemedSelectHarness();
+  try {
+    const { I18n } = h.window;
+    const doc = h.document;
+    const rows = [
+      ['notif-daily-toggle', 'notif_daily_reflection'],
+      ['notif-due-toggle', 'notif_due_dates'],
+      ['notif-streak-toggle', 'notif_streak'],
+      ['notif-weekly-digest', 'notif_digest']
+    ];
+    for (const locale of ['en', 'ar']) {
+      I18n.setLocale(locale, false);
+      for (const [id, key] of rows) {
+        const input = doc.getElementById(id);
+        assert.equal(input.getAttribute('type'), 'checkbox');
+        assert.equal(input.getAttribute('role'), null);
+        for (const [attr, suffix] of [['aria-labelledby', 'title'], ['aria-describedby', 'desc']]) {
+          const visibleText = doc.getElementById(input.getAttribute(attr));
+          assert.equal(visibleText.textContent, I18n.locales[locale][`settings.${key}_${suffix}`]);
+          assert.equal(visibleText.closest('.settings-toggle-row'), input.closest('.settings-toggle-row'));
+        }
+      }
+      assert.equal(doc.getElementById('notif-daily-time').value, '20:00');
+    }
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Passcode setup field references its own localized title and current instruction', () => {
+  const h = createThemedSelectHarness();
+  try {
+    const { I18n } = h.window;
+    const doc = h.document;
+    for (const locale of ['en', 'ar']) {
+      I18n.setLocale(locale, false);
+      const input = doc.getElementById('security-pin-input');
+      const panel = doc.getElementById('security-pin-config');
+      const title = doc.getElementById(input.getAttribute('aria-labelledby'));
+      const desc = doc.getElementById(input.getAttribute('aria-describedby'));
+      assert.ok(panel.contains(title) && panel.contains(desc));
+      assert.equal(title.textContent, I18n.locales[locale]['settings.privacy_pin_title']);
+      assert.equal(desc.id, 'security-pin-status-text');
+      assert.equal(desc.textContent, I18n.locales[locale]['settings.privacy_pin_hint']);
+      assert.equal(input.getAttribute('type'), 'password');
+      assert.equal(input.getAttribute('maxlength'), '4');
+    }
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Privacy preference checkboxes reference the matching translated row text', () => {
+  const h = createThemedSelectHarness();
+  try {
+    const { I18n } = h.window;
+    const doc = h.document;
+    const rows = [
+      ['security-pin-toggle', 'privacy_passcode'],
+      ['security-privacy-blur', 'privacy_blur']
+    ];
+    for (const locale of ['en', 'ar']) {
+      I18n.setLocale(locale, false);
+      for (const [id, key] of rows) {
+        const input = doc.getElementById(id);
+        assert.equal(input.getAttribute('type'), 'checkbox');
+        assert.equal(input.getAttribute('role'), null);
+        for (const [attr, suffix] of [['aria-labelledby', 'title'], ['aria-describedby', 'desc']]) {
+          const visibleText = doc.getElementById(input.getAttribute(attr));
+          assert.equal(visibleText.textContent, I18n.locales[locale][`settings.${key}_${suffix}`]);
+          assert.equal(visibleText.closest('.settings-toggle-row'), input.closest('.settings-toggle-row'));
+        }
+      }
+    }
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Accessibility preference checkboxes each reference their own localized row', () => {
+  const h = createThemedSelectHarness();
+  try {
+    const { I18n } = h.window;
+    const doc = h.document;
+    const rows = [
+      ['access-auto-detect-dir', 'auto_detect_dir', 'auto_detect_dir_desc'],
+      ['access-high-contrast', 'access_high_contrast_title', 'access_high_contrast_desc'],
+      ['access-reduce-motion', 'access_reduce_motion_title', 'access_reduce_motion_desc']
+    ];
+    for (const locale of ['en', 'ar']) {
+      I18n.setLocale(locale, false);
+      for (const [id, titleKey, descKey] of rows) {
+        const input = doc.getElementById(id);
+        assert.equal(input.getAttribute('type'), 'checkbox');
+        assert.equal(input.getAttribute('role'), null);
+        for (const [attr, key] of [['aria-labelledby', titleKey], ['aria-describedby', descKey]]) {
+          const visibleText = doc.getElementById(input.getAttribute(attr));
+          assert.equal(visibleText.textContent, I18n.locales[locale][`settings.${key}`]);
+          assert.equal(visibleText.closest('.settings-toggle-row'), input.closest('.settings-toggle-row'));
+        }
+      }
+    }
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Notes preference checkboxes use their own visible translated title and description', () => {
+  const h = createThemedSelectHarness();
+  try {
+    const { I18n } = h.window;
+    const doc = h.document;
+    const entries = [
+      ['notes-show-preview', 'notes_show_preview'],
+      ['notes-show-timestamps', 'notes_show_timestamps'],
+      ['notes-confirm-delete', 'notes_confirm_delete']
+    ];
+    for (const locale of ['en', 'ar']) {
+      I18n.setLocale(locale, false);
+      for (const [id, key] of entries) {
+        const input = doc.getElementById(id);
+        assert.equal(input.getAttribute('type'), 'checkbox');
+        assert.equal(input.getAttribute('role'), null);
+        const title = doc.getElementById(input.getAttribute('aria-labelledby'));
+        const desc = doc.getElementById(input.getAttribute('aria-describedby'));
+        assert.equal(title.textContent, I18n.locales[locale][`settings.${key}_title`]);
+        assert.equal(desc.textContent, I18n.locales[locale][`settings.${key}_desc`]);
+        assert.equal(title.closest('.settings-toggle-row'), input.closest('.settings-toggle-row'));
+        assert.equal(desc.closest('.settings-toggle-row'), input.closest('.settings-toggle-row'));
+      }
+    }
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Notes default color swatches expose their own draft and do not mislabel custom colors', () => {
+  const h = createThemedSelectHarness();
+  try {
+    const { Settings, SettingsAppearance, localStorage } = h.window;
+    const doc = h.document;
+    const swatches = [...doc.querySelectorAll('#notes-default-color-swatches .accent-swatch-btn')];
+    const states = () => swatches.map(btn => [btn.classList.contains('active'), btn.getAttribute('aria-pressed')]);
+    const expected = color => swatches.map(btn => [btn.dataset.color === color, String(btn.dataset.color === color)]);
+    assert.equal(swatches.length, 6);
+    assert.deepEqual(states(), expected('#FFF9C4'));
+    const before = localStorage.getItem('mj_note_settings');
+    doc.querySelector('#notes-default-color-swatches [data-color="#B3E5FC"]').click();
+    assert.equal(Settings.getNoteSetting('defaultColor'), '#B3E5FC');
+    assert.deepEqual(states(), expected('#B3E5FC'));
+    assert.equal(localStorage.getItem('mj_note_settings'), before);
+    SettingsAppearance.syncControls(Settings.getSettings(), { ...Settings.getNoteSettings(), defaultColor: '#123456' });
+    assert.deepEqual(states(), expected('#123456'));
+    assert.equal(doc.querySelector('[data-accent="default"]').getAttribute('aria-pressed'), 'true');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Modal translation preserves localized notification permission labels', () => {
+  const h = createThemedSelectHarness();
+  try {
+    const { SettingsNotifications, I18n } = h.window;
+    const modal = h.document.getElementById('modal-settings');
+    const badge = h.document.getElementById('notification-permission-badge');
+    const button = h.document.getElementById('btn-notification-perm-text');
+    for (const [permission, status, action] of [
+      [null, 'unsupported', 'unavailable'],
+      ['default', 'not_enabled', 'enable_btn'],
+      ['denied', 'blocked', 'blocked_browser'],
+      ['granted', 'active', 'enabled']
+    ]) {
+      if (permission) h.window.Notification = { permission };
+      SettingsNotifications.updateNotificationBadge();
+      for (const locale of ['en', 'ar']) {
+        I18n.setLocale(locale);
+        I18n.translateDOM(modal);
+        assert.equal(badge.textContent, I18n.t('settings.notif_' + status));
+        assert.equal(button.textContent, I18n.t('settings.notif_' + action));
+      }
+    }
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Language switch persists direction without saving Appearance previews on discard', () => {
+  const h = createThemedSelectHarness();
+  try {
+    const { Settings, ThemedSelect, localStorage } = h.window;
+    const doc = h.document;
+    doc.getElementById('settings-btn').click();
+    const before = localStorage.getItem('mj_ui_settings');
+    doc.querySelector('[data-accent="ocean"]').click();
+    doc.querySelector('.density-btn[data-density="compact"]').click();
+    ThemedSelect.open(doc.getElementById('setting-language'));
+    doc.querySelector('.themed-select-option[data-value="ar"]').click();
+    assert.equal(Settings.getSettings().accentColor, 'ocean');
+    assert.equal(doc.body.dataset.density, 'compact');
+    Settings.cancelSettings();
+    assert.equal(Settings.getSettings().accentColor, 'default');
+    assert.equal(doc.body.dataset.density, 'comfortable');
+    assert.equal(localStorage.getItem('mj_locale'), 'ar');
+    assert.equal(localStorage.getItem('mj_language'), 'ar');
+    assert.equal(JSON.parse(localStorage.getItem('mj_accessibility_settings')).textDirection, 'rtl');
+    assert.equal(localStorage.getItem('mj_ui_settings'), before);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Appearance swatches expose only the current accent without changing Notes swatches', () => {
+  const h = createThemedSelectHarness();
+  try {
+    const { Settings, SettingsAppearance, localStorage } = h.window;
+    const doc = h.document;
+    const swatches = [...doc.querySelectorAll('.accent-swatch-btn[data-accent]')];
+    const notes = [...doc.querySelectorAll('#notes-default-color-swatches .accent-swatch-btn')];
+    const states = () => swatches.map(btn => [btn.classList.contains('active'), btn.getAttribute('aria-pressed')]);
+    const expected = accent => swatches.map(btn => [btn.dataset.accent === accent, String(btn.dataset.accent === accent)]);
+    const noteState = () => notes.map(btn => [btn.classList.contains('active'), btn.getAttribute('aria-pressed')]);
+    assert.equal(swatches.length, 7);
+    assert.equal(notes.length, 6);
+    assert.deepEqual(states(), expected('default'));
+    const originalNotes = noteState();
+    const before = localStorage.getItem('mj_ui_settings');
+    doc.querySelector('[data-accent="ocean"]').click();
+    assert.equal(Settings.getSettings().accentColor, 'ocean');
+    assert.deepEqual(states(), expected('ocean'));
+    assert.equal(localStorage.getItem('mj_ui_settings'), before);
+    SettingsAppearance.syncControls({ ...Settings.getSettings(), accentColor: 'default' }, Settings.getNoteSettings());
+    assert.deepEqual(states(), expected('default'));
+    assert.deepEqual(noteState(), originalNotes);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Density buttons expose the same exclusive state as the live layout preview', () => {
+  const h = createThemedSelectHarness();
+  try {
+    const { Settings, SettingsAppearance, localStorage } = h.window;
+    const buttons = ['comfortable', 'compact'].map(density => h.document.querySelector(`.density-btn[data-density="${density}"]`));
+    const states = () => buttons.map(btn => [btn.classList.contains('active'), btn.getAttribute('aria-pressed')]);
+    assert.deepEqual(states(), [[true, 'true'], [false, 'false']]);
+    const before = localStorage.getItem('mj_ui_settings');
+    buttons[1].click();
+    assert.equal(h.document.body.dataset.density, 'compact');
+    assert.deepEqual(states(), [[false, 'false'], [true, 'true']]);
+    assert.equal(localStorage.getItem('mj_ui_settings'), before);
+    SettingsAppearance.syncControls({ ...Settings.getSettings(), density: 'comfortable' }, Settings.getNoteSettings());
+    assert.deepEqual(states(), [[true, 'true'], [false, 'false']]);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Notes layout buttons expose one pressed view through drafts and persisted updates', () => {
+  const h = createThemedSelectHarness();
+  try {
+    const { Settings, localStorage } = h.window;
+    const grid = h.document.querySelector('[data-view-choice="grid"]');
+    const list = h.document.querySelector('[data-view-choice="list"]');
+    const states = () => [grid, list].map(card => [card.classList.contains('active'), card.getAttribute('aria-pressed')]);
+    assert.deepEqual(states(), [[true, 'true'], [false, 'false']]);
+    const before = localStorage.getItem('mj_note_settings');
+    list.click();
+    assert.deepEqual(states(), [[false, 'false'], [true, 'true']]);
+    assert.equal(localStorage.getItem('mj_note_settings'), before);
+    Settings.setNoteSetting('defaultView', 'grid');
+    assert.deepEqual(states(), [[true, 'true'], [false, 'false']]);
+    assert.equal(JSON.parse(localStorage.getItem('mj_note_settings')).defaultView, 'grid');
   } finally {
     h.cleanup();
   }

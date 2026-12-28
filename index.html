@@ -9,6 +9,7 @@
     <meta name="color-scheme" content="light dark">
     <title>My Journey</title>
     <meta name="theme-color" content="#2A59FF">
+    <link rel="canonical" href="https://app.mjourny.com/">
     <link rel="manifest" href="manifest.json">
     
     <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
@@ -580,13 +581,13 @@
               <div class="settings-section">
                 <label class="settings-label" data-i18n="settings.accent_label">Accent Color</label>
                 <div class="accent-swatches-grid" id="accent-swatches">
-                  <button type="button" class="accent-swatch-btn active" data-accent="default" title="Journey Indigo" style="background: #2A59FF;"></button>
-                  <button type="button" class="accent-swatch-btn" data-accent="terracotta" title="Terracotta Warm" style="background: #E07A5F;"></button>
-                  <button type="button" class="accent-swatch-btn" data-accent="emerald" title="Forest Sage" style="background: #10B981;"></button>
-                  <button type="button" class="accent-swatch-btn" data-accent="ocean" title="Ocean Blue" style="background: #0284C7;"></button>
-                  <button type="button" class="accent-swatch-btn" data-accent="violet" title="Lavender Dusk" style="background: #8B5CF6;"></button>
-                  <button type="button" class="accent-swatch-btn" data-accent="rose" title="Soft Rose" style="background: #F43F5E;"></button>
-                  <button type="button" class="accent-swatch-btn" data-accent="amber" title="Golden Amber" style="background: #D97706;"></button>
+                  <button type="button" class="accent-swatch-btn active" data-accent="default" title="Journey Indigo" style="background: #2A59FF;" aria-pressed="true"></button>
+                  <button type="button" class="accent-swatch-btn" data-accent="terracotta" title="Terracotta Warm" style="background: #E07A5F;" aria-pressed="false"></button>
+                  <button type="button" class="accent-swatch-btn" data-accent="emerald" title="Forest Sage" style="background: #10B981;" aria-pressed="false"></button>
+                  <button type="button" class="accent-swatch-btn" data-accent="ocean" title="Ocean Blue" style="background: #0284C7;" aria-pressed="false"></button>
+                  <button type="button" class="accent-swatch-btn" data-accent="violet" title="Lavender Dusk" style="background: #8B5CF6;" aria-pressed="false"></button>
+                  <button type="button" class="accent-swatch-btn" data-accent="rose" title="Soft Rose" style="background: #F43F5E;" aria-pressed="false"></button>
+                  <button type="button" class="accent-swatch-btn" data-accent="amber" title="Golden Amber" style="background: #D97706;" aria-pressed="false"></button>
                 </div>
               </div>
 
@@ -617,11 +618,11 @@
               <div class="settings-section">
                 <label class="settings-label" data-i18n="settings.layout_density_label">Layout Density</label>
                 <div class="density-segmented-control">
-                  <button type="button" class="density-btn active" data-density="comfortable">
+                  <button type="button" class="density-btn active" data-density="comfortable" aria-pressed="true">
                     <i data-lucide="layout-grid" style="width: 15px; height: 15px;"></i>
                     <span data-i18n="settings.density_comfortable">Comfortable</span>
                   </button>
-                  <button type="button" class="density-btn" data-density="compact">
+                  <button type="button" class="density-btn" data-density="compact" aria-pressed="false">
                     <i data-lucide="align-justify" style="width: 15px; height: 15px;"></i>
                     <span data-i18n="settings.density_compact">Compact</span>
                   </button>
@@ -649,7 +650,7 @@
               <div class="settings-section">
                 <label class="settings-label" data-i18n="settings.notes_default_view_label">Default Note View</label>
                 <div class="view-choice-grid" id="notes-view-choice-grid" style="margin-bottom: 1.25rem;">
-                  <button type="button" class="view-choice-card active" data-view-choice="grid" title="Multi-column masonry sticky cards">
+                  <button type="button" class="view-choice-card active" data-view-choice="grid" title="Multi-column masonry sticky cards" aria-pressed="true">
                     <div class="view-card-preview view-preview-grid">
                       <div class="preview-col"><div></div><div></div></div>
                       <div class="preview-col"><div></div><div></div><div></div></div>
@@ -660,7 +661,7 @@
                       <span data-i18n="settings.notes_view_grid">Grid View</span>
                     </div>
                   </button>
-                  <button type="button" class="view-choice-card" data-view-choice="list" title="Full-width vertical list of notes">
+                  <button type="button" class="view-choice-card" data-view-choice="list" title="Full-width vertical list of notes" aria-pressed="false">
                     <div class="view-card-preview view-preview-list">
                       <div class="preview-row"></div>
                       <div class="preview-row"></div>
@@ -688,12 +689,12 @@
               <div class="settings-section">
                 <label class="settings-label" data-i18n="settings.notes_default_color_label">Default Note Color</label>
                 <div class="accent-swatches-grid" id="notes-default-color-swatches">
-                  <button type="button" class="accent-swatch-btn active" data-color="#FFF9C4" title="Warm Butter" style="background: #FFF9C4; border: 1px solid rgba(0,0,0,0.15);"></button>
-                  <button type="button" class="accent-swatch-btn" data-color="#B3E5FC" title="Sky Blue" style="background: #B3E5FC; border: 1px solid rgba(0,0,0,0.15);"></button>
-                  <button type="button" class="accent-swatch-btn" data-color="#C8E6C9" title="Mint Green" style="background: #C8E6C9; border: 1px solid rgba(0,0,0,0.15);"></button>
-                  <button type="button" class="accent-swatch-btn" data-color="#F8BBD0" title="Soft Pink" style="background: #F8BBD0; border: 1px solid rgba(0,0,0,0.15);"></button>
-                  <button type="button" class="accent-swatch-btn" data-color="#E1BEE7" title="Lavender Purple" style="background: #E1BEE7; border: 1px solid rgba(0,0,0,0.15);"></button>
-                  <button type="button" class="accent-swatch-btn" data-color="#FFE0B2" title="Warm Orange" style="background: #FFE0B2; border: 1px solid rgba(0,0,0,0.15);"></button>
+                  <button type="button" class="accent-swatch-btn active" data-color="#FFF9C4" title="Warm Butter" style="background: #FFF9C4; border: 1px solid rgba(0,0,0,0.15);" aria-pressed="true"></button>
+                  <button type="button" class="accent-swatch-btn" data-color="#B3E5FC" title="Sky Blue" style="background: #B3E5FC; border: 1px solid rgba(0,0,0,0.15);" aria-pressed="false"></button>
+                  <button type="button" class="accent-swatch-btn" data-color="#C8E6C9" title="Mint Green" style="background: #C8E6C9; border: 1px solid rgba(0,0,0,0.15);" aria-pressed="false"></button>
+                  <button type="button" class="accent-swatch-btn" data-color="#F8BBD0" title="Soft Pink" style="background: #F8BBD0; border: 1px solid rgba(0,0,0,0.15);" aria-pressed="false"></button>
+                  <button type="button" class="accent-swatch-btn" data-color="#E1BEE7" title="Lavender Purple" style="background: #E1BEE7; border: 1px solid rgba(0,0,0,0.15);" aria-pressed="false"></button>
+                  <button type="button" class="accent-swatch-btn" data-color="#FFE0B2" title="Warm Orange" style="background: #FFE0B2; border: 1px solid rgba(0,0,0,0.15);" aria-pressed="false"></button>
                 </div>
               </div>
 
@@ -701,33 +702,33 @@
               <div class="settings-section" style="background: var(--bg-tertiary); padding: 0.5rem 1.25rem; border-radius: var(--radius-md); border: 1px solid var(--border);">
                 <div class="settings-toggle-row">
                   <div class="settings-toggle-info">
-                    <span class="settings-toggle-title" data-i18n="settings.notes_show_preview_title">Show Content Previews</span>
-                    <span class="settings-toggle-desc" data-i18n="settings.notes_show_preview_desc">Display text snippets directly on note cards in the grid</span>
+                    <span class="settings-toggle-title" id="notes-show-preview-title" data-i18n="settings.notes_show_preview_title">Show Content Previews</span>
+                    <span class="settings-toggle-desc" id="notes-show-preview-desc" data-i18n="settings.notes_show_preview_desc">Display text snippets directly on note cards in the grid</span>
                   </div>
                   <label class="switch">
-                    <input type="checkbox" id="notes-show-preview" checked>
+                    <input type="checkbox" id="notes-show-preview" checked aria-labelledby="notes-show-preview-title" aria-describedby="notes-show-preview-desc">
                     <span class="switch-slider"></span>
                   </label>
                 </div>
 
                 <div class="settings-toggle-row">
                   <div class="settings-toggle-info">
-                    <span class="settings-toggle-title" data-i18n="settings.notes_show_timestamps_title">Card Timestamps</span>
-                    <span class="settings-toggle-desc" data-i18n="settings.notes_show_timestamps_desc">Show creation date on individual notes</span>
+                    <span class="settings-toggle-title" id="notes-show-timestamps-title" data-i18n="settings.notes_show_timestamps_title">Card Timestamps</span>
+                    <span class="settings-toggle-desc" id="notes-show-timestamps-desc" data-i18n="settings.notes_show_timestamps_desc">Show creation date on individual notes</span>
                   </div>
                   <label class="switch">
-                    <input type="checkbox" id="notes-show-timestamps" checked>
+                    <input type="checkbox" id="notes-show-timestamps" checked aria-labelledby="notes-show-timestamps-title" aria-describedby="notes-show-timestamps-desc">
                     <span class="switch-slider"></span>
                   </label>
                 </div>
 
                 <div class="settings-toggle-row">
                   <div class="settings-toggle-info">
-                    <span class="settings-toggle-title" data-i18n="settings.notes_confirm_delete_title">Confirm Before Deleting</span>
-                    <span class="settings-toggle-desc" data-i18n="settings.notes_confirm_delete_desc">Ask for confirmation before permanently deleting notes</span>
+                    <span class="settings-toggle-title" id="notes-confirm-delete-title" data-i18n="settings.notes_confirm_delete_title">Confirm Before Deleting</span>
+                    <span class="settings-toggle-desc" id="notes-confirm-delete-desc" data-i18n="settings.notes_confirm_delete_desc">Ask for confirmation before permanently deleting notes</span>
                   </div>
                   <label class="switch">
-                    <input type="checkbox" id="notes-confirm-delete" checked>
+                    <input type="checkbox" id="notes-confirm-delete" checked aria-labelledby="notes-confirm-delete-title" aria-describedby="notes-confirm-delete-desc">
                     <span class="switch-slider"></span>
                   </label>
                 </div>
@@ -785,22 +786,22 @@
                 <div style="background: var(--bg-tertiary); padding: 0.5rem 1.25rem; border-radius: var(--radius-md); border: 1px solid var(--border);">
                   <div class="settings-toggle-row">
                     <div class="settings-toggle-info">
-                      <span class="settings-toggle-title" data-i18n="settings.ai_preserve_voice_title">Preserve Original Voice</span>
-                      <span class="settings-toggle-desc" data-i18n="settings.ai_preserve_voice_desc">Maintain personal slang, idioms, and natural rhythm</span>
+                      <span class="settings-toggle-title" id="ai-preserve-style-title" data-i18n="settings.ai_preserve_voice_title">Preserve Original Voice</span>
+                      <span class="settings-toggle-desc" id="ai-preserve-style-desc" data-i18n="settings.ai_preserve_voice_desc">Maintain personal slang, idioms, and natural rhythm</span>
                     </div>
                     <label class="switch">
-                      <input type="checkbox" id="ai-preserve-style" checked>
+                      <input type="checkbox" id="ai-preserve-style" checked aria-labelledby="ai-preserve-style-title" aria-describedby="ai-preserve-style-desc">
                       <span class="switch-slider"></span>
                     </label>
                   </div>
 
                   <div class="settings-toggle-row">
                     <div class="settings-toggle-info">
-                      <span class="settings-toggle-title" data-i18n="settings.ai_auto_metadata_title">Auto-Generate Titles &amp; Tags</span>
-                      <span class="settings-toggle-desc" data-i18n="settings.ai_auto_metadata_desc">Generate relevant tags and titles for new braindump thoughts</span>
+                      <span class="settings-toggle-title" id="ai-auto-metadata-title" data-i18n="settings.ai_auto_metadata_title">Auto-Generate Titles &amp; Tags</span>
+                      <span class="settings-toggle-desc" id="ai-auto-metadata-desc" data-i18n="settings.ai_auto_metadata_desc">Generate relevant tags and titles for new braindump thoughts</span>
                     </div>
                     <label class="switch">
-                      <input type="checkbox" id="ai-auto-metadata">
+                      <input type="checkbox" id="ai-auto-metadata" aria-labelledby="ai-auto-metadata-title" aria-describedby="ai-auto-metadata-desc">
                       <span class="switch-slider"></span>
                     </label>
                   </div>
@@ -812,11 +813,11 @@
                 <div style="background: var(--bg-tertiary); padding: 0.5rem 1.25rem; border-radius: var(--radius-md); border: 1px solid var(--border); margin-bottom: 1.25rem;">
                   <div class="settings-toggle-row">
                     <div class="settings-toggle-info">
-                      <span class="settings-toggle-title" data-i18n="settings.ai_remote_processing_title">Allow Remote AI Processing</span>
-                      <span class="settings-toggle-desc" data-i18n="settings.ai_remote_processing_desc">Enable sending text snippets to configured LLM providers</span>
+                      <span class="settings-toggle-title" id="ai-allow-remote-title" data-i18n="settings.ai_remote_processing_title">Allow Remote AI Processing</span>
+                      <span class="settings-toggle-desc" id="ai-allow-remote-desc" data-i18n="settings.ai_remote_processing_desc">Enable sending text snippets to configured LLM providers</span>
                     </div>
                     <label class="switch">
-                      <input type="checkbox" id="ai-allow-remote">
+                      <input type="checkbox" id="ai-allow-remote" aria-labelledby="ai-allow-remote-title" aria-describedby="ai-allow-remote-desc">
                       <span class="switch-slider"></span>
                     </label>
                   </div>
@@ -1078,13 +1079,13 @@
                 <div style="background: var(--bg-tertiary); padding: 0.5rem 1.25rem; border-radius: var(--radius-md); border: 1px solid var(--border);">
                   <div class="settings-toggle-row">
                     <div class="settings-toggle-info">
-                      <span class="settings-toggle-title" data-i18n="settings.notif_daily_reflection_title">Daily Reflection &amp; Habit Reminder</span>
-                      <span class="settings-toggle-desc" data-i18n="settings.notif_daily_reflection_desc">Gentle prompt to record your journal and check off habits</span>
+                      <span class="settings-toggle-title" id="notif-daily-toggle-title" data-i18n="settings.notif_daily_reflection_title">Daily Reflection &amp; Habit Reminder</span>
+                      <span class="settings-toggle-desc" id="notif-daily-toggle-desc" data-i18n="settings.notif_daily_reflection_desc">Gentle prompt to record your journal and check off habits</span>
                     </div>
                     <div style="display: flex; align-items: center; gap: 0.75rem;">
-                      <input type="time" id="notif-daily-time" class="input" style="padding: 4px 8px; font-size: 0.85rem; width: auto;" value="20:00">
+                      <input type="time" id="notif-daily-time" class="input" style="padding: 4px 8px; font-size: 0.85rem; width: auto;" value="20:00" aria-label="Daily reminder time" data-i18n-aria-label="settings.notif_daily_reminder_time_aria">
                       <label class="switch">
-                        <input type="checkbox" id="notif-daily-toggle" checked>
+                        <input type="checkbox" id="notif-daily-toggle" checked aria-labelledby="notif-daily-toggle-title" aria-describedby="notif-daily-toggle-desc">
                         <span class="switch-slider"></span>
                       </label>
                     </div>
@@ -1092,22 +1093,22 @@
 
                   <div class="settings-toggle-row">
                     <div class="settings-toggle-info">
-                      <span class="settings-toggle-title" data-i18n="settings.notif_due_dates_title">Task &amp; Goal Due Dates</span>
-                      <span class="settings-toggle-desc" data-i18n="settings.notif_due_dates_desc">Notify when tasks or milestones reach their scheduled date</span>
+                      <span class="settings-toggle-title" id="notif-due-toggle-title" data-i18n="settings.notif_due_dates_title">Task &amp; Goal Due Dates</span>
+                      <span class="settings-toggle-desc" id="notif-due-toggle-desc" data-i18n="settings.notif_due_dates_desc">Notify when tasks or milestones reach their scheduled date</span>
                     </div>
                     <label class="switch">
-                      <input type="checkbox" id="notif-due-toggle" checked>
+                      <input type="checkbox" id="notif-due-toggle" checked aria-labelledby="notif-due-toggle-title" aria-describedby="notif-due-toggle-desc">
                       <span class="switch-slider"></span>
                     </label>
                   </div>
 
                   <div class="settings-toggle-row">
                     <div class="settings-toggle-info">
-                      <span class="settings-toggle-title" data-i18n="settings.notif_streak_title">Streak Preservation Alert</span>
-                      <span class="settings-toggle-desc" data-i18n="settings.notif_streak_desc">Alert in the evening if your current habit streak hasn't been completed</span>
+                      <span class="settings-toggle-title" id="notif-streak-toggle-title" data-i18n="settings.notif_streak_title">Streak Preservation Alert</span>
+                      <span class="settings-toggle-desc" id="notif-streak-toggle-desc" data-i18n="settings.notif_streak_desc">Alert in the evening if your current habit streak hasn't been completed</span>
                     </div>
                     <label class="switch">
-                      <input type="checkbox" id="notif-streak-toggle" checked>
+                      <input type="checkbox" id="notif-streak-toggle" checked aria-labelledby="notif-streak-toggle-title" aria-describedby="notif-streak-toggle-desc">
                       <span class="switch-slider"></span>
                     </label>
                   </div>
@@ -1147,11 +1148,11 @@
                 <div style="background: var(--bg-tertiary); padding: 0.5rem 1.25rem; border-radius: var(--radius-md); border: 1px solid var(--border);">
                   <div class="settings-toggle-row">
                     <div class="settings-toggle-info">
-                      <span class="settings-toggle-title" data-i18n="settings.notif_digest_title">Weekly Progress Digest</span>
-                      <span class="settings-toggle-desc" data-i18n="settings.notif_digest_desc">Show productivity recap with habit completion percentages each week</span>
+                      <span class="settings-toggle-title" id="notif-weekly-digest-title" data-i18n="settings.notif_digest_title">Weekly Progress Digest</span>
+                      <span class="settings-toggle-desc" id="notif-weekly-digest-desc" data-i18n="settings.notif_digest_desc">Show productivity recap with habit completion percentages each week</span>
                     </div>
                     <label class="switch">
-                      <input type="checkbox" id="notif-weekly-digest" checked>
+                      <input type="checkbox" id="notif-weekly-digest" checked aria-labelledby="notif-weekly-digest-title" aria-describedby="notif-weekly-digest-desc">
                       <span class="switch-slider"></span>
                     </label>
                   </div>
@@ -1195,11 +1196,11 @@
                 <div style="background: var(--bg-tertiary); padding: 0.5rem 1.25rem; border-radius: var(--radius-md); border: 1px solid var(--border);">
                   <div class="settings-toggle-row">
                     <div class="settings-toggle-info">
-                      <span class="settings-toggle-title" data-i18n="settings.privacy_passcode_title">Passcode Screen Lock</span>
-                      <span class="settings-toggle-desc" data-i18n="settings.privacy_passcode_desc">Require a 4-digit PIN to unmask your workspace (with attempt rate-limiting)</span>
+                      <span class="settings-toggle-title" id="security-pin-toggle-title" data-i18n="settings.privacy_passcode_title">Passcode Screen Lock</span>
+                      <span class="settings-toggle-desc" id="security-pin-toggle-desc" data-i18n="settings.privacy_passcode_desc">Require a 4-digit PIN to unmask your workspace (with attempt rate-limiting)</span>
                     </div>
                     <label class="switch">
-                      <input type="checkbox" id="security-pin-toggle">
+                      <input type="checkbox" id="security-pin-toggle" aria-labelledby="security-pin-toggle-title" aria-describedby="security-pin-toggle-desc">
                       <span class="switch-slider"></span>
                     </label>
                   </div>
@@ -1208,11 +1209,11 @@
                   <div id="security-pin-config" style="display: none; padding: 1rem 0 0.5rem; border-top: 1px solid var(--border); margin-top: 0.5rem;">
                     <div style="display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap;">
                       <div>
-                        <span style="font-size: 0.85rem; font-weight: 500; color: var(--text-primary); display: block;" data-i18n="settings.privacy_pin_title">4-Digit Passcode</span>
+                        <span style="font-size: 0.85rem; font-weight: 500; color: var(--text-primary); display: block;" data-i18n="settings.privacy_pin_title" id="security-pin-field-label">4-Digit Passcode</span>
                         <span style="font-size: 0.75rem; color: var(--text-secondary);" id="security-pin-status-text" data-i18n="settings.privacy_pin_hint">Enter new 4-digit code</span>
                       </div>
                       <div style="display: flex; gap: 0.5rem; align-items: center;">
-                        <input type="password" id="security-pin-input" class="input" maxlength="4" placeholder="••••" style="width: 100px; text-align: center; letter-spacing: 0.3em; font-size: 1.1rem; padding: 6px;" autocomplete="off">
+                        <input type="password" id="security-pin-input" class="input" maxlength="4" placeholder="••••" style="width: 100px; text-align: center; letter-spacing: 0.3em; font-size: 1.1rem; padding: 6px;" autocomplete="off" aria-labelledby="security-pin-field-label" aria-describedby="security-pin-status-text">
                         <button type="button" class="btn btn-secondary btn-sm" id="btn-save-pin" data-i18n="settings.privacy_set_pin_btn">Set PIN</button>
                       </div>
                     </div>
@@ -1221,11 +1222,11 @@
 
                   <div class="settings-toggle-row">
                     <div class="settings-toggle-info">
-                      <span class="settings-toggle-title" data-i18n="settings.privacy_blur_title">Privacy Blur on Inactivity</span>
-                      <span class="settings-toggle-desc" data-i18n="settings.privacy_blur_desc">Blur notes and thoughts when you switch tabs or leave window</span>
+                      <span class="settings-toggle-title" id="security-privacy-blur-title" data-i18n="settings.privacy_blur_title">Privacy Blur on Inactivity</span>
+                      <span class="settings-toggle-desc" id="security-privacy-blur-desc" data-i18n="settings.privacy_blur_desc">Blur notes and thoughts when you switch tabs or leave window</span>
                     </div>
                     <label class="switch">
-                      <input type="checkbox" id="security-privacy-blur">
+                      <input type="checkbox" id="security-privacy-blur" aria-labelledby="security-privacy-blur-title" aria-describedby="security-privacy-blur-desc">
                       <span class="switch-slider"></span>
                     </label>
                   </div>
@@ -1596,11 +1597,11 @@
                 <div style="background: var(--bg-tertiary); padding: 0.5rem 1.25rem; border-radius: var(--radius-md); border: 1px solid var(--border);">
                   <div class="settings-toggle-row">
                     <div class="settings-toggle-info">
-                      <span class="settings-toggle-title" data-i18n="settings.auto_detect_dir">Auto-Detect Text Direction</span>
-                      <span class="settings-toggle-desc" data-i18n="settings.auto_detect_dir_desc">Automatically adjusts note cards and editor text alignment based on typed language (e.g. Arabic vs English)</span>
+                      <span class="settings-toggle-title" id="access-auto-detect-dir-title" data-i18n="settings.auto_detect_dir">Auto-Detect Text Direction</span>
+                      <span class="settings-toggle-desc" id="access-auto-detect-dir-desc" data-i18n="settings.auto_detect_dir_desc">Automatically adjusts note cards and editor text alignment based on typed language (e.g. Arabic vs English)</span>
                     </div>
                     <label class="switch">
-                      <input type="checkbox" id="access-auto-detect-dir" checked>
+                      <input type="checkbox" id="access-auto-detect-dir" checked aria-labelledby="access-auto-detect-dir-title" aria-describedby="access-auto-detect-dir-desc">
                       <span class="switch-slider"></span>
                     </label>
                   </div>
@@ -1613,22 +1614,22 @@
                 <div style="background: var(--bg-tertiary); padding: 0.5rem 1.25rem; border-radius: var(--radius-md); border: 1px solid var(--border);">
                   <div class="settings-toggle-row">
                     <div class="settings-toggle-info">
-                      <span class="settings-toggle-title" data-i18n="settings.access_high_contrast_title">High Contrast Mode</span>
-                      <span class="settings-toggle-desc" data-i18n="settings.access_high_contrast_desc">Enhance element boundaries, button borders, and text contrast for improved readability</span>
+                      <span class="settings-toggle-title" id="access-high-contrast-title" data-i18n="settings.access_high_contrast_title">High Contrast Mode</span>
+                      <span class="settings-toggle-desc" id="access-high-contrast-desc" data-i18n="settings.access_high_contrast_desc">Enhance element boundaries, button borders, and text contrast for improved readability</span>
                     </div>
                     <label class="switch">
-                      <input type="checkbox" id="access-high-contrast">
+                      <input type="checkbox" id="access-high-contrast" aria-labelledby="access-high-contrast-title" aria-describedby="access-high-contrast-desc">
                       <span class="switch-slider"></span>
                     </label>
                   </div>
 
                   <div class="settings-toggle-row">
                     <div class="settings-toggle-info">
-                      <span class="settings-toggle-title" data-i18n="settings.access_reduce_motion_title">Reduce Motion</span>
-                      <span class="settings-toggle-desc" data-i18n="settings.access_reduce_motion_desc">Disable smooth sliding animations, modal zoom effects, and hover transforms</span>
+                      <span class="settings-toggle-title" id="access-reduce-motion-title" data-i18n="settings.access_reduce_motion_title">Reduce Motion</span>
+                      <span class="settings-toggle-desc" id="access-reduce-motion-desc" data-i18n="settings.access_reduce_motion_desc">Disable smooth sliding animations, modal zoom effects, and hover transforms</span>
                     </div>
                     <label class="switch">
-                      <input type="checkbox" id="access-reduce-motion">
+                      <input type="checkbox" id="access-reduce-motion" aria-labelledby="access-reduce-motion-title" aria-describedby="access-reduce-motion-desc">
                       <span class="switch-slider"></span>
                     </label>
                   </div>
@@ -1895,7 +1896,7 @@
           <div class="note-modal-header-main">
             <div class="note-modal-title-row">
               <span id="view-braindump-color-dot" class="note-color-dot" aria-hidden="true"></span>
-              <input type="text" id="view-braindump-title" placeholder="Title" data-i18n-placeholder="braindump.thought_title_placeholder" aria-label="Note title" data-i18n-aria="braindump.note_title_aria" dir="auto" style="width: 100%; font-size: 1.5rem; font-weight: bold; background: transparent; border: none; outline: none; margin: 0; color: inherit; font-family: inherit;">
+              <input type="text" id="view-braindump-title" placeholder="Title" data-i18n-placeholder="braindump.thought_title_placeholder" aria-label="Note title" data-i18n-aria="braindump.note_title_aria" dir="auto" style="width: 100%; font-size: 1.5rem; font-weight: bold; background: transparent; border: none; margin: 0; color: inherit; font-family: inherit;">
             </div>
             <div class="note-modal-meta-row">
               <div id="view-braindump-date" class="note-modal-date"></div>
@@ -2036,7 +2037,7 @@
           <div class="share-card-palette-panel" dir="auto" style="background: var(--bg-primary); border: 1px solid var(--border); border-radius: 14px; padding: 0.85rem 1.15rem; margin-bottom: 1rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;">
             <div class="share-card-palette-group" style="display: flex; align-items: center; gap: 10px;">
               <span style="font-size: 0.85rem; color: var(--text-secondary); font-weight: 600;" data-i18n="braindump.share_card_palette">Card Palette</span>
-              <div id="share-card-themes" style="display: flex; gap: 0.5rem; align-items: center;">
+              <div id="share-card-themes" style="display: flex; gap: 0.5rem; align-items: center;" aria-labelledby="share-card-palette-title">
                 <button type="button" class="share-theme-dot" data-theme="yellow" title="Warm Butter" aria-label="Warm Butter" data-i18n-title="braindump.share_card_warm_butter" data-i18n-aria="braindump.share_card_warm_butter" style="width: 26px; height: 26px; border-radius: 50%; background: #FFF9C4; border: 2px solid var(--text-primary); cursor: pointer; transition: transform 0.15s;"></button>
                 <button type="button" class="share-theme-dot" data-theme="blue" title="Sky Serene" aria-label="Sky Serene" data-i18n-title="braindump.share_card_sky_serene" data-i18n-aria="braindump.share_card_sky_serene" style="width: 26px; height: 26px; border-radius: 50%; background: #E0F2FE; border: 1px solid var(--border); cursor: pointer; transition: transform 0.15s;"></button>
                 <button type="button" class="share-theme-dot" data-theme="green" title="Mint Crisp" aria-label="Mint Crisp" data-i18n-title="braindump.share_card_mint_crisp" data-i18n-aria="braindump.share_card_mint_crisp" style="width: 26px; height: 26px; border-radius: 50%; background: #DCFCE7; border: 1px solid var(--border); cursor: pointer; transition: transform 0.15s;"></button>

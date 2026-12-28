@@ -354,6 +354,22 @@ window.App = (function() {
       });
     }
 
+    if (typeof window.addEventListener === 'function') {
+      let drawerLayout = window.innerWidth <= 768;
+      window.addEventListener('resize', () => {
+        const mobile = window.innerWidth <= 768;
+        if (sidebar && sidebarToggle && mobile !== drawerLayout) {
+          drawerLayout = mobile;
+          // Switch the rail and content margin together, keeping the desktop choice.
+          sidebar.classList.add('switching-layout');
+          sidebar.classList.toggle('collapsed', !mobile && sidebarToggle.getAttribute('aria-expanded') === 'false');
+          void sidebar.offsetWidth;
+          sidebar.classList.remove('switching-layout');
+        }
+        if (window.innerWidth > 768 && hasLayer('drawer')) closeLayer('drawer');
+      });
+    }
+
     if (backdrop) {
       backdrop.addEventListener('click', () => {
         if (hasLayer('drawer')) {
@@ -452,6 +468,10 @@ window.App = (function() {
     const container = topModal || activeDrawer || activeSheet || activeSearch;
     if (!container || e.defaultPrevented) return;
 
+    trapFocusIn(e, container);
+  }
+
+  function trapFocusIn(e, container) {
     const focusable = getFocusableElements(container);
     if (focusable.length === 0) {
       e.preventDefault();
@@ -924,6 +944,41 @@ window.App = (function() {
     if (backListenerAttached || typeof window === 'undefined') return;
     backListenerAttached = true;
 
+    // Chromium can blur the outgoing field before popstate. Remember its location
+    // in this history entry, never its value or a detached form element.
+    const fields = new Map();
+    document.addEventListener('focusin', e => {
+      const field = e.target;
+      if (!field.closest || !field.matches || layers.length) return;
+      const root = field.closest('.section.active');
+      if (!root) return;
+      const section = root.id.slice(8);
+      if (!['tasks', 'goals', 'calendar', 'progress', 'journal'].includes(section)) return;
+      fields.delete(section);
+      if (section === 'tasks' && !root.querySelector('#save-task')) return;
+      if (section === 'goals' && !root.querySelector('#save-goal')) return;
+      const control = field.matches('.themed-select-trigger') ? field.previousElementSibling : field;
+      if (!control || !control.matches('input, textarea, select, .habit-color-circle, .mood-select-btn')) return;
+      const group = ['.milestone-input', '.habit-color-circle', '.mood-select-btn'].find(s => control.matches(s));
+      if (!group && !/^(task-|goal-|ev-|habit-name$|journal-)/.test(control.id)) return;
+      const index = group ? Array.from(root.querySelectorAll(group)).indexOf(control) : 0;
+      const origin = section === 'journal' && window.Journal && window.Journal.newEntryOpener
+        ? window.Journal.newEntryOpener() : null;
+      fields.set(section, { entry: histIdx, id: control.id, group, index, origin });
+    });
+
+    function restoreField(section) {
+      const saved = fields.get(section);
+      if (!saved || saved.entry !== histIdx || layers.length) return;
+      const root = document.getElementById('section-' + section);
+      if (!root || !root.classList.contains('active')) return;
+      let target = saved.group ? root.querySelectorAll(saved.group)[saved.index] : document.getElementById(saved.id);
+      if (!target && saved.origin && !root.querySelector('#save-entry')) {
+        target = saved.origin === '#mobile-fab' ? document.getElementById('mobile-fab') : root.querySelector(saved.origin);
+      }
+      if (target && target.getClientRects().length && !target.disabled) target.focus();
+    }
+
     window.addEventListener('popstate', (e) => {
       const state = (e && e.state) || {};
       if (suppressPops > 0) {
@@ -941,6 +996,7 @@ window.App = (function() {
           safeHistoryBack();
         } else if (state.mj === 'section' && state.section) {
           navigate(state.section, { fromHistory: true });
+          restoreField(state.section);
         }
         return;
       }
@@ -963,6 +1019,8 @@ window.App = (function() {
         return;
       }
       if (state.mj === 'section' && state.section) {
+        // Landing on a guard must not rebuild the current form or move focus.
+        if (state.guard && state.section === getActiveSection()) return;
         navigate(state.section, { fromHistory: true });
       }
     });
@@ -1073,6 +1131,25 @@ window.App = (function() {
     }
   }
 
+  // Seed before async startup (including onboarding). Both Back traversals
+  // can be queued before popstate runs. Pushing there would erase Forward.
+  function seedHistory() {
+    const entry = window.history.state;
+    if (entry && typeof entry.mjIdx === 'number') {
+      histSeq = histIdx = entry.mjIdx;
+      return;
+    }
+    const guard = { mj: 'section', section: getInitialSection(), guard: true };
+    safeReplaceState(stamp(guard));
+    safePushState(stamp(guard));
+    // Initial navigation replaces this slot once the section is mounted.
+    safePushState(stamp({ mj: 'entry' }));
+  }
+
+  if (window.history && typeof document.addEventListener === 'function') {
+    document.addEventListener('DOMContentLoaded', seedHistory, { once: true });
+  }
+
   function navigate(section, options = {}) {
     const fromBack = Boolean(options && options.fromBack);
     const fromHistory = Boolean(options && options.fromHistory);
@@ -1175,10 +1252,30 @@ window.App = (function() {
     if (window.MobileNav && typeof window.MobileNav.updateActiveTab === 'function') {
       window.MobileNav.updateActiveTab(section);
     }
+  }
 
-    if (window.lucide && window.lucide.createIcons) {
-      window.lucide.createIcons();
-    }
+  // Sections hydrate their own icons. Build each repeated SVG once per list.
+  function renderListIcons(root) {
+    if (!window.lucide) return;
+    const icons = root.querySelectorAll('i[data-lucide]');
+    if (icons.length < 50 || !icons[0].cloneNode) return window.lucide.createIcons({ root });
+    const samples = document.createElement('div');
+    const groups = new Map();
+    icons.forEach(icon => {
+      const key = icon.outerHTML;
+      if (!groups.has(key)) {
+        groups.set(key, []);
+        samples.appendChild(icon.cloneNode(true));
+      }
+      groups.get(key).push(icon);
+    });
+    window.lucide.createIcons({ root: samples });
+    let index = 0;
+    groups.forEach(nodes => {
+      const svg = samples.children[index++];
+      if (svg.localName !== 'svg') return;
+      nodes.forEach(node => node.parentNode.replaceChild(svg.cloneNode(true), node));
+    });
   }
 
   function getToastElements(container) {
@@ -1226,21 +1323,44 @@ window.App = (function() {
   }
 
   function showToast(message, type = 'info', options) {
+    const pending = window.MJStorage && window.MJStorage.pendingWrite && window.MJStorage.pendingWrite();
+    if (pending && (type === 'success' || type === 'info')) {
+      let cancelled = false;
+      let dismiss;
+      pending.then(ok => {
+        if (ok && !cancelled) dismiss = renderToast(message, type, options);
+      });
+      return () => {
+        cancelled = true;
+        if (dismiss) dismiss();
+      };
+    }
+    return renderToast(message, type, options);
+  }
+
+  const waitingToasts = [];
+  const visibleToastLimit = 2;
+  const waitingToastLimit = 10;
+
+  function renderToast(message, type, options) {
     const container = document.getElementById('toast-container');
     if (!container) return;
+
+    // Cap the visible stack the way the shell always has: the oldest toast goes.
+    while (getToastElements(container).length >= visibleToastLimit) {
+      const oldest = getToastElements(container)[0];
+      if (!oldest) break;
+      if (typeof oldest._clearTimers === 'function') oldest._clearTimers();
+      removeToastElement(container, oldest);
+      syncToastState(container);
+    }
+
 
     if (typeof container.getAttribute === 'function' && typeof container.setAttribute === 'function') {
       if (!container.getAttribute('role')) container.setAttribute('role', 'status');
       if (!container.getAttribute('aria-live')) container.setAttribute('aria-live', 'polite');
-    }
-
-    const existingToasts = getToastElements(container);
-    while (existingToasts.length >= 2) {
-      const oldest = existingToasts.shift();
-      if (oldest && typeof oldest._clearTimers === 'function') {
-        oldest._clearTimers();
-      }
-      removeToastElement(container, oldest);
+      // Announce each addition without rereading the rest of the status region.
+      if (!container.getAttribute('aria-atomic')) container.setAttribute('aria-atomic', 'false');
     }
 
     const rtl = document.documentElement && typeof document.documentElement.getAttribute === 'function'
@@ -1339,7 +1459,9 @@ window.App = (function() {
       removed = true;
       toast._clearTimers();
       removeToastElement(container, toast);
-      syncToastState(container);
+      const next = waitingToasts.shift();
+      if (next) next.dismiss = renderToast(next.message, next.type, next.options);
+      else syncToastState(container);
     }
 
     function finishExit() {
@@ -1534,6 +1656,7 @@ window.App = (function() {
     if (!modal || !modal.classList.contains('active')) return;
     const id = typeof modalId === 'string' ? modalId : (modal.id || '');
 
+    let replacementOpener;
     if (id === 'modal-view-braindump' && window.BrainDump) {
       if (typeof window.BrainDump.commitModalIfDirty === 'function') {
         try {
@@ -1545,7 +1668,7 @@ window.App = (function() {
         }
       }
       if (typeof window.BrainDump.onModalClosed === 'function') {
-        window.BrainDump.onModalClosed();
+        replacementOpener = window.BrainDump.onModalClosed();
       }
     }
 
@@ -1585,7 +1708,8 @@ window.App = (function() {
     if (id === 'modal-permissions' && window.PermissionsSheet && typeof window.PermissionsSheet.markSeen === 'function') {
       window.PermissionsSheet.markSeen();
     }
-    const returnTo = focusStack.pop();
+    const original = focusStack.pop();
+    const returnTo = replacementOpener || original;
     if (returnTo && typeof document.contains === 'function' && document.contains(returnTo) && typeof returnTo.focus === 'function') {
       returnTo.focus();
     }
@@ -1841,7 +1965,9 @@ window.App = (function() {
   const AppApi = {
     init,
     navigate,
+    renderListIcons,
     getNavDirection,
+    trapFocusIn,
     getInitialSection,
     refreshActive,
     showToast,

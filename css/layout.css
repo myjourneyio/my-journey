@@ -339,30 +339,14 @@ button.logo-badge:focus-visible {
   to { opacity: 1; transform: translateY(0); }
 }
 
+.sidebar.switching-layout,
+.sidebar.switching-layout ~ .main-content {
+  transition: none !important;
+}
+
 /* Responsive — Tablet */
 @media (max-width: 1024px) {
-  .sidebar {
-    width: var(--sidebar-collapsed);
-  }
-
-  .sidebar .logo-text,
-  .sidebar .nav-item span {
-    opacity: 0;
-    width: 0;
-    pointer-events: none;
-  }
-
-  .sidebar .nav-item {
-    justify-content: center;
-  }
-
-  .sidebar .nav-item i,
-  .sidebar .nav-item svg {
-    margin-right: 0;
-  }
-
   .main-content {
-    margin-left: var(--sidebar-collapsed);
     padding: 2rem;
   }
 }
@@ -513,13 +497,6 @@ button.logo-badge:focus-visible {
 [dir="rtl"] .sidebar.collapsed ~ .main-content {
   margin-left: 0 !important;
   margin-right: var(--sidebar-collapsed) !important;
-}
-
-@media (max-width: 1024px) {
-  [dir="rtl"] .main-content {
-    margin-right: var(--sidebar-collapsed) !important;
-    margin-left: 0 !important;
-  }
 }
 
 @media (max-width: 768px) {

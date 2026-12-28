@@ -26,7 +26,37 @@ window.Goals = (function() {
   function leaveSection() {
     filterRevision++;
   }
-  let editingId = null;
+  let edit = null;
+
+  function beginEdit(id, origin) {
+    const goal = id && window.MJStorage.getItem('mj_goals', id);
+    if (!goal) return null;
+    const live = window.MJStorage.getData('mj_goals').includes(goal);
+    edit = { id, origin, record: live ? goal : null, base: JSON.stringify(goal) };
+    return edit;
+  }
+
+  function currentGoal() {
+    const goal = window.MJStorage.getItem('mj_goals', edit.id);
+    if (!goal || (edit.record && goal !== edit.record) || JSON.stringify(goal) !== edit.base) return null;
+    return goal;
+  }
+
+  function discardGoalEdit() {
+    if (!edit) return;
+    edit = null;
+    container.textContent = '';
+    Promise.resolve().then(() => {
+      if (!container.firstChild && container.classList.contains('active')) render();
+    });
+  }
+
+  function milestonesChanged(list, inputs) {
+    const baseline = list && list._initialMilestones;
+    return !baseline || baseline.length !== inputs.length ||
+      inputs.some((input, i) => baseline[i].input !== input || baseline[i].value !== input.value);
+  }
+
   let activePlan = null;
   let activePlannerContext = null;
   let latestPlannerRequest = null;
@@ -445,6 +475,9 @@ window.Goals = (function() {
   function saveGoalFromForm(keyboardSave) {
     if (!container) return;
     const titleEl = container.querySelector('#goal-title');
+    if (titleEl && titleEl.hasAttribute('data-initial-goal-value') && !edit) return;
+    if (edit && !currentGoal()) return discardGoalEdit();
+    const editingId = edit && edit.id;
     const title = titleEl ? titleEl.value.trim() : '';
     const descEl = container.querySelector('#goal-desc');
     const description = descEl ? descEl.value.trim() : '';
@@ -476,17 +509,14 @@ window.Goals = (function() {
     if (editingId) {
       const updates = {};
       const msContainer = container.querySelector('#milestones-container');
-      const baseline = msContainer && msContainer._initialMilestones;
-      const unchanged = Array.isArray(baseline) && baseline.length === msInputs.length &&
-        msInputs.every((input, index) => baseline[index].input === input && baseline[index].value === input.value);
-      if (!unchanged) {
+      if (milestonesChanged(msContainer, msInputs)) {
         const existing = window.MJStorage.getItem('mj_goals', editingId);
         const existingMilestones = existing && Array.isArray(existing.milestones) ? existing.milestones : [];
         milestones = msInputs.map(input => {
           const inputId = (input.dataset && input.dataset.id) ||
             (typeof input.getAttribute === 'function' ? input.getAttribute('data-id') : '');
           const ex = existingMilestones.find(m => m.id === inputId);
-          return { id: inputId || window.MJStorage.generateId(), text: input.value.trim(), completed: ex ? ex.completed : false };
+          return { ...ex, id: inputId || window.MJStorage.generateId(), text: input.value.trim(), completed: ex ? ex.completed : false };
         }).filter(m => m.text);
         updates.milestones = milestones;
       }
@@ -504,7 +534,7 @@ window.Goals = (function() {
       if (created && created.id) markRecentlyAdded(created.id);
       window.App.showToast(t('goals.goal_created'), 'success');
     }
-    editingId = null;
+    edit = null;
     if (!returnTo) {
       withTransition(render);
       return;
@@ -544,7 +574,7 @@ window.Goals = (function() {
         return;
       }
     }
-    editingId = null;
+    edit = null;
     withTransition(renderForm);
   }
 
@@ -554,7 +584,7 @@ window.Goals = (function() {
 
     container.addEventListener('focusin', function(e) {
       const field = e.target;
-      const goalId = editingId;
+      const goalId = edit && edit.id;
       if (!goalId || !isMobileLayout() || !field || typeof field.matches !== 'function' ||
           !field.matches('input.milestone-input') || field.closest('section') !== container) return;
       const heading = container.querySelector('#edit-goal-heading');
@@ -563,7 +593,7 @@ window.Goals = (function() {
 
       // A newly added row already gets an immediate reveal inside its click handler.
       Promise.resolve().then(() => {
-        if (editingId !== goalId || document.activeElement !== field ||
+        if (!edit || edit.id !== goalId || document.activeElement !== field ||
             !container.classList.contains('active') || !container.contains(field) ||
             container.querySelector('#edit-goal-heading') !== heading ||
             container.querySelector('#milestones-container') !== list ||
@@ -586,6 +616,7 @@ window.Goals = (function() {
       }
       const cancelGoal = e.target.closest('#cancel-goal');
       if (cancelGoal) {
+        edit = null;
         const keyboardCancel = e.detail === 0 && document.activeElement === cancelGoal;
         withTransition(() => {
           const returnTo = keyboardCancel && document.activeElement === cancelGoal &&
@@ -625,12 +656,13 @@ window.Goals = (function() {
         const inp = msRow && msRow.querySelector ? msRow.querySelector('.milestone-input') : null;
         if (inp && typeof inp.focus === 'function') {
           try { inp.focus({ preventScroll: true }); } catch (err) {}
-          if (editingId && document.activeElement === inp &&
+          if (edit && document.activeElement === inp &&
               typeof document.elementFromPoint === 'function' && typeof inp.scrollIntoView === 'function') {
             revealGoalControl(inp, true);
           }
         }
         if (window.lucide) window.lucide.createIcons();
+        syncEditorMilestoneNames(msContainer);
         return;
       }
       const removeMilestone = e.target.closest('.remove-ms-btn');
@@ -676,14 +708,15 @@ window.Goals = (function() {
           id: editOpener.closest('.goal-card').dataset.id,
           selector: editOpener.classList.contains('goal-title-btn') ? '.goal-title-btn' : '.edit-btn'
         };
-        editingId = returnTo.id;
+        const target = beginEdit(returnTo.id, returnTo);
+        if (!target) return;
         withTransition(() => {
+          if (edit !== target) return;
           const focusHeading = keyboardEntry && document.activeElement === editOpener &&
             container.classList.contains('active');
           renderForm();
-          const cancel = container.querySelector('#cancel-goal');
-          if (cancel && editingId === returnTo.id) cancel._returnToGoal = returnTo;
-          if (pointer && isMobileLayout() && editingId === returnTo.id && container.classList.contains('active')) {
+          if (edit !== target) return;
+          if (pointer && isMobileLayout() && container.classList.contains('active')) {
             const title = container.querySelector('#goal-title');
             const header = document.getElementById('mobile-header');
             const scroller = document.scrollingElement || document.documentElement;
@@ -722,13 +755,30 @@ window.Goals = (function() {
       }
       const goalCard = e.target.closest('.goal-card');
       if (goalCard && !e.target.closest('button, input, label, select, textarea, a')) {
-        editingId = goalCard.dataset.id;
-        withTransition(renderForm);
+        const target = beginEdit(goalCard.dataset.id);
+        if (target) withTransition(() => { if (edit === target) renderForm(); });
       }
     });
 
     container.addEventListener('keydown', function(e) {
-      if (!e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey &&
+      if (e.key === 'Enter' && e.repeat && !e.defaultPrevented && !e.isComposing && e.keyCode !== 229 &&
+          container.classList.contains('active') && e.target && e.target === document.activeElement &&
+          e.target.tagName === 'BUTTON') {
+        const target = e.target;
+        const cardOpener = target.closest('.goal-card') &&
+          (target.classList.contains('edit-btn') || target.classList.contains('goal-title-btn'));
+        const milestoneRemove = edit && target.classList.contains('remove-ms-btn') &&
+          target.closest('#milestones-container');
+        const emptyMilestoneAdd = edit && target.id === 'add-milestone-btn' &&
+          !container.querySelector('#milestones-container .milestone-input');
+        if (cardOpener || milestoneRemove || emptyMilestoneAdd) {
+          // Saving or removing a row can hand focus to a button while Enter is still held.
+          e.preventDefault();
+          return;
+        }
+      }
+      if (!e.defaultPrevented && !e.isComposing && e.keyCode !== 229 &&
+          !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey &&
           ['ArrowLeft', 'ArrowRight', 'Home', 'End'].indexOf(e.key) !== -1 &&
           e.target && typeof e.target.matches === 'function' &&
           e.target.matches('[role="tablist"] > .filter-btn[role="tab"]')) {
@@ -1003,6 +1053,8 @@ window.Goals = (function() {
               selectedMsIndices,
               plan
             });
+            const msList = container && container.querySelector ? container.querySelector('#milestones-container') : null;
+            if (msList) syncEditorMilestoneNames(msList);
           }
 
           const existingTasks = window.MJStorage.getData('mj_tasks');
@@ -1074,11 +1126,43 @@ window.Goals = (function() {
     }
   }
 
+    function syncEditorMilestoneNames(list) {
+      if (!list || list.id !== 'milestones-container') return;
+      const i18n = window.I18n;
+      const buttons = list.querySelectorAll('.remove-ms-btn');
+      const inputs = list.querySelectorAll('.milestone-input');
+      for (let i = 0; i < buttons.length; i++) {
+        const index = i + 1;
+        const number = i18n && typeof i18n.formatNumber === 'function'
+          ? i18n.formatNumber(index) : String(index);
+        const label = t('quick_capture.remove_milestone_numbered', 'Remove milestone {number}', { number });
+        if (buttons[i].getAttribute('aria-label') !== label) buttons[i].setAttribute('aria-label', label);
+        const input = inputs[i];
+        if (input) {
+          const inputLabel = t('goals.milestone_numbered', 'Milestone {number}', { number });
+          if (input.getAttribute('aria-label') !== inputLabel) input.setAttribute('aria-label', inputLabel);
+        }
+      }
+    }
+
+  // Any path that rebuilds the milestone list (planner, restore, undo) keeps the
+  // numbered remove labels in step with the rows.
+  function watchMilestoneNames() {
+    if (typeof MutationObserver !== 'function' || !container) return;
+    const list = container.querySelector('#milestones-container');
+    if (!list || list._nameObserver) return;
+    const observer = new MutationObserver(() => syncEditorMilestoneNames(list));
+    observer.observe(list, { childList: true });
+    list._nameObserver = observer;
+  }
+
   function renderForm() {
     if (!container) return;
     syncGroupStateFromDom();
-    let goal = editingId ? window.MJStorage.getItem('mj_goals', editingId) : { title: '', description: '', pitfalls: '', category: '', deadline: '', status: 'active', milestones: [] };
+    const editingId = edit && edit.id;
+    const goal = edit ? currentGoal() : { title: '', description: '', pitfalls: '', category: '', deadline: '', status: 'active', milestones: [] };
     
+    if (!goal) return discardGoalEdit();
     const safeTitle = window.escapeHTML(goal.title || '');
     const safeDesc = window.escapeHTML(goal.description || '');
     const safePitfalls = window.escapeHTML(goal.pitfalls || '');
@@ -1144,7 +1228,9 @@ window.Goals = (function() {
       titleInput.value = goal.title || '';
       if (typeof titleInput.addEventListener === 'function') {
         titleInput.addEventListener('keydown', function(e) {
-          if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) {
+          if (container.querySelector('#goal-title') !== titleInput) return;
+          if (e.key === 'Enter' && !e.defaultPrevented && !e.isComposing && e.keyCode !== 229 &&
+              !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
             if (typeof e.preventDefault === 'function') e.preventDefault();
             if (e.isTrusted && editingId && document.activeElement === titleInput &&
                 container.classList.contains('active') && container.contains(titleInput)) {
@@ -1187,18 +1273,39 @@ window.Goals = (function() {
     });
 
     enhanceSelects();
-    if (editingId) {
-      const msContainer = container.querySelector('#milestones-container');
-      if (msContainer) {
+    const msContainer = container.querySelector('#milestones-container');
+    if (edit) {
+      const status = container.querySelector('#goal-status');
+      const controls = [titleInput, descInput, pitfallsInput, catInput, deadlineInput, status];
+      recordInitialGoalValues(controls);
+      if (edit.controls) {
+        controls.forEach((field, i) => { field.value = edit.controls[i].value; });
+        if (window.ThemedSelect && window.ThemedSelect.sync) window.ThemedSelect.sync(status);
+        // Keep the original input identities used by the milestone change check.
+        if (msContainer && edit.list) {
+          msContainer.textContent = '';
+          Array.from(edit.list.children).forEach(row => msContainer.appendChild(row));
+          msContainer._initialMilestones = edit.list._initialMilestones;
+        }
+      } else if (msContainer) {
         msContainer._initialMilestones = Array.from(msInputs).map(input => ({ input, value: input.value }));
       }
-      recordInitialGoalValues([titleInput, descInput, pitfallsInput, catInput, deadlineInput, container.querySelector('#goal-status')]);
+      edit.controls = controls;
+      edit.list = msContainer;
+      if (edit.origin) container.querySelector('#cancel-goal')._returnToGoal = edit.origin;
     }
+    if (msContainer) syncEditorMilestoneNames(msContainer);
+    watchMilestoneNames();
     if (window.lucide) window.lucide.createIcons();
   }
 
   function render() {
     if (!container) return;
+    if (edit && edit.controls && (edit.controls.some(goalValueChanged) ||
+        milestonesChanged(edit.list, Array.from(edit.list.querySelectorAll('.milestone-input'))))) {
+      return renderForm();
+    }
+    edit = null;
     syncGroupStateFromDom();
 
     const goals = window.MJStorage.getData('mj_goals');
@@ -1227,7 +1334,7 @@ window.Goals = (function() {
           function renderGoal(g) {
             const total = g.milestones ? g.milestones.length : 0;
             const completed = g.milestones ? g.milestones.filter(m => m.completed).length : 0;
-            const percent = total === 0 ? 0 : Math.round((completed / total) * 100);
+            const percent = total === 0 ? (g.status === 'completed' ? 100 : 0) : Math.round((completed / total) * 100);
             const goalAriaLabel = window.escapeHTML(t('cards.open_goal', 'Open goal: {title}', { title: g.title || '' }));
             const categoryLabel = translateCategory(g.category);
             const daysLeftText = getDaysLeft(g.deadline);
@@ -1350,8 +1457,9 @@ window.Goals = (function() {
       window.QuickCapture.initInline(container, 'goal');
     }
     enhanceSelects();
-    if (window.lucide) window.lucide.createIcons();
+    if (window.App && window.App.renderListIcons) window.App.renderListIcons(container);
+    else if (window.lucide) window.lucide.createIcons({ root: container });
   }
 
-  return { init, render, withTransition, markRecentlyAdded, leaveSection, launchGoalPlanner, revealKeywordGoal, getCategoryLabel: translateCategory };
+  return { init, render, discardGoalEdit, withTransition, markRecentlyAdded, leaveSection, launchGoalPlanner, revealKeywordGoal, getCategoryLabel: translateCategory };
 })();

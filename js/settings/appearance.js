@@ -19,16 +19,22 @@ window.SettingsAppearance = (function() {
     if (window.Theme && window.Theme.getMode) {
       const currentThemeMode = window.Theme.getMode();
       document.querySelectorAll('.theme-choice-card').forEach(card => {
-        card.classList.toggle('active', card.dataset.themeChoice === currentThemeMode);
+        const active = card.dataset.themeChoice === currentThemeMode;
+        card.classList.toggle('active', active);
+        card.setAttribute('aria-pressed', String(active));
       });
     }
 
     document.querySelectorAll('.accent-swatch-btn[data-accent]').forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.accent === (uiSettings.accentColor || 'default'));
+      const active = btn.dataset.accent === (uiSettings.accentColor || 'default');
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
     });
 
     document.querySelectorAll('.density-btn').forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.density === (uiSettings.density || 'comfortable'));
+      const active = btn.dataset.density === (uiSettings.density || 'comfortable');
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
     });
 
     // 2. Notes
@@ -36,14 +42,18 @@ window.SettingsAppearance = (function() {
     if (noteViewSelect) noteViewSelect.value = noteSettings.defaultView || 'grid';
 
     document.querySelectorAll('.view-choice-card').forEach(card => {
-      card.classList.toggle('active', card.dataset.viewChoice === (noteSettings.defaultView || 'grid'));
+      const active = card.dataset.viewChoice === (noteSettings.defaultView || 'grid');
+      card.classList.toggle('active', active);
+      card.setAttribute('aria-pressed', String(active));
     });
 
     const noteSortSelect = document.getElementById('notes-default-sort');
     if (noteSortSelect) noteSortSelect.value = noteSettings.defaultSort || 'created_desc';
 
     document.querySelectorAll('#notes-default-color-swatches .accent-swatch-btn').forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.color === (noteSettings.defaultColor || '#FFF9C4'));
+      const active = btn.dataset.color === (noteSettings.defaultColor || '#FFF9C4');
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
     });
 
     const previewToggle = document.getElementById('notes-show-preview');
@@ -87,7 +97,6 @@ window.SettingsAppearance = (function() {
     const opts = options || {};
     const markSettingsDirty = opts.markSettingsDirty || function() {};
     const applySettings = opts.applySettings || function() {};
-    const saveSettings = opts.saveSettings || function() {};
     const populateSettingsForm = opts.populateSettingsForm || function() {};
     const getUiSettings = opts.getUiSettings || function() { return (window.Settings && window.Settings.getSettings) ? window.Settings.getSettings() : {}; };
     const getNoteSettings = opts.getNoteSettings || function() { return (window.Settings && window.Settings.getNoteSettings) ? window.Settings.getNoteSettings() : {}; };
@@ -114,8 +123,11 @@ window.SettingsAppearance = (function() {
           } else if (window.Theme && window.Theme.setMode) {
             window.Theme.setMode(choice);
           }
-          document.querySelectorAll('.theme-choice-card').forEach(c => c.classList.remove('active'));
-          card.classList.add('active');
+          document.querySelectorAll('.theme-choice-card').forEach(c => {
+            const active = c === card;
+            c.classList.toggle('active', active);
+            c.setAttribute('aria-pressed', String(active));
+          });
         }
       });
     });
@@ -126,8 +138,11 @@ window.SettingsAppearance = (function() {
         const accent = btn.dataset.accent || 'default';
         uiSettings.accentColor = accent;
         applySettings();
-        document.querySelectorAll('.accent-swatch-btn[data-accent]').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
+        document.querySelectorAll('.accent-swatch-btn[data-accent]').forEach(b => {
+          const active = b === btn;
+          b.classList.toggle('active', active);
+          b.setAttribute('aria-pressed', String(active));
+        });
         markSettingsDirty();
       });
     });
@@ -138,8 +153,11 @@ window.SettingsAppearance = (function() {
         const density = btn.dataset.density || 'comfortable';
         uiSettings.density = density;
         applySettings();
-        document.querySelectorAll('.density-btn').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
+        document.querySelectorAll('.density-btn').forEach(b => {
+          const active = b === btn;
+          b.classList.toggle('active', active);
+          b.setAttribute('aria-pressed', String(active));
+        });
         markSettingsDirty();
       });
     });
@@ -169,7 +187,7 @@ window.SettingsAppearance = (function() {
         const nextLang = e.target.value;
         if (window.I18n) window.I18n.setLocale(nextLang);
         accessibilitySettings.textDirection = (nextLang === 'ar') ? 'rtl' : 'ltr';
-        saveSettings();
+        // setLocale persists language and direction. Other settings are still drafts.
         applySettings();
         populateSettingsForm();
       });
@@ -186,8 +204,11 @@ window.SettingsAppearance = (function() {
       btn.addEventListener('click', () => {
         const color = btn.dataset.color || '#FFF9C4';
         noteSettings.defaultColor = color;
-        document.querySelectorAll('#notes-default-color-swatches .accent-swatch-btn').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
+        document.querySelectorAll('#notes-default-color-swatches .accent-swatch-btn').forEach(b => {
+          const active = b === btn;
+          b.classList.toggle('active', active);
+          b.setAttribute('aria-pressed', String(active));
+        });
         markSettingsDirty();
       });
     });
@@ -200,8 +221,11 @@ window.SettingsAppearance = (function() {
           noteSettings.defaultView = choice;
           const hiddenInput = document.getElementById('notes-default-view');
           if (hiddenInput) hiddenInput.value = choice;
-          document.querySelectorAll('.view-choice-card').forEach(c => c.classList.remove('active'));
-          card.classList.add('active');
+          document.querySelectorAll('.view-choice-card').forEach(c => {
+            const active = c === card;
+            c.classList.toggle('active', active);
+            c.setAttribute('aria-pressed', String(active));
+          });
           markSettingsDirty();
         }
       });

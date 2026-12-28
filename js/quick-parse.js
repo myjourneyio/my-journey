@@ -634,6 +634,24 @@
   /**
    * Parse natural-language due date (EN/AR) and priority from quick-capture text.
    */
+  function resolveDateMatches(orig, { norm, normStart, normEnd }, baseDate, ignoreRanges) {
+    return resolveNonOverlapping(collectDateCandidates(norm, orig, normStart, baseDate))
+      .map((c) => buildOriginalMatch(c, orig, normStart, normEnd))
+      .filter((m) => !overlapsAny(m.start, m.end, ignoreRanges))
+      .sort((a, b) => a.start - b.start);
+  }
+
+  // Picker Clear needs every raw date range so an earlier phrase cannot
+  // become the next inferred date. Normal parsing still picks the last one.
+  function getDateMatches(text, options) {
+    if (text === null || text === undefined || !String(text).trim()) return [];
+    const orig = String(text);
+    const opts = options || {};
+    const normalized = normalizeWithMap(orig);
+    if (!normalized.norm) return [];
+    return resolveDateMatches(orig, normalized, toValidLocalNow(opts.now), normalizeIgnoreRanges(opts.ignore));
+  }
+
   function parse(text, options) {
     if (text === null || text === undefined) {
       return { title: '', dueDate: '', priority: '', matches: [] };
@@ -720,7 +738,8 @@
   }
 
   const QuickParse = {
-    parse
+    parse,
+    getDateMatches
   };
 
   if (typeof window !== 'undefined') {

@@ -51,23 +51,6 @@ window.Theme = (function() {
     } catch (e) {}
   }
 
-  function syncThemeColorMeta() {
-    if (typeof document === 'undefined' || typeof document.querySelector !== 'function') return;
-    const meta = document.querySelector('meta[name="theme-color"]');
-    if (!meta || typeof meta.setAttribute !== 'function') return;
-    let color = '';
-    try {
-      const root = document.documentElement;
-      if (root && typeof window.getComputedStyle === 'function') {
-        const cs = window.getComputedStyle(root);
-        if (cs && typeof cs.getPropertyValue === 'function') {
-          color = String(cs.getPropertyValue('--bg-secondary') || '').trim();
-        }
-      }
-    } catch (e) {}
-    if (color) meta.setAttribute('content', color);
-  }
-
   function applyCurrentMode() {
     const effective = resolveEffectiveTheme(currentMode);
     document.documentElement.dataset.theme = effective;
@@ -88,7 +71,6 @@ window.Theme = (function() {
     }
 
     syncNativeSystemBars(effective);
-    syncThemeColorMeta();
   }
 
   function setMode(mode) {

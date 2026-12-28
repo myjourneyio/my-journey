@@ -620,8 +620,8 @@ window.SettingsSecurity = (function() {
         const current = live();
         current.hashedPin = hashed;
         current.pinEnabled = true;
-        saveSettings();
-        commitSecurity({ hashedPin: hashed, pinEnabled: true });
+        if (opts.commitSecurity) commitSecurity({ hashedPin: hashed, pinEnabled: true });
+        else saveSettings();
         // A PIN set after this update needs no "lock is now active" notice.
         markLockNoticeSeen();
         const authUser = window.Auth && typeof window.Auth.getUser === 'function' ? window.Auth.getUser() : null;

@@ -671,6 +671,13 @@ window.Journal = (function() {
     return true;
   }
 
+  function newEntryOpener() {
+    if (!activeForm || activeForm.entryId !== null) return null;
+    const origin = activeForm.newEntryOrigin;
+    if (typeof origin === 'string') return origin;
+    return origin || window.innerWidth <= 768 ? '#mobile-fab' : '#new-entry-btn';
+  }
+
   function openNewEntry(newEntryOrigin) {
     editingId = null;
     // Render in the original activation so the title can take keyboard focus.
@@ -912,6 +919,13 @@ window.Journal = (function() {
     });
   }
 
+  let listMarkup;
+  let listObserver;
+  function invalidateList() {
+    listMarkup = null;
+    listObserver.disconnect();
+  }
+
   function render() {
     activeForm = null;
     const entries = orderEntries(window.MJStorage.getData('mj_journal'));
@@ -1010,8 +1024,25 @@ window.Journal = (function() {
       </div>
     `;
 
+    // Reuse only an untouched list with identical content and localized labels.
+    if (listObserver && listMarkup === html && !listObserver.takeRecords().length) return;
+    if (listObserver) invalidateList();
     container.innerHTML = html;
-    if (window.lucide) window.lucide.createIcons();
+    if (window.lucide) {
+      if (window.App && window.App.renderListIcons) window.App.renderListIcons(container);
+      else window.lucide.createIcons({ root: container });
+      // These icons are static until the list is rebuilt. Later global scans
+      // must not replace thousands of already rendered SVGs in a hidden list.
+      container.querySelectorAll('.journal-list svg[data-lucide]').forEach(icon => icon.removeAttribute('data-lucide'));
+    }
+    if (entries.length >= 100 && typeof MutationObserver === 'function') {
+      listMarkup = html;
+      if (!listObserver) listObserver = new MutationObserver(invalidateList);
+      listObserver.observe(container, { childList: true });
+      listObserver.observe(container.querySelector('.journal-list'), {
+        childList: true, subtree: true, attributes: true, characterData: true
+      });
+    }
   }
 
   function revealEntry(id, restoreAfterHistory) {
@@ -1053,6 +1084,6 @@ window.Journal = (function() {
     window.setTimeout(cancel, 1500);
   }
 
-  return { init, render, orderEntries, leaveSection, enterSection, discardDraft, captureWritingReview, openNewEntryFromFab, revealEntry };
+  return { init, render, orderEntries, leaveSection, enterSection, discardDraft, captureWritingReview, openNewEntryFromFab, newEntryOpener, revealEntry };
 })();
 

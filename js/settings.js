@@ -265,6 +265,7 @@ window.Settings = (function() {
 
       const savedSecurity = localStorage.getItem(SECURITY_SETTINGS_KEY);
       if (savedSecurity) securitySettings = { ...securitySettings, ...JSON.parse(savedSecurity) };
+      if (!securitySettings.hashedPin) securitySettings.pinEnabled = false;
 
       const savedAccess = localStorage.getItem(ACCESSIBILITY_SETTINGS_KEY);
       if (savedAccess) accessibilitySettings = { ...accessibilitySettings, ...JSON.parse(savedAccess) };
@@ -368,9 +369,12 @@ window.Settings = (function() {
 
     // 7. Auto Direction Detection
     if (accessibilitySettings.autoDirectionDetection) {
+      document.body.removeAttribute('data-note-direction');
       document.querySelectorAll('input[type="text"], input[type="search"], textarea, .ql-editor').forEach(el => {
         el.setAttribute('dir', 'auto');
       });
+    } else {
+      document.body.setAttribute('data-note-direction', 'inherit');
     }
   }
 
@@ -446,18 +450,22 @@ window.Settings = (function() {
     if (langSelect && window.I18n) langSelect.value = window.I18n.getLocale();
 
     if (window.Theme && window.Theme.getMode) {
-      const currentThemeMode = window.Theme.getMode();
+      const currentThemeMode = (hasUnsavedChanges && draftThemeMode) || window.Theme.getMode();
       document.querySelectorAll('.theme-choice-card').forEach(card => {
         card.classList.toggle('active', card.dataset.themeChoice === currentThemeMode);
       });
     }
 
     document.querySelectorAll('.accent-swatch-btn[data-accent]').forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.accent === (uiSettings.accentColor || 'default'));
+      const active = btn.dataset.accent === (uiSettings.accentColor || 'default');
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
     });
 
     document.querySelectorAll('.density-btn').forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.density === (uiSettings.density || 'comfortable'));
+      const active = btn.dataset.density === (uiSettings.density || 'comfortable');
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
     });
 
     // 2. Notes
@@ -465,14 +473,18 @@ window.Settings = (function() {
     if (noteViewSelect) noteViewSelect.value = noteSettings.defaultView || 'grid';
 
     document.querySelectorAll('.view-choice-card').forEach(card => {
-      card.classList.toggle('active', card.dataset.viewChoice === (noteSettings.defaultView || 'grid'));
+      const active = card.dataset.viewChoice === (noteSettings.defaultView || 'grid');
+      card.classList.toggle('active', active);
+      card.setAttribute('aria-pressed', String(active));
     });
 
     const noteSortSelect = document.getElementById('notes-default-sort');
     if (noteSortSelect) noteSortSelect.value = noteSettings.defaultSort || 'created_desc';
 
     document.querySelectorAll('#notes-default-color-swatches .accent-swatch-btn').forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.color === (noteSettings.defaultColor || '#FFF9C4'));
+      const active = btn.dataset.color === (noteSettings.defaultColor || '#FFF9C4');
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
     });
 
     const previewToggle = document.getElementById('notes-show-preview');
@@ -850,7 +862,7 @@ window.Settings = (function() {
     if (soundSelect) notificationSettings.sound = soundSelect.value;
 
     const dailyTimeInput = document.getElementById('notif-daily-time');
-    if (dailyTimeInput) notificationSettings.dailyReminderTime = dailyTimeInput.value;
+    if (dailyTimeInput) notificationSettings.dailyReminderTime = dailyTimeInput.value || '20:00';
 
     const dailyToggle = document.getElementById('notif-daily-toggle');
     if (dailyToggle) notificationSettings.dailyReminder = dailyToggle.checked;
@@ -881,7 +893,26 @@ window.Settings = (function() {
     if (accessMotion) accessibilitySettings.reduceMotion = accessMotion.checked;
   }
 
-  function confirmAndSaveSettings() {
+  let pendingSaveDismissal = null;
+
+  function cancelPendingSaveDismissal() {
+    const pending = pendingSaveDismissal;
+    if (!pending) return false;
+    pendingSaveDismissal = null;
+    clearTimeout(pending.timer);
+    if (pending.button) pending.button.classList.remove('btn-saved');
+    return true;
+  }
+
+  function confirmAndSaveSettings(event) {
+    if (securitySettings.pinEnabled && !securitySettings.hashedPin) {
+      if (event && event.stopImmediatePropagation) event.stopImmediatePropagation();
+      switchTab('privacy');
+      document.getElementById('security-pin-input').focus();
+      window.App.showToast(t('settings.privacy_pin_empty'), 'warning');
+      return;
+    }
+    cancelPendingSaveDismissal();
     readControlsIntoState();
     saveSettings();
 
@@ -1449,7 +1480,9 @@ window.Settings = (function() {
     saveSettings();
     if (key === 'defaultView') {
       document.querySelectorAll('.view-choice-card').forEach(c => {
-        c.classList.toggle('active', c.dataset.viewChoice === val);
+        const active = c.dataset.viewChoice === val;
+        c.classList.toggle('active', active);
+        c.setAttribute('aria-pressed', String(active));
       });
       const hiddenInput = document.getElementById('notes-default-view');
       if (hiddenInput) hiddenInput.value = val;
@@ -1479,7 +1512,8 @@ window.Settings = (function() {
     Object.assign(securitySettings, patch);
     if (savedSnapshot && savedSnapshot.security) Object.assign(savedSnapshot.security, patch);
     try {
-      localStorage.setItem(SECURITY_SETTINGS_KEY, JSON.stringify(securitySettings));
+      const committed = savedSnapshot ? savedSnapshot.security : securitySettings;
+      localStorage.setItem(SECURITY_SETTINGS_KEY, JSON.stringify(committed));
     } catch (e) {
       console.error('Failed to save security settings', e);
     }

@@ -179,6 +179,8 @@ window.MJStorage = (function() {
 
   // 1. Synchronously seed cache from localStorage immediately so all modules load safely
   LOCAL_COLLECTION_KEYS.forEach(key => {
+    // A missing folder list can seed defaults. An explicit [] must stay empty.
+    const missing = key === 'mj_folders' ? null : [];
     try {
       const val = localStorage.getItem(key);
       if (val !== null) {
@@ -191,7 +193,7 @@ window.MJStorage = (function() {
       }
       cache[key] = [];
     } catch (e) {
-      cache[key] = [];
+      cache[key] = missing;
     }
   });
 
@@ -240,15 +242,149 @@ window.MJStorage = (function() {
     });
   }
 
+  function awaitCommit(tx, request, resolve, reject) {
+    request.onerror = () => reject(request.error);
+    // A successful request can still be rolled back by a transaction abort.
+    if ('oncomplete' in tx) {
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+    } else {
+      request.onsuccess = () => resolve();
+    }
+  }
+
+  // One synchronous action can write several stores (e.g. bin + tombstone + notes).
+  // Capture only its writes, never the outstanding work of earlier actions.
+  let batch = null;
+  function trackWrite(write, movingToBin = false) {
+    if (!batch) {
+      const writes = [];
+      const committed = Promise.resolve().then(() => {
+        batch = null;
+        return Promise.all(writes);
+      }).then(() => true, () => {
+        if (window.App && window.App.showToast) {
+          const key = movingToBin ? 'braindump.bin_write_failed' : 'braindump.save_error';
+          const fallback = movingToBin ? 'Could not move note to Bin' : 'Could not save. Try again.';
+          const message = window.I18n && window.I18n.t && window.I18n.t(key);
+          window.App.showToast(message && message !== key ? message : fallback, 'error');
+        }
+        return false;
+      });
+      batch = { writes, committed };
+    }
+    batch.writes.push(write);
+    return write;
+  }
+
+  // Send invalidations only. Read the committed row, never echo a peer's write.
+  const versions = {};
+  const reads = {};
+  let channel, shared = false;
+  const localOnly = () => !(window.Auth && window.Auth.getUser && window.Auth.getUser());
+  function publish(key) {
+    if (channel && localOnly()) channel.postMessage(key);
+  }
+
+  function reconcile(key, list, expected) {
+    if (!localOnly() || versions[key] !== expected) return;
+    const value = JSON.stringify(list);
+    if (expected === value) return;
+    versions[key] = value;
+    cache[key] = list;
+    emitDataChanged(key, 'peer');
+  }
+
+  function listenForPeers() {
+    if (channel || !window.BroadcastChannel) return;
+    try { channel = new window.BroadcastChannel('MyJourneyDB:collections'); } catch (e) { return; }
+    channel.onmessage = async ({ data: key }) => {
+      if (!localOnly()) return;
+      shared = true;
+      if (key === 'hello') return publish('ready');
+      if (key === '*') {
+        resetMemoryCache();
+        emitDataChanged('*', 'peer');
+      } else if (LOCAL_COLLECTION_KEYS.includes(key)) {
+        const expected = versions[key];
+        const read = reads[key] = idbGet('collections', key);
+        let row;
+        try { row = await read; } catch (e) { return; }
+        if (reads[key] === read) {
+          delete reads[key];
+          reconcile(key, row ? row.data : [], expected);
+        }
+      }
+    };
+    publish('hello');
+  }
+
+  // Rebase only the changed IDs inside one serialized read/write transaction.
+  function mergeRows(before, next, current) {
+    const old = new Map(before.map(row => [row.id, row]));
+    const pending = new Map(next.map(row => [row.id, row]));
+    if (old.size !== before.length || pending.size !== next.length ||
+        old.has(undefined) || pending.has(undefined)) return null;
+    const result = [];
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    for (const row of current) {
+      const base = old.get(row.id);
+      const edit = pending.get(row.id);
+      if (same(base, edit)) result.push(row);
+      else if (!same(base, row) && !same(edit, row)) return null;
+      else if (edit) result.push(edit);
+      pending.delete(row.id);
+    }
+    for (const row of pending.values()) {
+      if (!old.has(row.id)) result.push(row);
+      else if (!same(old.get(row.id), row)) return null;
+    }
+    return result;
+  }
+
+  function putCollection(key, list, serialized) {
+    delete reads[key];
+    const previous = versions[key] || '[]';
+    versions[key] = serialized;
+    const item = { key, data: list, updatedAt: new Date().toISOString() };
+    if (!shared || !localOnly() || key === 'mj_folders') {
+      return idbPut('collections', item).then(() => publish(key));
+    }
+    return new Promise((resolve, reject) => {
+      const tx = dbInstance.transaction('collections', 'readwrite');
+      const store = tx.objectStore('collections');
+      const read = store.get(key);
+      let conflict = false;
+      tx.onabort = () => reject(tx.error);
+      read.onsuccess = () => {
+        const current = read.result ? read.result.data : [];
+        item.data = JSON.parse(serialized);
+        if (JSON.stringify(current) !== previous) {
+          const merged = mergeRows(JSON.parse(previous), item.data, current);
+          conflict = !merged;
+          item.data = merged || current;
+        }
+        if (!conflict) store.put(item);
+      };
+      tx.oncomplete = () => {
+        if (versions[key] === serialized) {
+          try { localStorage.setItem(key, JSON.stringify(item.data)); } catch (e) {}
+          reconcile(key, item.data, serialized);
+        }
+        if (conflict) return reject(new Error('conflict'));
+        publish(key);
+        resolve();
+      };
+    });
+  }
+
   function idbPut(storeName, item) {
     if (!dbInstance) return Promise.resolve();
     return new Promise((resolve, reject) => {
       try {
         const tx = dbInstance.transaction(storeName, 'readwrite');
         const store = tx.objectStore(storeName);
-        const req = store.put(item);
-        req.onsuccess = () => resolve();
-        req.onerror = () => reject(req.error);
+        awaitCommit(tx, store.put(item), resolve, reject);
       } catch (err) {
         reject(err);
       }
@@ -291,9 +427,7 @@ window.MJStorage = (function() {
       try {
         const tx = dbInstance.transaction(storeName, 'readwrite');
         const store = tx.objectStore(storeName);
-        const req = store.delete(key);
-        req.onsuccess = () => resolve();
-        req.onerror = () => reject(req.error);
+        awaitCommit(tx, store.delete(key), resolve, reject);
       } catch (err) {
         reject(err);
       }
@@ -307,10 +441,15 @@ window.MJStorage = (function() {
     try {
       dbInstance = await openDB();
       if (dbInstance) {
+        listenForPeers();
         // Load collections from IndexedDB
         const storedCollections = await idbGetAll('collections');
 
         if (storedCollections && storedCollections.length > 0) {
+          // Import a legacy folder mirror only when IndexedDB has no folder row.
+          if (Array.isArray(cache.mj_folders) && !storedCollections.some(row => row && row.key === 'mj_folders')) {
+            setLocalData('mj_folders', cache.mj_folders);
+          }
           // IndexedDB already has records: hydrate in-memory cache
           const seenKeys = new Set();
           for (const record of storedCollections) {
@@ -328,7 +467,8 @@ window.MJStorage = (function() {
               presentKeys.add(record.key);
               // Mirror to localStorage as safety copy
               try {
-                localStorage.setItem(record.key, JSON.stringify(record.data));
+                versions[record.key] = JSON.stringify(record.data);
+                localStorage.setItem(record.key, versions[record.key]);
               } catch (e) {
                 // Ignore QuotaExceededError in localStorage, IndexedDB is primary
               }
@@ -371,6 +511,7 @@ window.MJStorage = (function() {
           continue;
         }
         const data = cache[key] || [];
+        versions[key] = JSON.stringify(data);
         await idbPut('collections', {
           key: key,
           data: data,
@@ -479,7 +620,7 @@ window.MJStorage = (function() {
       tombstones[key][id] = Date.now();
       localStorage.setItem(DELETED_KEY, JSON.stringify(tombstones));
       if (dbInstance) {
-        idbPut('meta', { key: 'tombstones', data: tombstones, updatedAt: new Date().toISOString() }).catch(() => {});
+        trackWrite(idbPut('meta', { key: 'tombstones', data: tombstones, updatedAt: new Date().toISOString() }));
       }
     } catch (e) {
       console.warn('Could not record tombstone', e);
@@ -502,7 +643,7 @@ window.MJStorage = (function() {
         delete tombstones[key][id];
         localStorage.setItem(DELETED_KEY, JSON.stringify(tombstones));
         if (dbInstance) {
-          idbPut('meta', { key: 'tombstones', data: tombstones, updatedAt: new Date().toISOString() }).catch(() => {});
+          trackWrite(idbPut('meta', { key: 'tombstones', data: tombstones, updatedAt: new Date().toISOString() }));
         }
       }
     } catch (e) {}
@@ -515,9 +656,9 @@ window.MJStorage = (function() {
   // ----------------------------------------------------
   // Core CRUD Operations (Synchronous API with Async IndexedDB Persistence)
   // ----------------------------------------------------
-  function getData(key) {
+  function getData(key, missing = []) {
     if (cache[key] !== undefined) {
-      return cache[key];
+      return cache[key] === null ? missing : cache[key];
     }
     try {
       const data = localStorage.getItem(key);
@@ -544,7 +685,7 @@ window.MJStorage = (function() {
   // Memory cache + IndexedDB + localStorage mirror. Does not upload to the cloud.
   // Bidirectional sync uses this so a merged collection is not echoed back
   // through syncSetData, which would upsert and delete remote rows.
-  function setLocalData(key, data) {
+  function setLocalData(key, data, committed = false) {
     const list = Array.isArray(data) ? data : [];
     cache[key] = list;
     presentKeys.add(key);
@@ -552,16 +693,12 @@ window.MJStorage = (function() {
       dirtyBeforeReady.add(key);
     }
 
-    if (dbInstance) {
-      idbPut('collections', {
-        key: key,
-        data: list,
-        updatedAt: new Date().toISOString()
-      }).catch(err => console.error('IndexedDB write error for ' + key, err));
-    }
+    const serialized = JSON.stringify(list);
+    if (dbInstance && !committed) trackWrite(putCollection(key, list, serialized));
+    else versions[key] = serialized;
 
     try {
-      localStorage.setItem(key, JSON.stringify(list));
+      localStorage.setItem(key, serialized);
     } catch (e) {
       // Absorb QuotaExceededError in localStorage; IndexedDB has unlimited capacity
     }
@@ -570,8 +707,8 @@ window.MJStorage = (function() {
     return list;
   }
 
-  function setData(key, data) {
-    const list = setLocalData(key, data);
+  function setData(key, data, committed = false) {
+    const list = setLocalData(key, data, committed);
 
     if (key !== BIN_KEY && window.Auth && window.Auth.getUser()) {
       window.Auth.syncSetData(key, list);
@@ -672,11 +809,7 @@ window.MJStorage = (function() {
     }
     cache[BIN_KEY] = list;
     if (dbInstance) {
-      idbPut('collections', {
-        key: BIN_KEY,
-        data: list,
-        updatedAt: new Date().toISOString()
-      }).catch(err => console.error('IndexedDB write error for ' + BIN_KEY, err));
+      trackWrite(putCollection(BIN_KEY, list, serialized), action === 'move_to_bin');
     }
     emitDataChanged(BIN_KEY, action || 'set_local');
     return list;
@@ -784,7 +917,7 @@ window.MJStorage = (function() {
   // ----------------------------------------------------
   // Versioned Snapshots in IndexedDB
   // ----------------------------------------------------
-  async function saveSnapshot(name = 'Manual Snapshot') {
+  function buildSnapshot(name) {
     const allData = {};
     LOCAL_COLLECTION_KEYS.forEach(k => { allData[k] = getData(k); });
 
@@ -808,10 +941,37 @@ window.MJStorage = (function() {
       }
     };
 
+    return snapshot;
+  }
+
+  async function saveSnapshot(name = 'Manual Snapshot') {
+    const snapshot = buildSnapshot(name);
     if (dbInstance) {
-      await idbPut('snapshots', snapshot);
+      await trackWrite(idbPut('snapshots', snapshot));
     }
     return snapshot;
+  }
+
+  async function commitRestore(changes, saveSnapshot) {
+    if (!dbInstance) {
+      if ('indexedDB' in window) throw new Error('Local database unavailable');
+      return;
+    }
+    await new Promise((resolve, reject) => {
+      const tx = dbInstance.transaction(['collections', 'snapshots'], 'readwrite');
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+      try {
+        if (saveSnapshot) tx.objectStore('snapshots').put(buildSnapshot('Pre-restore safety snapshot'));
+        const store = tx.objectStore('collections');
+        for (const key of Object.keys(changes)) {
+          store.put({ key, data: changes[key], updatedAt: new Date().toISOString() });
+        }
+      } catch (err) {
+        // A synchronous put failure does not abort earlier requests by itself.
+        tx.abort();
+      }
+    });
   }
 
   async function listSnapshots() {
@@ -835,6 +995,11 @@ window.MJStorage = (function() {
     try {
       const snap = await idbGet('snapshots', snapshotId);
       if (!snap || !snap.data) return false;
+      if (window.Calendar && window.Calendar.discardEventDraft) window.Calendar.discardEventDraft();
+      if (window.Progress && window.Progress.discardHabitDraft) window.Progress.discardHabitDraft();
+      if (window.Tasks && window.Tasks.discardTaskEdit) window.Tasks.discardTaskEdit();
+      if (window.Goals && window.Goals.discardGoalEdit) window.Goals.discardGoalEdit();
+      if (window.QuickCapture && window.QuickCapture.discardSheetDrafts) window.QuickCapture.discardSheetDrafts();
 
       const nowIso = new Date().toISOString();
       // Restore collections
@@ -856,7 +1021,7 @@ window.MJStorage = (function() {
       if (snap.settings || typeof snap === 'object') {
         applySafeBackupSettings(snap.settings, snap);
       }
-      return true;
+      return batch ? batch.committed : true;
     } catch (e) {
       console.error('Error restoring snapshot:', e);
       return false;
@@ -865,7 +1030,7 @@ window.MJStorage = (function() {
 
   async function deleteSnapshot(snapshotId) {
     if (!dbInstance) return;
-    await idbDelete('snapshots', snapshotId);
+    await trackWrite(idbDelete('snapshots', snapshotId));
   }
 
   // ----------------------------------------------------
@@ -908,6 +1073,27 @@ window.MJStorage = (function() {
     return JSON.stringify(exportData, null, 2);
   }
 
+  function supportsBackupVersion(payload) {
+    if (!payload || typeof payload !== 'object') return false;
+    // An encrypted envelope must never be restored as a workspace, even with version 2.
+    if (payload.format === 'my-journey-encrypted-backup' || (payload.ciphertext && payload.kdf && payload.cipher)) return false;
+    if (Object.prototype.hasOwnProperty.call(payload, 'version')) {
+      if (payload.version !== 2 && payload.version !== '2.0.0') return false;
+      // Full exports declare their sections. Legacy partial backups omit stats.
+      if (payload.stats) {
+        const data = payload.data;
+        if (!data || typeof payload.stats !== 'object' || !LOCAL_COLLECTION_KEYS.every(key => {
+          const field = key === BIN_KEY ? 'bin' : key.slice(3);
+          return !(field in payload.stats) || Array.isArray(data[key]);
+        })) return false;
+      }
+      return true;
+    }
+    // Legacy backups stored collections at the top level or under data.
+    const data = payload.data || payload;
+    return LOCAL_COLLECTION_KEYS.some(key => Array.isArray(data[key]));
+  }
+
   function importAll(jsonStr, options = { mode: 'overwrite' }) {
     if (window.Backup && window.Backup.restoreFromJSON) {
       try {
@@ -919,9 +1105,15 @@ window.MJStorage = (function() {
     }
     try {
       const parsed = JSON.parse(jsonStr);
+      if (!supportsBackupVersion(parsed)) return false;
       const data = parsed.data || parsed;
       const settings = parsed.settings || {};
       const mode = (options && options.mode) || 'overwrite';
+      if (mode === 'overwrite' && window.Calendar && window.Calendar.discardEventDraft) window.Calendar.discardEventDraft();
+      if (mode === 'overwrite' && window.Progress && window.Progress.discardHabitDraft) window.Progress.discardHabitDraft();
+      if (mode === 'overwrite' && window.Tasks && window.Tasks.discardTaskEdit) window.Tasks.discardTaskEdit();
+      if (mode === 'overwrite' && window.Goals && window.Goals.discardGoalEdit) window.Goals.discardGoalEdit();
+      if (mode === 'overwrite' && window.QuickCapture && window.QuickCapture.discardSheetDrafts) window.QuickCapture.discardSheetDrafts();
       const nowIso = new Date().toISOString();
       let isValid = false;
 
@@ -1035,8 +1227,15 @@ window.MJStorage = (function() {
     });
     LOCAL_COLLECTION_KEYS.forEach(key => {
       cache[key] = [];
+      versions[key] = '[]';
+      delete reads[key];
     });
     if (window.Journal && window.Journal.discardDraft) window.Journal.discardDraft();
+    if (window.Calendar && window.Calendar.discardEventDraft) window.Calendar.discardEventDraft();
+    if (window.Progress && window.Progress.discardHabitDraft) window.Progress.discardHabitDraft();
+    if (window.Tasks && window.Tasks.discardTaskEdit) window.Tasks.discardTaskEdit();
+    if (window.Goals && window.Goals.discardGoalEdit) window.Goals.discardGoalEdit();
+    if (window.QuickCapture && window.QuickCapture.discardSheetDrafts) window.QuickCapture.discardSheetDrafts();
   }
 
   function listObjectStoreNames(db) {
@@ -1082,6 +1281,52 @@ window.MJStorage = (function() {
     });
   }
 
+  // Settings must wait for a committed reset. Logout cleanup is best-effort.
+  async function resetLocalData() {
+    await readyPromise;
+    const removed = new Map();
+    function clearMirror() {
+      const keys = Object.keys(localStorage).filter(key => isAppStorageKey(key) || key === 'starterSeeded');
+      for (const key of keys) {
+        removed.set(key, localStorage.getItem(key));
+        localStorage.removeItem(key);
+      }
+    }
+
+    try {
+      if (dbInstance) {
+        const stores = ['collections', 'settings', 'snapshots', 'meta'];
+        await new Promise((resolve, reject) => {
+          const tx = dbInstance.transaction(stores, 'readwrite');
+          tx.oncomplete = () => resolve();
+          tx.onabort = () => reject(tx.error);
+          try {
+            const requests = stores.map(name => tx.objectStore(name).clear());
+            // A mirror failure must still be able to abort the transaction.
+            requests[requests.length - 1].onsuccess = () => {
+              try { clearMirror(); } catch (err) { tx.abort(); }
+            };
+          } catch (err) {
+            tx.abort();
+          }
+        });
+      } else if ('indexedDB' in window) {
+        throw new Error('Local database unavailable');
+      } else {
+        clearMirror();
+      }
+    } catch (err) {
+      // Web Storage is outside the IndexedDB transaction. Restore only missing keys.
+      for (const [key, value] of removed) {
+        if (value !== null && localStorage.getItem(key) === null) localStorage.setItem(key, value);
+      }
+      throw err;
+    }
+    resetMemoryCache();
+    publish('*');
+    emitDataChanged('*', 'wipe');
+  }
+
   async function wipeDeviceData() {
     resetMemoryCache();
     removeAppLocalStorageKeys();
@@ -1107,6 +1352,7 @@ window.MJStorage = (function() {
   return {
     init,
     ready: () => readyPromise,
+    pendingWrite: () => batch && batch.committed,
     isReady: () => isDbReady,
     isPersisted,
     requestPersistence,
@@ -1128,6 +1374,8 @@ window.MJStorage = (function() {
     getItem,
     generateId,
     exportAll,
+    supportsBackupVersion,
+    commitRestore,
     importAll,
     getAllItems,
     recordTombstone,
@@ -1139,6 +1387,7 @@ window.MJStorage = (function() {
     deleteSnapshot,
     clearDatabase,
     wipeDeviceData,
+    resetLocalData,
     formatLocalDate,
     getLocalDateStr,
     parseLocalDate,

@@ -482,14 +482,18 @@ window.MobileNav = (function() {
       document.removeEventListener('keydown', escapeKeyListener);
     }
     escapeKeyListener = (e) => {
-      if (e.key === 'Tab' && !e.defaultPrevented && (e.target === fab || menu.contains(e.target))) {
-        closeCreateMenu();
-        // Skip the transparent search overlay after Add in DOM order.
-        const next = document.getElementById(e.shiftKey ? 'mobile-tab-more' : 'mobile-logo-btn');
-        if (next && !next.disabled) {
-          next.focus();
-          if (document.activeElement === next) e.preventDefault();
+      if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+      if (e.key === 'Tab' && (e.target === fab || menu.contains(e.target))) {
+        const choices = Array.from(menu.querySelectorAll('.create-menu-item'))
+          .filter(item => !item.hidden && !item.disabled);
+        if (!choices.length) {
+          closeCreateMenu();
+          return;
         }
+        e.preventDefault();
+        const index = choices.indexOf(document.activeElement);
+        const next = e.shiftKey ? (index <= 0 ? choices.length - 1 : index - 1) : (index + 1) % choices.length;
+        choices[next].focus();
         return;
       }
       if (e.key === 'Escape') {
@@ -537,6 +541,8 @@ window.MobileNav = (function() {
         if (e && typeof e.preventDefault === 'function') e.preventDefault();
         if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
         closeCreateMenu();
+        const fab = document.getElementById('mobile-fab');
+        if (fab && document.activeElement === document.body) fab.focus();
       });
     }
 

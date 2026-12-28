@@ -281,7 +281,7 @@ window.Reminders = (function() {
       playSound();
     }
 
-    updateRemindersBadge();
+    if (!checkingReminders) updateRemindersBadge();
     return true;
   }
 
@@ -316,7 +316,17 @@ window.Reminders = (function() {
     // Streak preservation alert (evening check between 18:00 and 23:59)
     if (settings.streakReminders !== false && nowTimeStr >= '18:00') {
       habits.forEach(h => {
-        const currentStreak = h.streak || 0;
+        // Progress stores daily entries. Count the live run ending yesterday.
+        let currentStreak = h.streak || 0;
+        if (h.entries || h.history) {
+          currentStreak = 0;
+          const day = new Date();
+          day.setDate(day.getDate() - 1);
+          while (isHabitCompletedToday(h, formatLocalDate(day))) {
+            currentStreak++;
+            day.setDate(day.getDate() - 1);
+          }
+        }
         if (currentStreak >= 2) {
           const completedToday = isHabitCompletedToday(h, todayStr);
           if (!completedToday) {
@@ -400,14 +410,25 @@ window.Reminders = (function() {
     });
   }
 
+  let checkingReminders = false;
   function checkAllReminders() {
     const todayStr = getTodayStr();
     const nowTimeStr = getNowTimeStr();
 
-    checkHabitReminders(todayStr, nowTimeStr);
-    checkGoalDeadlines(todayStr);
-    checkTaskReminders(todayStr);
+    // One badge calculation covers all synchronous deliveries in this pass.
+    checkingReminders = true;
+    try {
+      checkHabitReminders(todayStr, nowTimeStr);
+      checkGoalDeadlines(todayStr);
+      checkTaskReminders(todayStr);
+    } finally {
+      checkingReminders = false;
+    }
     updateRemindersBadge();
+    if (window.Dashboard && window.Dashboard.refreshGreeting) window.Dashboard.refreshGreeting();
+    if (window.Calendar && window.Calendar.refreshTodayMarker) window.Calendar.refreshTodayMarker();
+    if (window.Tasks && window.Tasks.refreshDesktopOverdue) window.Tasks.refreshDesktopOverdue();
+    if (window.Progress && window.Progress.refreshHabitDay) window.Progress.refreshHabitDay();
   }
 
   // ----------------------------------------------------
@@ -490,18 +511,19 @@ window.Reminders = (function() {
             <a href="#" class="btn-goto-section" data-section="progress" style="font-size: 0.775rem; color: var(--accent-primary); text-decoration: none;">${t('reminders.view_in_progress', 'View in Progress →')}</a>
           </div>
           <div style="display: flex; flex-direction: column; gap: 0.5rem;">
-            ${summary.pendingHabits.map(h => {
+            ${summary.pendingHabits.map((h, i) => {
+              const labelId = `reminder-habit-${i}`;
               const streak = h.streak || 0;
               const streakText = streak > 0 ? `<span style="font-size: 0.75rem; padding: 2px 6px; border-radius: 4px; background: var(--accent-subtle); color: var(--accent-primary); font-weight: 600;">${t('reminders.streak_badge', '{count}-day streak', { count: streak })}</span>` : '';
               return `
                 <div style="background: var(--bg-secondary); padding: 0.75rem 1rem; border-radius: var(--radius-sm); border: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center;">
                   <div style="display: flex; align-items: center; gap: 0.6rem;">
                     <span style="width: 10px; height: 10px; border-radius: 50%; background: ${window.escapeHTML(h.color || 'var(--accent-primary)')};"></span>
-                    <span style="font-size: 0.9rem; font-weight: 500; color: var(--text-primary);">${window.escapeHTML(h.name)}</span>
+                    <span id="${labelId}-name" style="font-size: 0.9rem; font-weight: 500; color: var(--text-primary);">${window.escapeHTML(h.name)}</span>
                     ${streakText}
                   </div>
-                  <button type="button" class="btn btn-secondary btn-sm btn-quick-check-habit" data-habit-id="${window.escapeHTML(h.id)}" style="font-size: 0.75rem;">
-                    <span>${t('reminders.log_done')}</span>
+                  <button type="button" class="btn btn-secondary btn-sm btn-quick-check-habit" aria-labelledby="${labelId}-action ${labelId}-name" data-habit-id="${window.escapeHTML(h.id)}" style="font-size: 0.75rem;">
+                    <span id="${labelId}-action">${t('reminders.log_done')}</span>
                   </button>
                 </div>
               `;
@@ -520,7 +542,8 @@ window.Reminders = (function() {
             <a href="#" class="btn-goto-section" data-section="tasks" style="font-size: 0.775rem; color: var(--accent-primary); text-decoration: none;">${t('reminders.view_in_tasks', 'View in Tasks →')}</a>
           </div>
           <div style="display: flex; flex-direction: column; gap: 0.5rem;">
-            ${summary.dueTasks.map(taskItem => {
+            ${summary.dueTasks.map((taskItem, i) => {
+              const labelId = `reminder-task-${i}`;
               const dueDay = getReminderDueDay(taskItem.dueDate);
               const isOverdue = dueDay < todayStr;
               const dueBadge = isOverdue
@@ -531,11 +554,11 @@ window.Reminders = (function() {
               return `
                 <div style="background: var(--bg-secondary); padding: 0.75rem 1rem; border-radius: var(--radius-sm); border-left: 3px solid ${priorityColor}; border-top: 1px solid var(--border); border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center;">
                   <div>
-                    <div style="font-size: 0.9rem; font-weight: 500; color: var(--text-primary); margin-bottom: 2px;">${window.escapeHTML(taskItem.title)}</div>
+                    <div id="${labelId}-title" style="font-size: 0.9rem; font-weight: 500; color: var(--text-primary); margin-bottom: 2px;">${window.escapeHTML(taskItem.title)}</div>
                     <div>${dueBadge}</div>
                   </div>
-                  <button type="button" class="btn btn-secondary btn-sm btn-quick-check-task" data-task-id="${window.escapeHTML(taskItem.id)}" style="font-size: 0.75rem;">
-                    <span>${t('reminders.complete')}</span>
+                  <button type="button" class="btn btn-secondary btn-sm btn-quick-check-task" aria-labelledby="${labelId}-action ${labelId}-title" data-task-id="${window.escapeHTML(taskItem.id)}" style="font-size: 0.75rem;">
+                    <span id="${labelId}-action">${t('reminders.complete')}</span>
                   </button>
                 </div>
               `;
@@ -581,8 +604,37 @@ window.Reminders = (function() {
       `;
     }
 
+    const focused = document.activeElement;
+    const actionSelector = 'button.btn-quick-check-habit, button.btn-quick-check-task';
+    const action = modal.classList.contains('active') && focused && bodyEl.contains(focused) &&
+      focused.matches(actionSelector) ? focused : null;
+    const idAttr = action && (action.classList.contains('btn-quick-check-habit') ? 'data-habit-id' : 'data-task-id');
+    const actionId = idAttr && action.getAttribute(idAttr);
+
     bodyEl.innerHTML = html;
     if (window.lucide) window.lucide.createIcons();
+
+    if (!actionId || document.activeElement !== document.body || !modal.classList.contains('active')) return;
+    const layers = window.App && typeof window.App.getLayers === 'function' ? window.App.getLayers() : [];
+    if (layers.length && layers[layers.length - 1].id !== modal.id) return;
+    const replacement = Array.from(bodyEl.querySelectorAll(actionSelector)).find(button =>
+      !button.disabled && button.getAttribute(idAttr) === actionId);
+    // A refresh may rebuild rows in a different order. Never jump to another record.
+    if (replacement) replacement.focus();
+  }
+
+  function keyboardCompletionOrigin(event, button) {
+    return event.isTrusted && event.detail === 0 && document.activeElement === button ? button : null;
+  }
+
+  function restoreCompletionFocus(modal, origin) {
+    if (!origin || modal.contains(origin) || !modal.classList.contains('active') ||
+        document.activeElement !== document.body) return;
+    const layers = window.App && typeof window.App.getLayers === 'function' ? window.App.getLayers() : [];
+    if (layers.length && layers[layers.length - 1].id !== modal.id) return;
+    // Focus a non-action so a held key cannot run another completion or close the dialog.
+    const heading = modal.querySelector('#reminders-modal-title');
+    if (heading) heading.focus();
   }
 
   function syncTriggerExpanded(expanded) {
@@ -709,6 +761,14 @@ window.Reminders = (function() {
   // ----------------------------------------------------
   // Initialization & Listeners
   // ----------------------------------------------------
+  function preventHeldBellEnter(e) {
+    const bell = e.currentTarget;
+    if (e.key !== 'Enter' || !e.repeat || e.defaultPrevented || e.isComposing || e.keyCode === 229 ||
+        e.target !== bell || document.activeElement !== bell) return;
+    // Closing the dialog can restore focus to its bell before Enter is released.
+    e.preventDefault();
+  }
+
   function init() {
     if (isInitialized) return;
     isInitialized = true;
@@ -724,6 +784,10 @@ window.Reminders = (function() {
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) {
         updateRemindersBadge();
+        if (window.Dashboard && window.Dashboard.refreshGreeting) window.Dashboard.refreshGreeting();
+        if (window.Calendar && window.Calendar.refreshTodayMarker) window.Calendar.refreshTodayMarker();
+        if (window.Tasks && window.Tasks.refreshDesktopOverdue) window.Tasks.refreshDesktopOverdue();
+        if (window.Progress && window.Progress.refreshHabitDay) window.Progress.refreshHabitDay();
         const modal = document.getElementById('modal-today-reminders');
         if (modal && modal.classList.contains('active')) {
           renderRemindersModal();
@@ -763,6 +827,7 @@ window.Reminders = (function() {
       if (typeof reminderBtn.setAttribute === 'function') {
         reminderBtn.setAttribute('aria-expanded', 'false');
       }
+      reminderBtn.addEventListener('keydown', preventHeldBellEnter);
       reminderBtn.addEventListener('click', (e) => {
         e.preventDefault();
         openRemindersModal();
@@ -774,6 +839,7 @@ window.Reminders = (function() {
       if (typeof mobileReminderBtn.setAttribute === 'function') {
         mobileReminderBtn.setAttribute('aria-expanded', 'false');
       }
+      mobileReminderBtn.addEventListener('keydown', preventHeldBellEnter);
       mobileReminderBtn.addEventListener('click', (e) => {
         e.preventDefault();
         const modal = document.getElementById('modal-today-reminders');
@@ -817,6 +883,7 @@ window.Reminders = (function() {
         // Quick complete habit
         const habitBtn = e.target.closest('.btn-quick-check-habit');
         if (habitBtn && habitBtn.dataset.habitId) {
+          const origin = keyboardCompletionOrigin(e, habitBtn);
           const habitId = habitBtn.dataset.habitId;
           const todayStr = getTodayStr();
           const habit = window.MJStorage.getItem('mj_habits', habitId);
@@ -846,6 +913,7 @@ window.Reminders = (function() {
             if (window.Progress && window.Progress.render) {
               window.Progress.render();
             }
+            restoreCompletionFocus(modalReminders, origin);
           }
           return;
         }
@@ -853,6 +921,7 @@ window.Reminders = (function() {
         // Quick complete task
         const taskBtn = e.target.closest('.btn-quick-check-task');
         if (taskBtn && taskBtn.dataset.taskId) {
+          const origin = keyboardCompletionOrigin(e, taskBtn);
           const taskId = taskBtn.dataset.taskId;
           window.MJStorage.updateItem('mj_tasks', taskId, { status: 'done' });
           if (window.App && window.App.showToast) {
@@ -863,6 +932,7 @@ window.Reminders = (function() {
           if (window.Tasks && window.Tasks.render) {
             window.Tasks.render();
           }
+          restoreCompletionFocus(modalReminders, origin);
           return;
         }
 

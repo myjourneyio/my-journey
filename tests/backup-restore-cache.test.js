@@ -45,6 +45,7 @@ function createFakeIndexedDB() {
       transaction(storeNames) {
         const names = Array.isArray(storeNames) ? storeNames : [storeNames];
         return {
+          set oncomplete(done) { queueMicrotask(done); },
           objectStore(name) {
             if (!names.includes(name) || !record.stores.has(name)) {
               throw new Error('Missing object store ' + name);
@@ -331,7 +332,49 @@ test('Markdown import hands confirmation to App and consumes its pending file on
   }
 });
 
-test('plain JSON preview dismisses through App and consumes the current backup only once', () => {
+test('unsupported backup versions cannot reach restore or replace undo data', async () => {
+  const { Backup, Storage, localStorage } = setupTestEnvironment();
+  await Storage.ready();
+  const keys = Object.keys(Backup.getBackupData().data);
+  const saved = Object.fromEntries(keys.map(key => [key, [{ id: key }]]));
+  keys.forEach(key => Storage.setData(key, saved[key]));
+  const undo = JSON.stringify({ keys: { mj_tasks: [{ id: 'prior' }] } });
+  localStorage.setItem('mj_pre_restore_snapshot', undo);
+  const snapshots = await Storage.listSnapshots();
+  const data = { mj_tasks: [{ id: 'incoming' }] };
+  for (const version of [0, 1, 3, 999, '2', '2.1.0', null, false, [2], {}]) {
+    const payload = { version, data };
+    const json = JSON.stringify(payload);
+    assert.equal(Backup.inspectFile(json, 'input.json').valid, false);
+    for (const mode of ['merge', 'overwrite']) {
+      assert.equal(Backup.restoreFromJSON(payload, mode), false);
+      assert.equal(Storage.importAll(json, { mode }), false);
+      window.Backup = null;
+      try {
+        assert.equal(Storage.importAll(json, { mode }), false);
+      } finally {
+        window.Backup = Backup;
+      }
+      assert.deepEqual(Backup.getBackupData().data, saved);
+      assert.equal(localStorage.getItem('mj_pre_restore_snapshot'), undo);
+      assert.deepEqual(await Storage.listSnapshots(), snapshots);
+      assert.equal(localStorage.getItem('starterSeeded'), null);
+      assert.equal(localStorage.getItem('mj_last_restore'), null);
+    }
+  }
+  for (const payload of [{ version: 2, data }, { version: '2.0.0', data }, { data }, data]) {
+    assert.equal(Backup.inspectFile(JSON.stringify(payload), 'input.json').valid, true);
+  }
+  const envelope = { format: 'my-journey-encrypted-backup', version: 1 };
+  assert.equal(Backup.inspectFile(JSON.stringify(envelope), 'input.mjenc').type, 'encrypted');
+  envelope.version = 2;
+  assert.equal(Backup.restoreFromJSON(envelope, 'overwrite'), false);
+  assert.equal(localStorage.getItem('mj_pre_restore_snapshot'), undo);
+  assert.deepEqual(Backup.getBackupData().data, saved);
+  assert.equal(Backup.inspectFile(JSON.stringify(envelope), 'input.mjenc').valid, false);
+});
+
+test('plain JSON preview dismisses through App and consumes the current backup only once', async () => {
   const { Backup, Storage } = setupTestEnvironment();
   const events = {};
   const opened = [];
@@ -360,8 +403,7 @@ test('plain JSON preview dismisses through App and consumes the current backup o
     assert.equal(Storage.getData('mj_journal').length, 0);
     assert.equal(localStorage.getItem('mj_pre_restore_snapshot'), null);
     open('kept');
-    events.confirm();
-    events.confirm();
+    await Promise.all([events.confirm(), events.confirm()]);
     assert.deepEqual(opened, ['modal-restore-inspect', 'modal-restore-inspect', 'close:modal-restore-inspect']);
     assert.deepEqual(Storage.getData('mj_journal').map(item => item.id), ['kept']);
     assert.deepEqual(JSON.parse(localStorage.getItem('mj_pre_restore_snapshot')).keys.mj_journal, []);

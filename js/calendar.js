@@ -103,6 +103,27 @@ window.Calendar = (function() {
 
   let currentDate = new Date();
   let selectedDate = new Date();
+  const eventFields = ['title', 'notes', 'date', 'type', 'color'];
+  let initialEventValues = null;
+
+  function readEventValues(panel) {
+    return eventFields.map(key => panel.querySelector('#ev-' + key).value);
+  }
+
+  function discardEventDraft() {
+    const panel = document.getElementById('event-form-panel');
+    if (!panel || panel.style.display !== 'block') return;
+    initialEventValues = null;
+    ['#ev-title', '#ev-notes', '#ev-date', '#ev-color'].forEach(selector => {
+      const input = panel.querySelector(selector);
+      input.value = input.defaultValue;
+    });
+    const type = panel.querySelector('#ev-type');
+    type.selectedIndex = 0;
+    if (window.ThemedSelect && window.ThemedSelect.sync) window.ThemedSelect.sync(type);
+    panel.style.display = 'none';
+    syncEventFormDisclosures(panel);
+  }
 
   function init() {
     function withTransition(renderFn) {
@@ -329,7 +350,7 @@ window.Calendar = (function() {
       const dayAdd = e.target.closest('#add-event-btn');
       const emptyAdd = e.target.closest(emptyEventAdd);
       if (mobileAdd || dayAdd || emptyAdd) {
-        const panel = document.getElementById('event-form-panel');
+        let panel = document.getElementById('event-form-panel');
         if (!panel) return;
         const showPanel = () => {
           openedFromEmptyEventAdd = !!emptyAdd;
@@ -338,10 +359,14 @@ window.Calendar = (function() {
             const year = currentDate.getFullYear();
             const month = currentDate.getMonth();
             const isVisible = date => date.getFullYear() === year && date.getMonth() === month;
-            const today = new Date();
-            const defaultDate = isVisible(selectedDate) ? selectedDate
-              : isVisible(today) ? today : new Date(year, month, 1);
-            panel.querySelector('#ev-date').value = getLocalDateStr(defaultDate);
+            if (!isVisible(selectedDate)) {
+              const today = new Date();
+              selectedDate = isVisible(today) ? today : new Date(year, month, 1);
+              render();
+              panel = document.getElementById('event-form-panel');
+            }
+            panel.querySelector('#ev-date').value = getLocalDateStr(selectedDate);
+            initialEventValues = readEventValues(panel);
             panel.style.display = 'block';
           }
           if (mobileAdd) mobileAdd.setAttribute('aria-expanded', 'true');
@@ -396,19 +421,11 @@ window.Calendar = (function() {
         else withTransition(showPanel);
       }
       if (e.target.closest('#cancel-event')) {
-        closeEventForm(() => {
-          const panel = document.getElementById('event-form-panel');
-          ['#ev-title', '#ev-notes', '#ev-color'].forEach(selector => {
-            const input = panel.querySelector(selector);
-            input.value = input.defaultValue;
-          });
-          panel.querySelector('#ev-type').selectedIndex = 0;
-          panel.style.display = 'none';
-          const add = document.getElementById('calendar-mobile-add');
-          if (add) add.setAttribute('aria-expanded', 'false');
-        }, e);
+        closeEventForm(discardEventDraft, e);
       }
       if (e.target.closest('#save-event')) {
+        // A second activation can arrive before the close transition renders.
+        if (!initialEventValues && container.querySelector('#event-form-panel')) return;
         const titleField = container.querySelector('#ev-title');
         const title = titleField.value.trim();
         const dateInput = container.querySelector('#ev-date');
@@ -428,6 +445,7 @@ window.Calendar = (function() {
         }
 
         const savedEvent = window.MJStorage.addItem('mj_events', { title, date, type, color, notes });
+        initialEventValues = null;
         if (savedEvent) setEventDateState(savedEvent.date);
         window.App.showToast(t('calendar.event_saved'), 'success');
         closeEventForm(render, e);
@@ -483,10 +501,35 @@ window.Calendar = (function() {
     return new Date(year, month + 1, 0).getDate();
   }
 
+  function syncEventFormDisclosures(panel) {
+    const expanded = panel && panel.style.display === 'block' ? 'true' : 'false';
+    container.querySelectorAll('button[aria-controls="event-form-panel"]').forEach(button => {
+      button.setAttribute('aria-expanded', expanded);
+    });
+  }
+
+  function refreshTodayMarker() {
+    if (!container || !container.classList.contains('active')) return;
+    const previous = container.querySelector('.calendar-day.today');
+    const today = container.querySelector(`.calendar-day[data-date="${getLocalDateStr()}"]`);
+    if (previous === today) return;
+    if (previous) {
+      previous.classList.remove('today');
+      previous.removeAttribute('aria-current');
+    }
+    if (today) {
+      today.classList.add('today');
+      today.setAttribute('aria-current', 'date');
+    }
+  }
+
   function render(options) {
     const openPanel = options && options.preserveOpenEventForm === true && container.classList.contains('active')
       ? container.querySelector('#event-form-panel') : null;
     const draftPanel = openPanel && openPanel.style.display === 'block' ? openPanel : null;
+    // Ordinary rebuilds need fresh localized controls. Keep only changed form values.
+    const values = !draftPanel && initialEventValues ? readEventValues(container) : null;
+    const dirty = values && values.some((value, i) => value !== initialEventValues[i]);
     const year = currentDate.getFullYear();
     const month = currentDate.getMonth();
     
@@ -581,9 +624,9 @@ window.Calendar = (function() {
 
       <div class="calendar-container card" style="padding: 1.5rem; margin-bottom: 2rem;">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem;">
-          <button class="btn-icon prev-month" aria-label="${t('calendar.prev_month', 'Previous month')}" style="background:var(--bg-tertiary);border:none;cursor:pointer; border-radius:50%; width:40px;height:40px;display:flex;align-items:center;justify-content:center;"><i data-lucide="chevron-left"></i></button>
-          <h3 style="margin: 0; font-size: 1.5rem; font-family: 'Playfair Display', serif; font-weight: 700;">${monthDisplay}</h3>
-          <button class="btn-icon next-month" aria-label="${t('calendar.next_month', 'Next month')}" style="background:var(--bg-tertiary);border:none;cursor:pointer; border-radius:50%; width:40px;height:40px;display:flex;align-items:center;justify-content:center;"><i data-lucide="chevron-right"></i></button>
+          <button class="btn-icon prev-month" aria-describedby="calendar-month-heading" aria-label="${t('calendar.prev_month', 'Previous month')}" style="background:var(--bg-tertiary);border:none;cursor:pointer; border-radius:50%; width:40px;height:40px;display:flex;align-items:center;justify-content:center;"><i data-lucide="chevron-left"></i></button>
+          <h3 id="calendar-month-heading" style="margin: 0; font-size: 1.5rem; font-family: 'Playfair Display', serif; font-weight: 700;">${monthDisplay}</h3>
+          <button class="btn-icon next-month" aria-describedby="calendar-month-heading" aria-label="${t('calendar.next_month', 'Next month')}" style="background:var(--bg-tertiary);border:none;cursor:pointer; border-radius:50%; width:40px;height:40px;display:flex;align-items:center;justify-content:center;"><i data-lucide="chevron-right"></i></button>
         </div>
         
         <div class="calendar-grid">
@@ -675,6 +718,13 @@ window.Calendar = (function() {
         const mobileAdd = container.querySelector('#calendar-mobile-add');
         if (mobileAdd) mobileAdd.setAttribute('aria-expanded', 'true');
       }
+    } else if (dirty) {
+      const panel = container.querySelector('#event-form-panel');
+      eventFields.forEach((key, i) => { panel.querySelector('#ev-' + key).value = values[i]; });
+      panel.style.display = 'block';
+      syncEventFormDisclosures(panel);
+    } else {
+      initialEventValues = null;
     }
     if (window.lucide) window.lucide.createIcons();
   }
@@ -747,5 +797,5 @@ window.Calendar = (function() {
     timeout = window.setTimeout(cancel, 1500);
   }
 
-  return { init, render, showEventDate, getDateLabel, getCalendarDateKey: calendarDateKey, revealKeywordEvent };
+  return { init, render, discardEventDraft, refreshTodayMarker, showEventDate, getDateLabel, getCalendarDateKey: calendarDateKey, revealKeywordEvent };
 })();

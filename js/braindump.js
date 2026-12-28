@@ -456,7 +456,9 @@ window.BrainDump = (function() {
     setAiToolbarOpen(false);
   }
 
+  let noteStatusRevision = 0;
   function syncNoteSaveStatus(modal, state) {
+    noteStatusRevision++;
     if (typeof document === 'undefined') return;
     const statusEl = document.getElementById('note-save-status');
     const discardBtn = document.getElementById('modal-discard-braindump');
@@ -2266,7 +2268,15 @@ window.BrainDump = (function() {
     const wasNew = isNew;
     const didSave = saveCurrentModal({ silent: true });
     if (didSave) {
-      syncNoteSaveStatus(modal, 'saved');
+      const revision = noteStatusRevision;
+      const pending = window.MJStorage.pendingWrite && window.MJStorage.pendingWrite();
+      if (pending) {
+        pending.then(ok => {
+          if (ok && revision === noteStatusRevision) syncNoteSaveStatus(modal, 'saved');
+        });
+      } else {
+        syncNoteSaveStatus(modal, 'saved');
+      }
       const savedId = (modal && modal.dataset && modal.dataset.id) ? modal.dataset.id : '';
       if (typeof window !== 'undefined' && window.App && typeof window.App.showToast === 'function') {
         if (wasNew && savedId) {
@@ -2851,7 +2861,18 @@ window.BrainDump = (function() {
           }
         });
         window.addEventListener('mj:data-changed', function(e) {
-          if (container && !isInternalUpdate && e && e.detail && e.detail.key === 'mj_braindump_bin') {
+          const detail = e && e.detail;
+          if (detail && detail.action === 'peer' && (detail.key === 'mj_braindump' || detail.key === '*')) {
+            const session = openedModalSnapshot;
+            if (session && session.id) {
+              const latest = window.MJStorage.getItem('mj_braindump', session.id);
+              const status = document.getElementById('note-save-status');
+              if (status && JSON.stringify(latest) !== JSON.stringify(session.base)) {
+                status.textContent = latest ? t('braindump.save_conflict') : t('braindump.note_unavailable');
+              }
+            }
+            if (container && container.classList.contains('active')) render();
+          } else if (container && !isInternalUpdate && detail && detail.key === 'mj_braindump_bin') {
             render();
           }
         });
@@ -3426,7 +3447,9 @@ window.BrainDump = (function() {
       container.addEventListener('keydown', function(e) {
         if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
         if (e.key === 'Enter' && e.target.classList.contains('composer-item-input')) {
+          if (e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
           e.preventDefault();
+          if (e.repeat) return;
           if (draftChecklistItems.length >= 200) {
             window.App.showToast(t('braindump.max_items_reached'), 'warning');
             return;
@@ -3932,7 +3955,9 @@ window.BrainDump = (function() {
           return;
         }
         if (e.key === 'Enter' && onInput) {
+          if (e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
           if (e.preventDefault) e.preventDefault();
+          if (e.repeat) return;
           const state = modalChecklistState(viewModal);
           if (state.items.length >= 200) {
             if (window.App && window.App.showToast) window.App.showToast(t('braindump.max_items_reached'), 'warning');
@@ -4367,14 +4392,17 @@ window.BrainDump = (function() {
     editorCard = null;
     if (card && container && !container.contains(card)) {
       const id = card.dataset.id;
-      setTimeout(() => {
-        if (!container || !container.classList.contains('active') || document.activeElement !== document.body) return;
-        const replacement = Array.from(container.querySelectorAll('.braindump-card')).find(el => el.dataset.id === id);
-        const opener = replacement && replacement.querySelector('.braindump-card-open');
-        if (opener) opener.focus();
-      }, 0);
+      if (!container.classList.contains('active')) return;
+      const replacement = Array.from(container.querySelectorAll('.braindump-card')).find(el => el.dataset.id === id);
+      return replacement && replacement.querySelector('.braindump-card-open');
     }
   }
+
+  // Leave Tab traversal to the browser and the existing modal focus trap.
+  const noteKeyboard = { bindings: {
+    tab: false, 'remove tab': false, indent: false, outdent: false,
+    'indent code-block': false, 'outdent code-block': false
+  } };
 
   function ensureModalQuill(modal) {
     if (window.Quill && !window.modalQuillInstance) {
@@ -4383,6 +4411,7 @@ window.BrainDump = (function() {
         scrollingContainer: '#modal-view-braindump .modal-body',
         placeholder: t('braindump.start_writing', 'Start writing...'),
         modules: {
+          keyboard: noteKeyboard,
           toolbar: [
             ['bold', 'italic', 'underline', 'strike'],
             [{ 'background': [] }],
@@ -4858,7 +4887,7 @@ window.BrainDump = (function() {
       cardContentHtml = `<div class="braindump-content quill-content" style="margin-bottom: 1rem;" dir="auto">${window.sanitizeHTML(thought.text)}</div>`;
     }
 
-    const stateId = isBin ? '' : `note-menu-state-${++cardMenuStateSequence}`;
+    const stateId = isBin ? '' : options.stateId || `note-menu-state-${++cardMenuStateSequence}`;
     const topActionsHtml = isBin ? renderBinActionsMarkup(menuId, moreLabel, cardAriaLabel) : `
               ${thought.pinned ? `<div class="braindump-pin-badge" style="display: inline-flex; align-items: center; gap: 4px; background: rgba(0,0,0,0.08); padding-inline: 8px; padding-block: 4px; border-radius: 12px; font-size: 0.75rem; font-weight: 600; color: var(--text-primary); margin-bottom: 0.5rem;"><i data-lucide="pin" style="width: 12px; height: 12px; fill: currentColor;"></i> ${window.escapeHTML(t('braindump.pinned', 'Pinned'))}</div>` : ''}
               <div class="braindump-card-actions" style="display: flex; gap: 0.5rem; margin-inline-start: auto;">
@@ -4916,7 +4945,19 @@ window.BrainDump = (function() {
     }, masonryMeasureOptions()));
   }
 
-  function renderNotesArea(thoughts, viewMode, showPreview, showTimestamps, totalThoughtsCount) {
+  // Keep the measured grid only while its cards and their DOM are unchanged.
+  const gridSnapshots = new WeakMap();
+
+  function rememberGrid(grid, snapshot) {
+    const observer = new MutationObserver(() => {
+      observer.disconnect();
+      gridSnapshots.delete(grid);
+    });
+    observer.observe(grid, { subtree: true, attributes: true, childList: true, characterData: true });
+    gridSnapshots.set(grid, { ...snapshot, observer });
+  }
+
+  function renderNotesArea(thoughts, viewMode, showPreview, showTimestamps, totalThoughtsCount, plan) {
     const list = Array.isArray(thoughts) ? thoughts : [];
     if (!list.length) {
       const listClass = viewMode === 'list' ? ' braindump-list-view' : '';
@@ -4945,6 +4986,37 @@ window.BrainDump = (function() {
           { label: t('braindump.section_others', 'Others'), items: others }
         ]
       : [{ label: '', items: list }];
+    if (list.length >= 50 && groups.length === 1 && viewMode === 'grid' &&
+        typeof MutationObserver === 'function' && container.insertAdjacentHTML) {
+      const grid = container.lastElementChild;
+      const old = gridSnapshots.get(grid);
+      const added = old ? list.length - old.cards.length : 0;
+      const reuse = old && (added === 0 || added === 1) && !grid.contains(document.activeElement) &&
+        !old.observer.takeRecords().length;
+      if (old) {
+        old.observer.disconnect();
+        gridSnapshots.delete(grid);
+      }
+      const keys = list.map(item => item.id);
+      const at = reuse && added ? keys.findIndex((key, i) => key !== old.keys[i]) : -1;
+      const ids = keys.map((_, i) => {
+        if (reuse && i !== at) return old.ids[at >= 0 && i > at ? i - 1 : i];
+        return `note-menu-state-${++cardMenuStateSequence}`;
+      });
+      const cards = list.map((item, i) => renderThoughtCard(item, i, viewMode, showPreview, showTimestamps, { stateId: ids[i] }));
+      plan.snapshot = { cards, ids, keys };
+      if (reuse && (!added || at >= 0) && old.cards.every((card, i) => {
+        if (at < 0 || i < at) return cards[i] === card;
+        return cards[i + 1] === card.replace(` data-masonry-index="${i}"`, ` data-masonry-index="${i + 1}"`);
+      })) {
+        plan.grid = grid;
+        plan.at = at;
+        return '';
+      }
+      return buildMasonryMarkup(cards, Object.assign({
+        viewMode, width: masonryAvailableWidth(), rtl: isRtlDocument()
+      }, masonryMeasureOptions()));
+    }
     const markup = groups.map(group => {
       const cards = group.items.map((thought, index) => renderThoughtCard(thought, index, viewMode, showPreview, showTimestamps));
       const grid = buildMasonryMarkup(cards, Object.assign({
@@ -5001,7 +5073,9 @@ window.BrainDump = (function() {
 
   function syncMasonryRtlFlag(grid) {
     if (!grid || typeof grid.setAttribute !== 'function') return;
-    if (isRtlDocument()) grid.setAttribute('data-masonry-rtl', 'true');
+    if (isRtlDocument()) {
+      if (grid.getAttribute('data-masonry-rtl') !== 'true') grid.setAttribute('data-masonry-rtl', 'true');
+    }
     else if (typeof grid.removeAttribute === 'function') grid.removeAttribute('data-masonry-rtl');
   }
 
@@ -5029,10 +5103,22 @@ window.BrainDump = (function() {
       const col = cols[colIndex];
       if (!col) return;
       if (typeof col.setAttribute === 'function') col.setAttribute('data-masonry-col', String(colIndex));
-      idxs.forEach(index => {
-        const card = cards[index];
-        if (card && typeof col.appendChild === 'function') col.appendChild(card);
-      });
+      if (typeof col.insertBefore === 'function' && cards.length >= 50) {
+        // Columns already follow source order. Move only cards changing columns.
+        let next = null;
+        for (let i = idxs.length - 1; i >= 0; i--) {
+          const card = cards[idxs[i]];
+          if (card.parentElement !== col || (next && (card.compareDocumentPosition(next) & 2))) {
+            col.insertBefore(card, next);
+          }
+          next = card;
+        }
+      } else {
+        idxs.forEach(index => {
+          const card = cards[index];
+          if (card && typeof col.appendChild === 'function') col.appendChild(card);
+        });
+      }
     });
     syncMasonryRtlFlag(grid);
   }
@@ -5048,6 +5134,8 @@ window.BrainDump = (function() {
     });
     if (!cards.length) return;
     cards.sort((a, b) => cardMasonryIndex(a) - cardMasonryIndex(b));
+    // A hidden section has no measurable heights. Keep its last assignment.
+    if (grid.clientWidth === 0 && !container.classList.contains('active')) return;
     const width = grid.clientWidth || masonryAvailableWidth();
     const widthKey = String(Math.round(Number(width) || 0));
     const heights = cards.map(cardOffsetHeight);
@@ -5280,6 +5368,7 @@ window.BrainDump = (function() {
 
     const activeThoughts = allThoughts.filter(t => !t.archived);
     const allCount = activeThoughts.length;
+    const plan = {};
     const binBannerHtml = isBinView ? `
       <div class="braindump-bin-banner">
         <p class="braindump-bin-hint">${window.escapeHTML(t('braindump.bin_hint', 'Deleted notes stay in the Bin on this device until you delete them forever.'))}</p>
@@ -5464,20 +5553,50 @@ window.BrainDump = (function() {
       </div>
 
       ${binBannerHtml}
-      ${isBinView ? renderBinArea(binEntries, viewMode, showPreview, showTimestamps) : renderNotesArea(filtered, viewMode, showPreview, showTimestamps, allThoughts.length)}
+      ${isBinView ? renderBinArea(binEntries, viewMode, showPreview, showTimestamps) : renderNotesArea(filtered, viewMode, showPreview, showTimestamps, allThoughts.length, plan)}
     `;
 
     // Sample focus inside the actual render, even when a transition deferred it.
     const active = document.activeElement;
     const previousTab = active && active.matches && active.matches(notesTabList + ' > button[role="tab"]') &&
       container.contains(active) && visibleNotesTab(active) ? active.dataset : null;
-    closeCardMenu({ restoreFocus: false });
-    container.innerHTML = html;
+    if (plan.grid) {
+      closeCardMenu({ restoreFocus: false });
+      // Replace the header and composer without detaching the measured cards.
+      const grid = plan.grid;
+      while (grid.previousSibling) grid.previousSibling.remove();
+      grid.insertAdjacentHTML('beforebegin', html);
+      if (plan.at >= 0) {
+        let next;
+        grid.querySelectorAll('.braindump-card').forEach(card => {
+          const i = cardMasonryIndex(card);
+          if (i === plan.at) next = card;
+          if (i >= plan.at) card.setAttribute('data-masonry-index', String(i + 1));
+        });
+        const html = plan.snapshot.cards[plan.at];
+        if (next) next.insertAdjacentHTML('beforebegin', html);
+        else grid.firstElementChild.insertAdjacentHTML('beforeend', html);
+        plan.inserted = next ? next.previousElementSibling : grid.firstElementChild.lastElementChild;
+      }
+    } else {
+      closeCardMenu({ restoreFocus: false });
+      container.innerHTML = html;
+    }
     bindNotesTabs(previousTab);
-    rebalanceMasonryGrids();
-    bindMasonryWatchers();
+    // For large grids, measure once the icons have their final dimensions.
+    const largeGrid = (isBinView ? binEntries : filtered).length >= 50;
+    if (!largeGrid) rebalanceMasonryGrids();
     lastAddedNoteId = null;
-    if (window.lucide) window.lucide.createIcons();
+    if (plan.grid && window.lucide) {
+      for (const root of container.children) {
+        if (root !== plan.grid) window.lucide.createIcons({ root });
+      }
+      if (plan.inserted) window.lucide.createIcons({ root: plan.inserted });
+    } else if (window.App && window.App.renderListIcons) window.App.renderListIcons(container);
+    else if (window.lucide) window.lucide.createIcons({ root: container });
+    if (largeGrid) rebalanceMasonryGrids();
+    if (plan.snapshot) rememberGrid(container.lastElementChild, plan.snapshot);
+    bindMasonryWatchers();
     scheduleMasonry();
 
     if (!isMobile && isFormVisible) {
@@ -5501,6 +5620,7 @@ window.BrainDump = (function() {
             theme: 'snow',
             placeholder: t('braindump.quill_placeholder', "What's on your mind?"),
             modules: {
+              keyboard: noteKeyboard,
               toolbar: [
                 ['bold', 'italic', 'underline', 'strike'],
                 [{ 'background': [] }],

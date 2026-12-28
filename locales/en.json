@@ -544,6 +544,7 @@
   "settings.notif_test_btn": "Send Test Reminder",
   "settings.notif_enable_btn": "Enable",
   "settings.notif_habits_goals_label": "Habit & Goal Reminders",
+  "settings.notif_daily_reminder_time_aria": "Daily reminder time",
   "settings.notif_daily_reflection_title": "Daily Reflection & Habit Reminder",
   "settings.notif_daily_reflection_desc": "Gentle prompt to record your journal and check off habits",
   "settings.notif_due_dates_title": "Task & Goal Due Dates",

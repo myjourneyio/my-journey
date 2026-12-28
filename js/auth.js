@@ -37,6 +37,11 @@ window.Auth = (function() {
     if (changed) {
       keepPendingSync = null;
       keepOwnerGeneration++;
+      if (window.Calendar && window.Calendar.discardEventDraft) window.Calendar.discardEventDraft();
+      if (window.Progress && window.Progress.discardHabitDraft) window.Progress.discardHabitDraft();
+      if (window.Tasks && window.Tasks.discardTaskEdit) window.Tasks.discardTaskEdit();
+      if (window.Goals && window.Goals.discardGoalEdit) window.Goals.discardGoalEdit();
+      if (window.QuickCapture && window.QuickCapture.discardSheetDrafts) window.QuickCapture.discardSheetDrafts();
       if (window.Share && typeof window.Share.clearCustomArtForOwnerChange === 'function') {
         window.Share.clearCustomArtForOwnerChange();
       }
@@ -473,6 +478,13 @@ window.Auth = (function() {
   function setupAuthListeners() {
     const authScreen = document.getElementById('auth-screen');
     if (authScreen) {
+      authScreen.addEventListener('keydown', function(e) {
+        if (e.key !== 'Tab' || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+        const step = document.getElementById(currentStep);
+        if (step && step.contains(e.target) && window.App && window.App.trapFocusIn) {
+          window.App.trapFocusIn(e, step);
+        }
+      });
       authScreen.addEventListener('focusin', function(e) {
         if (e.target && e.target.id === 'onboard-name') watchNameKeyboardReveal(authScreen, e.target);
       });

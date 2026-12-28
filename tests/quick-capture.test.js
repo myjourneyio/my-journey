@@ -1397,6 +1397,129 @@ test('QuickCapture: layer lifecycle, Create Menu no App.navigate, handleFabClick
   }
 });
 
+test('Quick Capture picker Clear preserves all current phrases through pending parse, reopen and Save', () => {
+  const h = createQuickCaptureHarness({ innerWidth: 390 });
+  try {
+    const { QuickCapture } = h.window;
+    const q = s => h.document.querySelector('#quick-capture-sheet ' + s);
+    const open = (kind, source = 'dashboard') => QuickCapture.open({ kind, source });
+    const input = text => { const title = q('.qc-title-input'); title.value = text;
+      title.dispatchEvent({ type: 'input', bubbles: true }); };
+    const clear = () => { q('.qc-chip-due').click(); q('[data-due-preset="clear"]').click(); };
+    open('task', 'today');
+    input('Review today and tomorrow !high');
+    clear(); // The scheduled parser has not yet run.
+    h.flushTimers();
+    assert.equal(q('.qc-chip-due').classList.contains('is-active'), false);
+    QuickCapture.close();
+    open('task', 'today');
+    assert.equal(q('.qc-chip-due').classList.contains('is-active'), false);
+    assert.equal(q('.qc-title-input').value, 'Review today and tomorrow !high');
+    q('.qc-add-btn').click();
+    const task = h.storage.getData('mj_tasks').find(x => x.title === 'Review today and tomorrow');
+    assert.ok(task);
+    assert.equal(task.dueDate, '');
+    assert.equal(task.priority, 'high');
+    QuickCapture.close();
+
+    open('goal');
+    input('Plan today with a draft tomorrow');
+    clear();
+    q('.qc-chip-due').click();
+    q('[data-due-preset="next_week"]').click();
+    q('.qc-add-btn').click();
+    const manual = h.storage.getData('mj_goals').find(x => x.title === 'Plan today with a draft tomorrow');
+    assert.ok(manual);
+    assert.equal(manual.deadline, shiftLocalDateStr(7));
+    if (QuickCapture.isOpen()) QuickCapture.close();
+
+    open('task');
+    input('Write tomorrow');
+    clear();
+    input('Write tomorrow, deliver today');
+    h.flushTimers();
+    assert.equal(q('.qc-chip-due').classList.contains('is-parsed'), true);
+    q('.qc-add-btn').click();
+    const newPhrase = h.storage.getData('mj_tasks').find(x => x.title === 'Write tomorrow, deliver');
+    assert.ok(newPhrase);
+    assert.equal(newPhrase.dueDate, shiftLocalDateStr(0));
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Quick Capture keeps date phrases literal when the date input itself is cleared', () => {
+  const h = createQuickCaptureHarness({ innerWidth: 390 });
+  try {
+    const { QuickCapture } = h.window;
+    const q = selector => h.document.querySelector('#quick-capture-sheet ' + selector);
+    const setTitle = value => { const title = q('.qc-title-input'); title.value = value;
+      title.dispatchEvent({ type: 'input', bubbles: true }); };
+    const date = value => {
+      q('.qc-chip-due').click();
+      const field = q('.qc-date-input');
+      field.value = value;
+      field.dispatchEvent({ type: 'change', bubbles: true });
+      assert.equal(q('.qc-popover').hidden, true);
+      assert.equal(h.document.activeElement, q('.qc-chip-due'));
+    };
+    QuickCapture.open({ kind: 'task', source: 'today' });
+    setTitle('Review tomorrow');
+    date('2027-03-18');
+    setTitle('Review today and tomorrow !high');
+    date(''); // Before the scheduled parser processes the second title edit.
+    h.flushTimers();
+    assert.equal(q('.qc-chip-due').classList.contains('is-active'), false);
+    q('.qc-add-btn').click();
+    const task = h.storage.getData('mj_tasks').find(x => x.title === 'Review today and tomorrow');
+    assert.ok(task);
+    assert.equal(task.dueDate, '');
+    assert.equal(task.priority, 'high');
+    QuickCapture.close();
+
+    QuickCapture.open({ kind: 'goal' });
+    setTitle('Plan tomorrow');
+    date('2027-03-18');
+    date('');
+    date('2027-03-21');
+    q('.qc-add-btn').click();
+    const goal = h.storage.getData('mj_goals').find(x => x.title === 'Plan tomorrow');
+    assert.ok(goal);
+    assert.equal(goal.deadline, '2027-03-21');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Mobile Quick Capture retains description-only drafts and ignores blank details', () => {
+  const h = createQuickCaptureHarness({ innerWidth: 390 });
+  try {
+    const { QuickCapture } = h.window;
+    const q = selector => h.document.querySelector('#quick-capture-sheet ' + selector);
+    for (const kind of ['task', 'goal']) {
+      const toggle = kind === 'task' ? '.qc-chip-note' : '.qc-details-toggle';
+      const desc = kind === 'task' ? '.qc-desc-textarea' : '.qc-goal-desc';
+      const open = () => QuickCapture.open({ kind, source: 'dashboard' });
+      open();
+      q(toggle).click();
+      q(desc).value = '  وصف  ';
+      QuickCapture.close();
+      open();
+      assert.equal(q(desc).value, '  وصف  ');
+      assert.equal(q('.qc-title-input').value, '');
+      assert.equal(h.document.activeElement, q('.qc-title-input'));
+      q(desc).value = '   ';
+      QuickCapture.close();
+      open();
+      assert.equal(q(desc).value, '');
+      assert.equal(h.storage.getData('mj_' + kind + 's').length, 0);
+      QuickCapture.close();
+    }
+  } finally {
+    h.cleanup();
+  }
+});
+
 test('Mobile Task draft restores optional fields across dismissal and sheet replacement, then clears on save', () => {
   const h = createQuickCaptureHarness({ innerWidth: 390 });
   try {
@@ -1638,7 +1761,7 @@ test('Goal Quick Capture preserves keyboard focus when a milestone row is remove
     const remove = (index, detail) => {
       const row = sheet.querySelectorAll('.qc-milestone-row')[index];
       const button = row.querySelector('.remove-ms-btn');
-      assert.equal(button.getAttribute('aria-label'), 'Remove milestone');
+      assert.equal(button.getAttribute('aria-label'), `Remove milestone ${index + 1}`);
       const nativeRemove = row.remove.bind(row);
       row.remove = () => { nativeRemove(); if (doc.activeElement === button) button.blur(); };
       button.focus();
@@ -1651,16 +1774,83 @@ test('Goal Quick Capture preserves keyboard focus when a milestone row is remove
       const input = show(items().slice(-1)[0]);
       input.value = text;
     }
+    const names = () => Array.from(sheet.querySelectorAll('.remove-ms-btn'), button => button.getAttribute('aria-label'));
+    assert.deepEqual(names(), ['Remove milestone 1', 'Remove milestone 2', 'Remove milestone 3']);
     const [first, , last] = items();
     remove(1, 0);
     assert.equal(doc.activeElement === last, true, "next milestone receives focus");
     assert.deepEqual(items().map(input => input.value), ['Start', 'End']);
+    assert.deepEqual(names(), ['Remove milestone 1', 'Remove milestone 2']);
     remove(1, 1);
     assert.equal(doc.activeElement, doc.body, 'pointer removal does not focus a text field');
     assert.equal(items()[0], first);
     remove(0, 0);
     assert.equal(doc.activeElement === add, true, "Add milestone receives focus");
     assert.equal(items().length, 0);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Open Goal Quick Capture refreshes numbered milestone action names on locale change without touching focus or values', () => {
+  const h = createQuickCaptureHarness({ innerWidth: 390 });
+  try {
+    const { document: doc, window: win } = h;
+    win.QuickCapture.open({ kind: 'goal' });
+    const sheet = doc.getElementById('quick-capture-sheet');
+    sheet.querySelector('.qc-details-toggle').click();
+    const add = sheet.querySelector('.qc-add-milestone-btn');
+    add.click();
+    add.click();
+    const rows = sheet.querySelectorAll('.milestone-input');
+    rows[0].value = 'Same';
+    rows[1].value = 'Same';
+    const buttons = sheet.querySelectorAll('.remove-ms-btn');
+    buttons[1].focus();
+    win.I18n = {
+      t: (key, params) => key === 'quick_capture.remove_milestone_numbered'
+        ? `إزالة المحطة ${params.number}` : key,
+      formatNumber: value => new Intl.NumberFormat('ar-EG').format(value)
+    };
+    win.dispatchEvent({ type: 'myjourney:locale-changed' });
+    assert.deepEqual(Array.from(buttons, button => button.getAttribute('aria-label')),
+      ['إزالة المحطة ١', 'إزالة المحطة ٢']);
+    assert.equal(doc.activeElement, buttons[1]);
+    assert.deepEqual(Array.from(rows, row => row.value), ['Same', 'Same']);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Existing Goal editor numbers saved, appended and planner-replaced remove actions without writing draft changes', async () => {
+  const original = { id: 'saved-goal', title: 'Existing', status: 'active', milestones: [
+    { id: 'same-1', text: 'Same', completed: true }, { id: 'same-2', text: 'Same', completed: false }
+  ] };
+  const h = createQuickCaptureHarness({ innerWidth: 390, storageSeed: { mj_goals: [original] } });
+  try {
+    const { document: doc, window: win } = h;
+    win.App.navigate('goals');
+    doc.querySelector('.goal-title-btn').click();
+    const list = doc.querySelector('#milestones-container');
+    const labels = () => Array.from(list.querySelectorAll('.remove-ms-btn'), x => x.getAttribute('aria-label'));
+    const texts = () => Array.from(list.querySelectorAll('.milestone-input'), x => x.value);
+    assert.deepEqual(labels(), ['Remove milestone 1', 'Remove milestone 2']);
+    doc.querySelector('#add-milestone-btn').click();
+    assert.deepEqual(labels(), ['Remove milestone 1', 'Remove milestone 2', 'Remove milestone 3']);
+    const plan = { goalTitle: 'Existing', milestones: [{ title: 'First', tasks: [] }, { title: 'Second', tasks: [] }] };
+    win.AIProvider.planGoal = async () => JSON.stringify(plan);
+    let review = null;
+    win.AIAssistant.reviewTextChange = options => { review = options; return true; };
+    doc.querySelector('#btn-ai-goal-plan').click();
+    await Promise.resolve();
+    await Promise.resolve();
+    doc.querySelector('#btn-apply-goal-plan').click();
+    assert.ok(review, 'local fixture reaches the normal plan review');
+    assert.deepEqual(texts(), ['Same', 'Same', '']);
+    review.onApply();
+    assert.deepEqual(texts(), ['First', 'Second']);
+    assert.deepEqual(labels(), ['Remove milestone 1', 'Remove milestone 2']);
+    assert.deepEqual(win.MJStorage.getItem('mj_goals', original.id).milestones, original.milestones);
   } finally {
     h.cleanup();
   }
@@ -1709,6 +1899,8 @@ test('Mobile Goal draft restores optional details, milestone identity and title 
     assert.equal(q('.qc-details-toggle').getAttribute('aria-expanded'), 'true');
     assert.deepEqual(Array.from(milestone(), (el) => [el.dataset.id, el.value]),
       [[ids[0], 'First milestone'], [ids[1], '']]);
+    assert.deepEqual(Array.from(q('.qc-milestones-container').querySelectorAll('.remove-ms-btn'), button => button.getAttribute('aria-label')),
+      ['Remove milestone 1', 'Remove milestone 2']);
     q('.qc-add-btn').click();
     const rows = h.storage.getData('mj_goals');
     assert.equal(rows.length, 1);
@@ -1733,7 +1925,94 @@ test('Mobile Goal draft restores optional details, milestone identity and title 
   }
 });
 
-test('Desktop and mobile checklist rows keep composing or already-handled Enter out of the add shortcut', () => {
+test('Quick Capture title leaves modified, composing, or already-handled Enter alone', () => {
+  for (const mobile of [false, true]) {
+    for (const kind of ['task', 'goal']) {
+      const h = createQuickCaptureHarness({ innerWidth: mobile ? 390 : 1280 });
+      try {
+        const { App, QuickCapture } = h.window;
+        const collection = kind === 'task' ? 'mj_tasks' : 'mj_goals';
+        if (mobile) QuickCapture.open({ kind });
+        else App.navigate(kind === 'task' ? 'tasks' : 'goals');
+        const title = h.document.getElementById(mobile ? 'qc-sheet-title' : 'qc-inline-' + kind + '-title');
+        assert.equal(title.hasAttribute('required'), true);
+        title.focus();
+        title.value = 'Keep this draft';
+        title.dispatchEvent({ type: 'input', bubbles: true });
+        const start = h.storage.getData(collection).length;
+        const press = (key, flags) => title.dispatchEvent({ type: 'keydown', key, bubbles: true, ...flags });
+        for (const flags of [{ defaultPrevented: true }, { isComposing: true }, { keyCode: 229 },
+          { altKey: true }, { ctrlKey: true }, { metaKey: true }, { shiftKey: true }]) {
+          assert.equal(press('Enter', flags), !flags.defaultPrevented);
+          assert.equal(h.storage.getData(collection).length, start, 'Ignored Enter cannot submit a draft');
+          assert.equal(title.value, 'Keep this draft');
+          assert.equal(h.document.activeElement, title);
+        }
+        if (!mobile) {
+          assert.equal(press('Escape', { defaultPrevented: true }), false);
+          assert.equal(title.value, 'Keep this draft', 'Prior cancellation prevents inline Escape from clearing the draft');
+          assert.equal(title.closest('.quick-capture-inline').classList.contains('is-expanded'), true);
+        }
+        assert.equal(press('Enter'), false);
+        const items = h.storage.getData(collection);
+        assert.equal(items.length, start + 1);
+        assert.equal(items.filter(item => item.title === 'Keep this draft').length, 1);
+        if (mobile) {
+          assert.equal(QuickCapture.isOpen(), true);
+          assert.equal(title.value, '');
+        }
+      } finally {
+        h.cleanup();
+      }
+    }
+  }
+});
+
+test('Holding Enter in either checklist writer adds only one row', () => {
+  for (const width of [390, 1280]) {
+    const h = createQuickCaptureHarness({ innerWidth: width });
+    try {
+      const doc = h.document;
+      const { App, BrainDump } = h.window;
+      App.navigate('braindump');
+      const isMobile = width < 768;
+      if (isMobile) BrainDump.openNewThoughtModal('checklist');
+      else doc.getElementById('keep-bar-checklist-btn').click();
+      const section = doc.getElementById(isMobile ? 'modal-view-braindump' : 'section-braindump');
+      const rows = () => section.querySelectorAll(isMobile ? '.checklist-item-input' : '.composer-item-input');
+      const press = (row, repeat = false) => row.dispatchEvent({ type: 'keydown', key: 'Enter', repeat, bubbles: true, cancelable: true });
+      const savedBefore = JSON.stringify(h.storage.getData('mj_braindump'));
+      const first = rows()[0];
+      first.value = 'Draft row';
+      first.dispatchEvent({ type: 'input', bubbles: true });
+      first.focus();
+      assert.equal(press(first), false);
+      if (isMobile) h.flushTimers();
+      const [kept, second] = rows();
+      assert.equal(rows().length, 2);
+      assert.equal(kept.dataset.itemId, first.dataset.itemId);
+      const contents = rows().map(row => row.value);
+      assert.equal(doc.activeElement === second, true, `focus stays on the new row at ${width}px: ${doc.activeElement.dataset.itemId || doc.activeElement.id || doc.activeElement.tagName}`);
+      for (let i = 0; i < 2; i++) {
+        assert.equal(press(second, true), false);
+        if (isMobile) h.flushTimers();
+        assert.equal(rows().length, 2);
+        assert.equal(doc.activeElement === second, true, `focus stays on the new row at ${width}px: ${doc.activeElement.dataset.itemId || doc.activeElement.id || doc.activeElement.tagName}`);
+        assert.equal(rows()[0].dataset.itemId, kept.dataset.itemId);
+        assert.deepEqual(rows().map(row => row.value), contents);
+      }
+      assert.equal(press(second), false);
+      if (isMobile) h.flushTimers();
+      assert.equal(rows().length, 3);
+      assert.equal(doc.activeElement === rows()[2], true);
+      assert.equal(JSON.stringify(h.storage.getData('mj_braindump')), savedBefore);
+    } finally {
+      h.cleanup();
+    }
+  }
+});
+
+test('Desktop and mobile checklist rows leave modified, composing, or already-handled Enter out of the add shortcut', () => {
   for (const mobile of [false, true]) {
     const h = createQuickCaptureHarness({ innerWidth: mobile ? 390 : 1280 });
     try {
@@ -1750,7 +2029,8 @@ test('Desktop and mobile checklist rows keep composing or already-handled Enter 
       first.dispatchEvent({ type: 'input', bubbles: true });
       first.focus();
       const enter = flags => first.dispatchEvent({ type: 'keydown', key: 'Enter', bubbles: true, ...flags });
-      for (const flags of [{ isComposing: true }, { keyCode: 229 }, { defaultPrevented: true }]) {
+      for (const flags of [{ isComposing: true }, { keyCode: 229 }, { defaultPrevented: true },
+        { shiftKey: true }, { ctrlKey: true }, { altKey: true }, { metaKey: true }]) {
         assert.equal(enter(flags), !flags.defaultPrevented);
         assert.equal(root.querySelectorAll(selector).length, 1);
         assert.equal(doc.activeElement, first);
@@ -1763,6 +2043,77 @@ test('Desktop and mobile checklist rows keep composing or already-handled Enter 
       assert.equal(items[0].dataset.itemId, first.dataset.itemId);
       assert.ok(doc.activeElement === items[1], 'the new row receives focus');
       assert.equal(h.storage.getData('mj_braindump').length, 0);
+    } finally {
+      h.cleanup();
+    }
+  }
+});
+
+test('Task Category suggestions isolate written labels without overriding the picker direction for neutral labels', () => {
+  const h = createQuickCaptureHarness({ innerWidth: 390 });
+  try {
+    const named = ['Field work: (Q2)!', 'الحديقة: (المرحلة ٢)!'];
+    const neutral = ['2026 - 04', '٢٠٢٦ - ٠٤', '\u{1F331} + \u{1F33F}'];
+    for (const category of named.concat(neutral)) h.storage.addItem('mj_tasks', { category });
+    h.window.QuickCapture.open({ kind: 'task' });
+    const sheet = h.document.getElementById('quick-capture-sheet');
+    sheet.querySelector('.qc-chip-category').click();
+    const pills = Array.from(sheet.querySelectorAll('.qc-category-pill'));
+    for (const category of named.concat(neutral)) {
+      const pill = pills.find(item => item.getAttribute('data-category') === category);
+      assert.ok(pill, `Suggestion exists: ${category}`);
+      assert.equal(pill.textContent, category);
+      assert.equal(pill.getAttribute('dir') || null, named.includes(category) ? 'auto' : null);
+    }
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Quick Capture task category keeps the field open for modified Enter and previously handled or composing keys', () => {
+  for (const mobile of [false, true]) {
+    const h = createQuickCaptureHarness({ innerWidth: mobile ? 390 : 1280 });
+    try {
+      if (mobile) h.window.QuickCapture.open({ kind: 'task' });
+      else h.window.App.navigate('tasks');
+      const root = h.document.querySelector(mobile ? '#quick-capture-sheet' : '#section-tasks .quick-capture-inline');
+      const title = root.querySelector('.qc-title-input');
+      const chip = root.querySelector('.qc-chip-category');
+      const category = root.querySelector('.qc-category-input');
+      title.focus();
+      title.value = 'Draft task';
+      title.dispatchEvent({ type: 'input', bubbles: true });
+      chip.click();
+      category.focus();
+      category.value = 'Garden (Phase 2)';
+      category.dispatchEvent({ type: 'input', bubbles: true });
+      const press = (key, flags) => category.dispatchEvent({ type: 'keydown', key, bubbles: true, ...flags });
+      for (const key of ['Enter', 'Escape']) {
+        const cases = [{ defaultPrevented: true }, { isComposing: true }, { keyCode: 229 }];
+        if (key === 'Enter') cases.push({ shiftKey: true }, { ctrlKey: true }, { altKey: true }, { metaKey: true });
+        for (const flags of cases) {
+          assert.equal(press(key, flags), !flags.defaultPrevented);
+          assert.equal(chip.getAttribute('aria-expanded'), 'true');
+          assert.equal(h.document.activeElement, category);
+          assert.equal(category.value, 'Garden (Phase 2)');
+          assert.equal(title.value, 'Draft task');
+          assert.equal(h.storage.getData('mj_tasks').length, 0);
+        }
+      }
+      assert.equal(press('Escape'), false);
+      assert.equal(chip.getAttribute('aria-expanded'), 'false');
+      assert.equal(h.document.activeElement, chip);
+      chip.click();
+      assert.equal(category.value, 'Garden (Phase 2)');
+      assert.equal(press('Enter'), false);
+      assert.equal(chip.getAttribute('aria-expanded'), 'false');
+      assert.equal(h.document.activeElement, chip);
+      assert.equal(h.storage.getData('mj_tasks').length, 0);
+      root.querySelector('.qc-add-btn').click();
+      const saved = h.storage.getData('mj_tasks');
+      assert.equal(saved.length, 1);
+      assert.equal(saved[0].title, 'Draft task');
+      assert.equal(saved[0].category, 'Garden (Phase 2)');
     } finally {
       h.cleanup();
     }
@@ -1799,6 +2150,40 @@ test('Keyboard clearing a task category keeps Quick Capture focus in the draft',
     assert.ok(h.document.activeElement === title);
     assert.equal(title.value, 'Draft task');
     assert.equal(h.storage.getData('mj_tasks').length, 0);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('A held Escape cannot dismiss the Quick Capture writer after closing its date chooser', () => {
+  const h = createQuickCaptureHarness({ innerWidth: 390 });
+  try {
+    const { QuickCapture } = h.window;
+    const doc = h.document;
+    const q = selector => doc.querySelector('#quick-capture-sheet ' + selector);
+    const escape = (target, repeat = false) => target.dispatchEvent({ type: 'keydown', key: 'Escape', repeat, bubbles: true, cancelable: true });
+    for (const kind of ['task', 'goal']) {
+      QuickCapture.open({ kind, source: 'dashboard' });
+      const title = q('.qc-title-input');
+      const due = q('.qc-chip-due');
+      title.value = 'Keep this draft';
+      due.click();
+      const today = q('[data-due-preset="today"]');
+      today.focus();
+      assert.equal(escape(today), false);
+      assert.equal(due.getAttribute('aria-expanded'), 'false');
+      assert.equal(doc.activeElement, due);
+      for (let i = 0; i < 2; i++) {
+        assert.equal(escape(due, true), false);
+        assert.equal(QuickCapture.isOpen(), true);
+        assert.equal(doc.activeElement, due);
+        assert.equal(title.value, 'Keep this draft');
+      }
+      assert.equal(escape(due), false);
+      assert.equal(QuickCapture.isOpen(), false);
+    }
+    assert.equal(h.storage.getData('mj_tasks').length, 0);
+    assert.equal(h.storage.getData('mj_goals').length, 0);
   } finally {
     h.cleanup();
   }
@@ -1992,6 +2377,42 @@ test('QuickCapture save strips parsed date and priority, keeps clock times, and 
     assert.equal(goal.deadline, shiftLocalDateStr(7));
     assert.equal(goal.status, 'active');
     assert.deepEqual(goal.milestones, []);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Existing Task and Goal edit title Enter honors prior cancellation before any save', () => {
+  const h = createQuickCaptureHarness({ innerWidth: 1280, storageSeed: {
+    mj_tasks: [{ id: 'edit-task', title: 'Original task', description: 'Stored text', priority: 'medium', status: 'todo' }],
+    mj_goals: [{ id: 'edit-goal', title: 'Original goal', description: 'Stored text', status: 'active', milestones: [] }]
+  } });
+  try {
+    for (const kind of ['task', 'goal']) {
+      const collection = 'mj_' + kind + 's';
+      const id = 'edit-' + kind;
+      const original = 'Original ' + kind;
+      h.window.App.navigate(kind + 's');
+      h.document.querySelector('[data-id="' + id + '"] .edit-btn').click();
+      const title = h.document.getElementById(kind + '-title');
+      const description = h.document.getElementById(kind + '-desc');
+      title.focus();
+      title.value = 'Unsaved ' + kind;
+      description.value = 'New description';
+      const press = flags => title.dispatchEvent({ type: 'keydown', key: 'Enter', bubbles: true, ...flags });
+      const read = () => { const item = h.storage.getItem(collection, id); return [item.title, item.description]; };
+      for (const flags of [{ defaultPrevented: true }, { isComposing: true }, { keyCode: 229 }]) {
+        assert.equal(press(flags), !flags.defaultPrevented);
+        assert.deepEqual(read(), [original, 'Stored text']);
+        assert.equal(h.document.getElementById(kind + '-title'), title);
+        assert.equal(h.document.activeElement, title);
+        assert.equal(title.value, 'Unsaved ' + kind);
+        assert.equal(description.value, 'New description');
+      }
+      assert.equal(press({}), false);
+      assert.deepEqual(read(), ['Unsaved ' + kind, 'New description']);
+      assert.equal(h.storage.getData(collection).length, 1);
+    }
   } finally {
     h.cleanup();
   }
@@ -2569,10 +2990,10 @@ test('Static & privacy guards: TABLE_COLUMNS, zero console/emoji, 29 i18n keys a
     assert.equal(I18n.locales.ar[key], arJson[key], `js/i18n.js AR mismatch for ${key}`);
   }
 
-  // 5. sw.js CACHE_NAME === 'my-journey-v598' + ASSETS precaching & index.html script order
+  // 5. sw.js CACHE_NAME === 'my-journey-v599' + ASSETS precaching & index.html script order
   const swSrc = readRel('sw.js');
   const cacheMatch = swSrc.match(/const\s+CACHE_NAME\s*=\s*['"]([^'"]+)['"]/);
-  assert.ok(cacheMatch && cacheMatch[1] === 'my-journey-v598', 'sw.js CACHE_NAME must be my-journey-v598');
+  assert.ok(cacheMatch && cacheMatch[1] === 'my-journey-v599', 'sw.js CACHE_NAME must be my-journey-v599');
   assert.ok(swSrc.includes("'./js/quick-parse.js'"));
   assert.ok(swSrc.includes("'./js/quick-capture.js'"));
 
@@ -2611,3 +3032,41 @@ test('Static & privacy guards: TABLE_COLUMNS, zero console/emoji, 29 i18n keys a
   assert.equal(depth, 0);
   assert.equal(noComments.slice(closedAt + 1).trim(), '');
 });
+
+test('Desktop and mobile checklist rows keep composing or already-handled Enter out of the add shortcut', () => {
+  for (const mobile of [false, true]) {
+    const h = createQuickCaptureHarness({ innerWidth: mobile ? 390 : 1280 });
+    try {
+      const doc = h.document;
+      if (mobile) h.window.BrainDump.openNewThoughtModal('checklist');
+      else {
+        h.window.App.navigate('braindump');
+        doc.getElementById('keep-bar-checklist-btn').click();
+      }
+      const root = doc.getElementById(mobile ? 'modal-view-braindump' : 'section-braindump');
+      const selector = mobile ? '.checklist-item-input' : '.composer-item-input';
+      const first = root.querySelector(selector);
+      first.value = 'Local checklist draft';
+      first.dispatchEvent({ type: 'input', bubbles: true });
+      first.focus();
+      const enter = flags => first.dispatchEvent({ type: 'keydown', key: 'Enter', bubbles: true, ...flags });
+      for (const flags of [{ isComposing: true }, { keyCode: 229 }, { defaultPrevented: true }]) {
+        assert.equal(enter(flags), !flags.defaultPrevented);
+        assert.equal(root.querySelectorAll(selector).length, 1);
+        assert.equal(doc.activeElement, first);
+        assert.equal(first.value, 'Local checklist draft');
+      }
+      assert.equal(enter({}), false);
+      if (mobile) h.flushTimers();
+      const items = root.querySelectorAll(selector);
+      assert.equal(items.length, 2);
+      assert.equal(items[0].dataset.itemId, first.dataset.itemId);
+      assert.ok(doc.activeElement === items[1], 'the new row receives focus');
+      assert.equal(h.storage.getData('mj_braindump').length, 0);
+    } finally {
+      h.cleanup();
+    }
+  }
+});
+
+
