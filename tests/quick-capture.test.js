@@ -2990,10 +2990,10 @@ test('Static & privacy guards: TABLE_COLUMNS, zero console/emoji, 29 i18n keys a
     assert.equal(I18n.locales.ar[key], arJson[key], `js/i18n.js AR mismatch for ${key}`);
   }
 
-  // 5. sw.js CACHE_NAME === 'my-journey-v600' + ASSETS precaching & index.html script order
+  // 5. sw.js CACHE_NAME === 'my-journey-v601' + ASSETS precaching & index.html script order
   const swSrc = readRel('sw.js');
   const cacheMatch = swSrc.match(/const\s+CACHE_NAME\s*=\s*['"]([^'"]+)['"]/);
-  assert.ok(cacheMatch && cacheMatch[1] === 'my-journey-v600', 'sw.js CACHE_NAME must be my-journey-v600');
+  assert.ok(cacheMatch && cacheMatch[1] === 'my-journey-v601', 'sw.js CACHE_NAME must be my-journey-v601');
   assert.ok(swSrc.includes("'./js/quick-parse.js'"));
   assert.ok(swSrc.includes("'./js/quick-capture.js'"));
 
@@ -3066,6 +3066,62 @@ test('Desktop and mobile checklist rows keep composing or already-handled Enter 
     } finally {
       h.cleanup();
     }
+  }
+});
+
+test('Desktop Keep composer plays expand/collapse motion once per transition and respects reduced motion', () => {
+  const compCss = readRel('css/components.css');
+  assert.ok(compCss.includes('@keyframes keepComposerExpand'));
+  assert.ok(compCss.includes('@keyframes keepBarCollapseIn'));
+  assert.ok(compCss.includes('.braindump-keep-composer.is-expanding'));
+  assert.ok(compCss.includes('.braindump-keep-bar.is-collapsing'));
+  assert.ok(compCss.includes('.braindump-keep-closing-ghost'));
+
+  const h = createQuickCaptureHarness({ innerWidth: 1280 });
+  try {
+    const doc = h.document;
+    const { App, BrainDump } = h.window;
+    const section = doc.getElementById('section-braindump');
+
+    App.navigate('braindump');
+    const initialBar = doc.getElementById('braindump-keep-bar');
+    assert.ok(initialBar);
+    assert.equal(initialBar.classList.contains('is-collapsing'), false, 'Initial render must not play collapse animation');
+
+    doc.getElementById('keep-bar-trigger').click();
+    const expanded = section.querySelector('.braindump-keep-composer');
+    assert.ok(expanded);
+    assert.equal(expanded.classList.contains('is-expanding'), true, 'Expanding Keep bar stamps .is-expanding');
+
+    // Converting type while already open must not replay the expand entrance
+    doc.getElementById('keep-toggle-type-btn').click();
+    const switched = section.querySelector('.braindump-keep-composer');
+    assert.ok(switched);
+    assert.equal(switched.classList.contains('is-expanding'), false, 'Toggling Note <-> Checklist does not replay expand');
+
+    // Closing empty composer stamps .is-collapsing on the restored bar, then a normal re-render clears it
+    doc.getElementById('keep-close-btn').click();
+    const collapsingBar = doc.getElementById('braindump-keep-bar');
+    assert.ok(collapsingBar);
+    assert.equal(collapsingBar.classList.contains('is-collapsing'), true, 'Closing composer stamps .is-collapsing');
+
+    BrainDump.render();
+    assert.equal(doc.getElementById('braindump-keep-bar').classList.contains('is-collapsing'), false, 'Subsequent render does not replay collapse');
+
+    // Saving a non-empty note collapses cleanly with .is-collapsing
+    doc.getElementById('keep-bar-trigger').click();
+    doc.getElementById('thought-title').value = 'Animated close save';
+    doc.dispatchEvent({ type: 'keydown', key: 'Escape', bubbles: true });
+    assert.equal(doc.getElementById('braindump-keep-bar').classList.contains('is-collapsing'), true);
+
+    // Reduced motion disables both expand and collapse motion classes
+    doc.documentElement.setAttribute('data-reduced-motion', 'true');
+    doc.getElementById('keep-bar-trigger').click();
+    assert.equal(section.querySelector('.braindump-keep-composer').classList.contains('is-expanding'), false);
+    doc.getElementById('keep-close-btn').click();
+    assert.equal(doc.getElementById('braindump-keep-bar').classList.contains('is-collapsing'), false);
+  } finally {
+    h.cleanup();
   }
 });
 

@@ -696,17 +696,17 @@ window.Dashboard = (function() {
           if (isChecklist) {
             const previewItems = b.items.slice(0, 3);
             previewHtml = `
-              <div class="braindump-checklist-preview" style="margin-bottom: 1rem; display: flex; flex-direction: column; gap: 4px;">
-                <div style="font-size: 0.75rem; font-weight: 600; opacity: 0.8; margin-bottom: 4px;">
-                  <span class="checklist-progress-badge" style="background: rgba(0,0,0,0.08); padding-inline: 6px; padding-block: 2px; border-radius: 4px;">${progressStr}</span>
+              <div class="braindump-checklist-preview bd-check-preview">
+                <div style="font-size: 0.75rem; font-weight: 600; opacity: 0.8; margin-bottom: 2px;">
+                  <span class="checklist-progress-badge">${progressStr}</span>
                 </div>
                 ${previewItems.map(it => `
-                  <div style="display: flex; align-items: center; gap: 6px; font-size: 0.85rem; opacity: ${it.completed ? '0.6' : '0.9'}; text-decoration: ${it.completed ? 'line-through' : 'none'};">
-                    <span style="font-family: monospace; font-size: 0.8rem;">${it.completed ? '[x]' : '[ ]'}</span>
-                    <span dir="auto" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${window.escapeHTML(it.text || '')}</span>
+                  <div class="bd-check-preview-row${it.completed ? ' is-completed' : ''}">
+                    <span class="bd-check-box${it.completed ? ' is-checked' : ''}" aria-hidden="true"></span>
+                    <span class="bd-check-text" dir="auto">${window.escapeHTML(it.text || '')}</span>
                   </div>
                 `).join('')}
-                ${b.items.length > 3 ? `<div style="font-size: 0.75rem; opacity: 0.6;">+${b.items.length - 3}</div>` : ''}
+                ${b.items.length > 3 ? `<div class="bd-check-more">+${b.items.length - 3}</div>` : ''}
               </div>
             `;
           } else {

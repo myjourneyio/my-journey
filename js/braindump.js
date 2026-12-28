@@ -28,6 +28,8 @@ window.BrainDump = (function() {
   let openKeepMenu = null; // 'color' | 'ai' | null
   let desktopListenersAttached = false;
   let isInternalUpdate = false;
+  let pendingDesktopKeepTransition = null;
+  let desktopKeepTransitionState = null;
 
   function sampleBadgeHtml(item) {
     if (window.StarterContent && typeof window.StarterContent.getSampleBadgeHtml === 'function') {
@@ -2465,6 +2467,7 @@ window.BrainDump = (function() {
   }
 
   function setKeepMenu(menuName) {
+    if (menuName) cancelDesktopKeepTransition();
     openKeepMenu = menuName || null;
     if (!container || typeof container.querySelector !== 'function') return;
     const colorBtn = container.querySelector('#keep-color-btn');
@@ -2541,6 +2544,201 @@ window.BrainDump = (function() {
     document.getElementById('folder-old-name').value = '';
     window.App.openModal('modal-folder-form');
     if (window.lucide) window.lucide.createIcons();
+  }
+
+  function keepMotionDisabled() {
+    if (typeof window !== 'undefined' && window.App && typeof window.App.prefersReducedMotion === 'function') {
+      return window.App.prefersReducedMotion();
+    }
+    if (typeof document !== 'undefined' && document.documentElement &&
+        typeof document.documentElement.getAttribute === 'function' &&
+        document.documentElement.getAttribute('data-reduced-motion') === 'true') {
+      return true;
+    }
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      try {
+        return !!window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      } catch (err) {}
+    }
+    return false;
+  }
+
+  function measureDesktopKeepHeight(el) {
+    if (!el) return 0;
+    if (typeof el.getBoundingClientRect === 'function') {
+      const rect = el.getBoundingClientRect();
+      if (rect && typeof rect.height === 'number' && rect.height > 0) return rect.height;
+    }
+    return typeof el.offsetHeight === 'number' && el.offsetHeight > 0 ? el.offsetHeight : 0;
+  }
+
+  function scrubClosingKeepGhost(node) {
+    if (!node) return;
+    if (typeof node.removeAttribute === 'function') {
+      node.removeAttribute('id');
+      node.removeAttribute('for');
+      node.removeAttribute('aria-controls');
+      node.removeAttribute('aria-labelledby');
+      node.removeAttribute('contenteditable');
+    }
+    if ('disabled' in node) node.disabled = true;
+    if ('tabIndex' in node) node.tabIndex = -1;
+    if (typeof node.setAttribute === 'function') node.setAttribute('tabindex', '-1');
+  }
+
+  function createClosingKeepGhost(sourceComposer) {
+    if (!sourceComposer || typeof sourceComposer.cloneNode !== 'function') return null;
+    const ghost = sourceComposer.cloneNode(true);
+    if (!ghost) return null;
+    if (typeof sourceComposer.querySelectorAll === 'function' && typeof ghost.querySelectorAll === 'function') {
+      const srcFields = sourceComposer.querySelectorAll('input, textarea');
+      const dstFields = ghost.querySelectorAll('input, textarea');
+      for (let i = 0; i < srcFields.length && i < dstFields.length; i++) {
+        dstFields[i].value = srcFields[i].value;
+      }
+      const dstNodes = ghost.querySelectorAll('*');
+      for (let i = 0; i < dstNodes.length; i++) {
+        scrubClosingKeepGhost(dstNodes[i]);
+      }
+    }
+    scrubClosingKeepGhost(ghost);
+    if (ghost.classList) {
+      ghost.classList.remove('is-expanding');
+      ghost.classList.add('braindump-keep-closing-ghost');
+    }
+    if (typeof ghost.setAttribute === 'function') {
+      ghost.setAttribute('aria-hidden', 'true');
+    }
+    return ghost;
+  }
+
+  function cancelDesktopKeepTransition() {
+    const state = desktopKeepTransitionState;
+    if (!state) return;
+    desktopKeepTransitionState = null;
+    if (state.timer) clearTimeout(state.timer);
+    if (state.rafId && typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+      window.cancelAnimationFrame(state.rafId);
+    }
+    if (state.wrap && state.onTransitionEnd && typeof state.wrap.removeEventListener === 'function') {
+      state.wrap.removeEventListener('transitionend', state.onTransitionEnd);
+    }
+    if (state.animTarget && state.onAnimationEnd && typeof state.animTarget.removeEventListener === 'function') {
+      state.animTarget.removeEventListener('animationend', state.onAnimationEnd);
+    }
+    if (state.wrap && state.wrap.style) {
+      state.wrap.style.height = '';
+      state.wrap.style.transition = '';
+      state.wrap.style.overflow = '';
+    }
+    if (state.composer && state.composer.classList) {
+      state.composer.classList.remove('is-expanding');
+    }
+    if (state.bar && state.bar.classList) {
+      state.bar.classList.remove('is-collapsing');
+    }
+    if (state.ghost && typeof state.ghost.remove === 'function') {
+      state.ghost.remove();
+    }
+  }
+
+  function prepareDesktopKeepTransition(direction) {
+    if (!container || keepMotionDisabled()) {
+      pendingDesktopKeepTransition = null;
+      return;
+    }
+    const wrap = typeof container.querySelector === 'function' ? container.querySelector('.braindump-keep-wrap') : null;
+    const beforeHeight = measureDesktopKeepHeight(wrap);
+    let ghost = null;
+    if (direction === 'collapse' && beforeHeight > 0 && wrap && typeof wrap.querySelector === 'function') {
+      const oldComposer = wrap.querySelector('.braindump-keep-composer');
+      ghost = createClosingKeepGhost(oldComposer);
+    }
+    cancelDesktopKeepTransition();
+    pendingDesktopKeepTransition = { direction, beforeHeight, ghost };
+  }
+
+  function finalizeDesktopKeepTransition(transition) {
+    if (!transition || !container || keepMotionDisabled()) return;
+    const wrap = typeof container.querySelector === 'function' ? container.querySelector('.braindump-keep-wrap') : null;
+    if (!wrap) return;
+    const composer = typeof wrap.querySelector === 'function' ? wrap.querySelector('.braindump-keep-composer') : null;
+    const bar = typeof wrap.querySelector === 'function' ? wrap.querySelector('#braindump-keep-bar') : null;
+    const animTarget = transition.direction === 'expand' ? composer : bar;
+    const afterHeight = measureDesktopKeepHeight(wrap);
+    const hasHeightDelta = transition.beforeHeight > 0 && afterHeight > 0 &&
+      Math.abs(transition.beforeHeight - afterHeight) >= 2 &&
+      typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function';
+
+    const state = {
+      wrap,
+      composer,
+      bar,
+      animTarget,
+      ghost: hasHeightDelta ? transition.ghost : null,
+      timer: null,
+      rafId: 0,
+      onTransitionEnd: null,
+      onAnimationEnd: null
+    };
+    desktopKeepTransitionState = state;
+
+    const finish = () => {
+      if (desktopKeepTransitionState === state) cancelDesktopKeepTransition();
+    };
+
+    if (animTarget && typeof animTarget.addEventListener === 'function') {
+      const expectedName = transition.direction === 'expand' ? 'keepComposerExpand' : 'keepBarCollapseIn';
+      state.onAnimationEnd = (e) => {
+        if (e && e.animationName && e.animationName !== expectedName) return;
+        if (!hasHeightDelta) finish();
+        else if (animTarget.classList) animTarget.classList.remove(transition.direction === 'expand' ? 'is-expanding' : 'is-collapsing');
+      };
+      animTarget.addEventListener('animationend', state.onAnimationEnd);
+    }
+
+    if (!hasHeightDelta) {
+      if (typeof setTimeout === 'function') {
+        state.timer = setTimeout(finish, transition.direction === 'expand' ? 260 : 220);
+      }
+      return;
+    }
+
+    if (state.ghost && typeof wrap.appendChild === 'function') {
+      wrap.appendChild(state.ghost);
+    }
+    if (wrap.style) {
+      wrap.style.height = transition.beforeHeight + 'px';
+      wrap.style.overflow = 'hidden';
+      wrap.style.overflow = 'clip';
+    }
+    void wrap.offsetHeight;
+
+    state.onTransitionEnd = (e) => {
+      if (e && e.target === wrap && e.propertyName === 'height') finish();
+    };
+    if (typeof wrap.addEventListener === 'function') {
+      wrap.addEventListener('transitionend', state.onTransitionEnd);
+    }
+    const durationMs = transition.direction === 'expand' ? 220 : 180;
+    if (typeof setTimeout === 'function') {
+      state.timer = setTimeout(finish, durationMs + 70);
+    }
+
+    state.rafId = window.requestAnimationFrame(() => {
+      state.rafId = 0;
+      if (desktopKeepTransitionState !== state) return;
+      if (wrap.scrollTop) wrap.scrollTop = 0;
+      if (wrap.style) {
+        wrap.style.transition = transition.direction === 'expand'
+          ? 'height var(--motion-in, 220ms) cubic-bezier(0.22, 1, 0.36, 1)'
+          : 'height var(--motion-out, 180ms) var(--ease-in-out, cubic-bezier(0.4, 0, 0.2, 1))';
+        wrap.style.height = afterHeight + 'px';
+      }
+      if (state.ghost && state.ghost.classList) {
+        state.ghost.classList.add('is-fading-out');
+      }
+    });
   }
 
   function focusCollapsedKeepBarSafely() {
@@ -2629,6 +2827,7 @@ window.BrainDump = (function() {
     composerType = nextType;
     openKeepMenu = null;
     if (!wasVisible) {
+      prepareDesktopKeepTransition('expand');
       desktopEmptyCreateOrigin = emptyCreateOrigin;
       selectedColor = getDefaultNoteColor();
     }
@@ -2680,6 +2879,7 @@ window.BrainDump = (function() {
           .filter((it) => it.text.length > 0);
 
         if (validItems.length === 0 && !title) {
+          prepareDesktopKeepTransition('collapse');
           resetDesktopComposerDraft();
           render();
           return { saved: false };
@@ -2701,6 +2901,7 @@ window.BrainDump = (function() {
         const savedId = created && created.id ? created.id : null;
         lastAddedNoteId = savedId;
         if (savedId) revealEmptyStateCreation(desktopEmptyCreateOrigin, folder);
+        prepareDesktopKeepTransition('collapse');
         resetDesktopComposerDraft();
         switchFromBinToAll();
         render();
@@ -2714,6 +2915,7 @@ window.BrainDump = (function() {
 
       const { textHTML, plainText } = getDesktopNoteContent();
       if (!plainText && !title) {
+        prepareDesktopKeepTransition('collapse');
         resetDesktopComposerDraft();
         render();
         return { saved: false };
@@ -2732,6 +2934,7 @@ window.BrainDump = (function() {
       const savedId = created && created.id ? created.id : null;
       lastAddedNoteId = savedId;
       if (savedId) revealEmptyStateCreation(desktopEmptyCreateOrigin, folder);
+      prepareDesktopKeepTransition('collapse');
       resetDesktopComposerDraft();
       switchFromBinToAll();
       render();
@@ -3333,6 +3536,7 @@ window.BrainDump = (function() {
         if (e.target.closest('#quick-folder-trigger')) {
           e._mjKeepInternal = true;
           e.stopPropagation();
+          cancelDesktopKeepTransition();
           setKeepMenu(null);
           const menu = (typeof container.querySelector === 'function' && container.querySelector('#quick-folder-dropdown-menu'))
             || document.getElementById('quick-folder-dropdown-menu');
@@ -5376,6 +5580,12 @@ window.BrainDump = (function() {
       </div>
     ` : '';
 
+    const activeKeepTransition = (!isMobile && !keepMotionDisabled()) ? pendingDesktopKeepTransition : null;
+    pendingDesktopKeepTransition = null;
+    cancelDesktopKeepTransition();
+    const keepBarClassExtra = activeKeepTransition && activeKeepTransition.direction === 'collapse' ? ' is-collapsing' : '';
+    const keepComposerClassExtra = activeKeepTransition && activeKeepTransition.direction === 'expand' ? ' is-expanding' : '';
+
     let html = `
       <div class="section-header" style="align-items: flex-start;">
         <div>
@@ -5432,7 +5642,7 @@ window.BrainDump = (function() {
       ${!isMobile ? `
       <div class="braindump-keep-wrap">
         ${!isFormVisible ? `
-        <div class="braindump-keep-bar" id="braindump-keep-bar">
+        <div class="braindump-keep-bar${keepBarClassExtra}" id="braindump-keep-bar">
           <button type="button" id="keep-bar-trigger" class="keep-bar-prompt" style="min-height: 44px;">${window.escapeHTML(t('quick_capture.take_note', 'Take a note...'))}</button>
           <div class="keep-bar-actions">
             <button type="button" id="keep-bar-checklist-btn" class="keep-icon-btn" title="${window.escapeHTML(t('braindump.add_checklist', 'New Checklist'))}" aria-label="${window.escapeHTML(t('braindump.add_checklist', 'New Checklist'))}">
@@ -5444,7 +5654,7 @@ window.BrainDump = (function() {
           </div>
         </div>
         ` : `
-        <div class="card braindump-keep-composer" data-composer-type="${composerType}" data-color="${window.escapeHTML(selectedColor)}">
+        <div class="card braindump-keep-composer${keepComposerClassExtra}" data-composer-type="${composerType}" data-color="${window.escapeHTML(selectedColor)}">
           <input type="text" id="thought-title" class="input keep-title-input" dir="auto" placeholder="${window.escapeHTML(t('braindump.thought_title_placeholder', 'Title'))}">
 
           ${composerType === 'checklist' ? `
@@ -5698,6 +5908,7 @@ window.BrainDump = (function() {
     } else {
       quillInstance = null;
     }
+    finalizeDesktopKeepTransition(activeKeepTransition);
     if (restoreRenamedFolderFocus && container.classList.contains('active') &&
         document.activeElement === document.body && !document.querySelector('.modal-overlay.active, dialog[open]')) {
       const selectedFilter = container.querySelector('.folder-tab-pill[aria-pressed="true"]');
