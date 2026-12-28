@@ -24,7 +24,7 @@ window.SettingsAccount = (function() {
       badge.textContent = t('settings.sync_local_only');
       badge.style.background = 'rgba(107, 114, 128, 0.15)';
       badge.style.color = 'var(--text-secondary)';
-      if (userInfo) userInfo.textContent = 'Local workspace mode. Connect to Supabase to enable multi-device sync.';
+      if (userInfo) userInfo.textContent = t('settings.backup_local_explanation');
     }
 
     if (lastTime) {

@@ -56,9 +56,15 @@ window.SettingsBilling = (function() {
         desc.textContent = (translated && translated !== 'settings.plan_guest_desc')
           ? translated
           : 'All core notes, habits, goals, local backups, and exports are free forever. Sign up to try monthly cloud AI credits.';
+      } else if (isPlus) {
+        const translated = t('settings.plan_plus_desc');
+        desc.textContent = (translated && translated !== 'settings.plan_plus_desc')
+          ? translated
+          : 'Active Plus subscription with 100 monthly AI credits and advanced capabilities.';
       } else {
-        desc.textContent = isPlus
-          ? 'Active Plus subscription with 100 monthly AI credits and advanced capabilities.'
+        const translated = t('settings.plan_free_desc');
+        desc.textContent = (translated && translated !== 'settings.plan_free_desc')
+          ? translated
           : 'All core notes, habits, goals, local backups, and exports are free forever. Includes 5 AI credits each calendar month.';
       }
     }
