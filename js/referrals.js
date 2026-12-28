@@ -12,7 +12,7 @@
 window.Referrals = (function() {
   const STORAGE_KEY_PENDING = 'mj_pending_referral_code';
   const REFERRAL_FUNCTION_URL = 'https://nikgaqbtuahtncbujgsn.supabase.co/functions/v1/referral';
-  const PRODUCTION_BASE_URL = 'https://my-journey-mu-puce.vercel.app/';
+  const PRODUCTION_BASE_URL = 'https://app.mjourny.com/';
 
   // In-memory cache of signed-in user's referral code
   let userReferralCode = null;
