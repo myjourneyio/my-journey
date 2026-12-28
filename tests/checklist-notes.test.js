@@ -113,7 +113,9 @@ describe('Checklist Notes in Brain Dump', () => {
     const backupKeysMatch = backupCode.match(/const\s+KEYS\s*=\s*\[([\s\S]*?)\];/);
     assert.ok(backupKeysMatch, 'KEYS defined in js/backup.js');
     const backupKeys = [...backupKeysMatch[1].matchAll(/'(mj_\w+)'/g)].map(m => m[1]);
-    assert.deepEqual(backupKeys, expectedKeys, 'backup.js KEYS array is unchanged');
+    // Courses joined the backup set deliberately with the student notes model; sync
+    // (storage.js above) still carries the original seven until its own change lands.
+    assert.deepEqual(backupKeys, [...expectedKeys, 'mj_courses'], 'backup.js KEYS carries the seven plus courses');
   });
 
   test('checklist record shape', () => {

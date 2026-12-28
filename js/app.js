@@ -116,6 +116,16 @@ window.App = (function() {
         await window.StarterContent.init();
       } catch (e) {}
     }
+    // Existing workspaces have folders but no course records yet. Converting once at
+    // boot gives every note a stable course id without waiting for a restore.
+    if (window.Courses && typeof window.Courses.migrateFromFolders === 'function') {
+      try {
+        const folders = (window.Folders && typeof window.Folders.getFolders === 'function')
+          ? window.Folders.getFolders()
+          : [];
+        window.Courses.migrateFromFolders(folders);
+      } catch (e) {}
+    }
     if (window.MobileNav && typeof window.MobileNav.init === 'function') {
       window.MobileNav.init();
     }
