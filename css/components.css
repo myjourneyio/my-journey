@@ -2555,7 +2555,9 @@ body[data-contrast="high"][data-theme="dark"] {
   .quick-capture-sheet.active .qc-chips-row,
   .qc-popover,
   .toast,
+  .braindump-keep-wrap,
   .braindump-keep-composer,
+  .braindump-keep-composer.is-expanding,
   .keep-popover-menu,
   .quick-capture-inline,
   .quick-capture-inline.is-expanded .qc-inline-extras,
@@ -2573,6 +2575,8 @@ body[data-contrast="high"][data-theme="dark"] {
   ::view-transition-old(*),
   ::view-transition-new(*),
   .braindump-keep-bar,
+  .braindump-keep-bar.is-collapsing,
+  .braindump-keep-closing-ghost,
   .checklist-ticked-toggle .checklist-ticked-chevron,
   .checklist-ticked-toggle .motion-checklist-chevron,
   #modal-view-braindump .braindump-checklist-item,
@@ -2619,7 +2623,9 @@ body[data-contrast="high"][data-theme="dark"] {
 [data-reduced-motion="true"] .quick-capture-sheet.active .qc-chips-row,
 [data-reduced-motion="true"] .qc-popover,
 [data-reduced-motion="true"] .toast,
+[data-reduced-motion="true"] .braindump-keep-wrap,
 [data-reduced-motion="true"] .braindump-keep-composer,
+[data-reduced-motion="true"] .braindump-keep-composer.is-expanding,
 [data-reduced-motion="true"] .keep-popover-menu,
 [data-reduced-motion="true"] .quick-capture-inline,
 [data-reduced-motion="true"] .quick-capture-inline.is-expanded .qc-inline-extras,
@@ -2637,6 +2643,8 @@ body[data-contrast="high"][data-theme="dark"] {
 [data-reduced-motion="true"]::view-transition-old(*),
 [data-reduced-motion="true"]::view-transition-new(*),
 [data-reduced-motion="true"] .braindump-keep-bar,
+[data-reduced-motion="true"] .braindump-keep-bar.is-collapsing,
+[data-reduced-motion="true"] .braindump-keep-closing-ghost,
 [data-reduced-motion="true"] .mobile-create-menu,
 [data-reduced-motion="true"] .mobile-create-scrim,
 [data-reduced-motion="true"] .mobile-fab,
@@ -3777,6 +3785,31 @@ html[dir="rtl"] #habit-form-panel #habit-name:placeholder-shown {
   border-radius: 3px;
   background: transparent;
   flex: 0 0 auto;
+  position: relative;
+  box-sizing: border-box;
+}
+
+.bd-check-box.is-checked {
+  background: var(--text-secondary, #444444);
+  border-color: var(--text-secondary, #444444);
+}
+
+.bd-check-box.is-checked::after {
+  content: '';
+  position: absolute;
+  left: 3.5px;
+  top: 1px;
+  width: 4px;
+  height: 7px;
+  border: solid var(--bg-primary, #ffffff);
+  border-width: 0 1.6px 1.6px 0;
+  transform: rotate(45deg);
+  box-sizing: border-box;
+}
+
+.bd-check-preview-row.is-completed .bd-check-text {
+  text-decoration: line-through;
+  opacity: 0.6;
 }
 
 .bd-check-text {
@@ -3785,6 +3818,8 @@ html[dir="rtl"] #habit-form-panel #habit-name:placeholder-shown {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
   line-height: 1.35;
   font-size: 0.85rem;
   white-space: normal;
@@ -5227,7 +5262,58 @@ html[lang|="ar"][dir="rtl"] [data-qc-kind="goal"] .qc-milestone-row .milestone-i
   gap: 0.65rem;
   position: relative;
   box-sizing: border-box;
+  transform-origin: top center;
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast), background-color var(--transition-fast);
+}
+
+.braindump-keep-composer.is-expanding {
+  animation: keepComposerExpand var(--motion-in, 210ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.braindump-keep-bar.is-collapsing {
+  position: relative;
+  z-index: 1;
+  animation: keepBarCollapseIn var(--motion-out, 180ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1)) both;
+}
+
+.braindump-keep-closing-ghost {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  margin: 0;
+  pointer-events: none;
+  user-select: none;
+  transform-origin: top center;
+  transition: opacity var(--motion-out, 160ms) ease, transform var(--motion-out, 180ms) var(--ease-in-out, cubic-bezier(0.4, 0, 0.2, 1));
+}
+
+.braindump-keep-closing-ghost.is-fading-out {
+  opacity: 0;
+  transform: translateY(-4px) scaleY(0.95);
+}
+
+@keyframes keepComposerExpand {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scaleY(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes keepBarCollapseIn {
+  from {
+    opacity: 0.45;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 /* Show the selected note color without changing the dark reading surface. */

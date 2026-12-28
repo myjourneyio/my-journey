@@ -3255,11 +3255,11 @@ test('Batch A+B+C+D i18n parity, sw.js CACHE_NAME v89, pre-caching, and zero emo
     assert.ok(/[\u0600-\u06FF]/.test(arJson[key]), `AR translation for ${key} must contain Arabic script`);
   }
 
-  // sw.js CACHE_NAME is bumped to my-journey-v600 and all scripts in index.html are precached
+  // sw.js CACHE_NAME is bumped to my-journey-v601 and all scripts in index.html are precached
   const swSrc = readRel('sw.js');
   const cacheMatch = swSrc.match(/const\s+CACHE_NAME\s*=\s*['"]([^'"]+)['"]/);
   assert.ok(cacheMatch, 'sw.js must define CACHE_NAME');
-  assert.equal(cacheMatch[1], 'my-journey-v600', 'sw.js CACHE_NAME must be my-journey-v600');
+  assert.equal(cacheMatch[1], 'my-journey-v601', 'sw.js CACHE_NAME must be my-journey-v601');
 
   const scriptTags = [...INDEX_HTML.matchAll(/<script\s+src="([^"]+)"><\/script>/g)].map((m) => m[1]);
   assert.ok(scriptTags.length > 0);
@@ -3703,6 +3703,49 @@ test('Dashboard Recent Thoughts note body opts into native first-strong text dir
     assert.equal(body.querySelector('p[dir="rtl"]').textContent, 'نص عربي.');
     assert.equal(h.document.querySelector('#section-dashboard .braindump-card[data-id="direction-checklist"] .braindump-checklist-preview span[dir="auto"]').textContent, 'One item.');
     assert.equal(h.window.MJStorage.getData('mj_braindump')[0].text, rich);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Dashboard Recent Thoughts checklist preview uses non-shrinking Keep checkboxes without wrapped [ ] brackets', () => {
+  const compCss = readRel('css/components.css');
+  assert.match(compCss, /\.bd-check-box\s*\{[\s\S]*?flex:\s*0\s+0\s+auto;/);
+  assert.match(compCss, /\.bd-check-box\.is-checked::after\s*\{/);
+  assert.match(compCss, /\.bd-check-text\s*\{[\s\S]*?min-width:\s*0;[\s\S]*?overflow-wrap:\s*anywhere;/);
+
+  const h = createAppHarness({ innerWidth: 1280, extraModules: ['js/dashboard.js'] });
+  try {
+    h.window.MJStorage.setData('mj_braindump', [
+      {
+        id: 'dash-chk-1',
+        title: 'Today',
+        type: 'checklist',
+        color: '#FFF9C4',
+        createdAt: '2026-12-26T10:00:00Z',
+        items: [
+          { id: 'c1', text: 'Telegram google re:vercat very long item title without breaks', completed: false },
+          { id: 'c2', text: 'Completed homework task', completed: true },
+          { id: 'c3', text: 'Solve the after homeWork', completed: false },
+          { id: 'c4', text: 'Fourth item', completed: false }
+        ]
+      }
+    ]);
+    h.window.Dashboard.render();
+
+    const preview = h.document.querySelector('#section-dashboard .braindump-card[data-id="dash-chk-1"] .braindump-checklist-preview.bd-check-preview');
+    assert.ok(preview, 'Dashboard checklist preview must use .bd-check-preview');
+    assert.equal(preview.innerHTML.includes('[ ]'), false, 'Dashboard checklist preview must not render literal [ ] brackets');
+    assert.equal(preview.innerHTML.includes('[x]'), false, 'Dashboard checklist preview must not render literal [x] brackets');
+    assert.equal(preview.querySelector('.checklist-progress-badge').textContent, '1/4');
+
+    const rows = preview.querySelectorAll('.bd-check-preview-row');
+    assert.equal(rows.length, 3);
+    assert.equal(rows[0].querySelector('.bd-check-box').classList.contains('is-checked'), false);
+    assert.equal(rows[1].classList.contains('is-completed'), true);
+    assert.equal(rows[1].querySelector('.bd-check-box').classList.contains('is-checked'), true);
+    assert.equal(rows[0].querySelector('.bd-check-text').getAttribute('dir'), 'auto');
+    assert.equal(preview.querySelector('.bd-check-more').textContent, '+1');
   } finally {
     h.cleanup();
   }
