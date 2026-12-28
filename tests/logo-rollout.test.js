@@ -5,8 +5,8 @@
  * 3. index.html, privacy.html, and privacy-ar.html link new favicons and apple-touch-icon while keeping theme-color #2A59FF.
  * 4. #mobile-logo-btn, .sidebar-header .logo-badge, About badge, and welcome logo use assets/logo.png cleanly.
  * 5. css/mobile.css keeps #mobile-menu-btn hidden and #mobile-logo-btn 44px; .logo-badge img stays 34px.
- * 6. sw.js CACHE_NAME is my-journey-v599, ASSETS includes all web icon files, push icon/badge use ./assets/icon-192.png.
- * 7. Android adaptive icon background is #012154, adaptive XML intact, all densities and splash sizes present.
+ * 6. sw.js CACHE_NAME is my-journey-v600, ASSETS includes all web icon files, push icon/badge use ./assets/icon-192.png.
+ * 7. Android adaptive icon background is #3A4A97, adaptive XML intact, all densities and splash sizes present.
  * 8. Zero emojis across all modified files and this test file.
  */
 
@@ -115,9 +115,9 @@ test('5. CSS hides #mobile-menu-btn, enforces 44px on #mobile-logo-btn, and size
   assert.ok(badgeImg && badgeImg[0].includes('width: 34px') && badgeImg[0].includes('height: 34px'));
 });
 
-test('6. sw.js CACHE_NAME is my-journey-v599, precaches web icon assets, and uses PNG push icons', () => {
+test('6. sw.js CACHE_NAME is my-journey-v600, precaches web icon assets, and uses PNG push icons', () => {
   const sw = read('sw.js');
-  assert.ok(sw.includes("const CACHE_NAME = 'my-journey-v599';"), 'sw.js CACHE_NAME must be my-journey-v599');
+  assert.ok(sw.includes("const CACHE_NAME = 'my-journey-v600';"), 'sw.js CACHE_NAME must be my-journey-v600');
 
   const requiredAssets = [
     "'./assets/favicon.svg'",
@@ -142,7 +142,7 @@ test('6. sw.js CACHE_NAME is my-journey-v599, precaches web icon assets, and use
 
 test('7. Android adaptive icon background, XML links, densities, and splashes match expected structure', () => {
   const bgXml = read('android/app/src/main/res/values/ic_launcher_background.xml');
-  assert.ok(bgXml.includes('#012154'), 'ic_launcher_background must be #012154');
+  assert.ok(bgXml.includes('#3A4A97'), 'ic_launcher_background must be #3A4A97');
 
   for (const xmlPath of [
     'android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml',
