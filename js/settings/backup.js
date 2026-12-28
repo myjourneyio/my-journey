@@ -379,23 +379,33 @@ window.SettingsBackup = (function() {
 
     if (actualQuota > 0) {
       const pct = Math.min(100, Math.max(0.1, ((actualUsage / actualQuota) * 100))).toFixed(1);
-      textEl.textContent = `${formatSize(actualUsage)} of ${formatSize(actualQuota)} available (${pct}%)`;
+      textEl.textContent = t('settings.storage_usage_quota',
+        `${formatSize(actualUsage)} of ${formatSize(actualQuota)} available (${pct}%)`,
+        { used: formatSize(actualUsage), quota: formatSize(actualQuota), percent: pct });
       if (barEl) barEl.style.width = `${Math.max(1, pct)}%`;
     } else {
       const maxStorage = 5 * 1024 * 1024;
       const percent = Math.min(100, Math.max(1, ((totalBytes / maxStorage) * 100))).toFixed(1);
-      textEl.textContent = `${formatSize(totalBytes)} of ~5 MB (${percent}%)`;
+      textEl.textContent = t('settings.storage_usage_estimate',
+        `${formatSize(totalBytes)} of ~5 MB (${percent}%)`,
+        { used: formatSize(totalBytes), percent: percent });
       if (barEl) barEl.style.width = `${percent}%`;
     }
 
     if (notesEl) {
-      notesEl.textContent = `${formatSize(notesBytes)} (${notesCount} items)`;
+      notesEl.textContent = t('settings.storage_size_items',
+        `${formatSize(notesBytes)} (${notesCount} items)`,
+        { size: formatSize(notesBytes), count: notesCount });
     }
     if (journalEl) {
-      journalEl.textContent = `${formatSize(journalBytes)} (${journalCount} entries)`;
+      journalEl.textContent = t('settings.storage_size_entries',
+        `${formatSize(journalBytes)} (${journalCount} entries)`,
+        { size: formatSize(journalBytes), count: journalCount });
     }
     if (tasksEl) {
-      tasksEl.textContent = `${formatSize(tasksBytes)} (${tasksCount + goalsCount} items)`;
+      tasksEl.textContent = t('settings.storage_size_items',
+        `${formatSize(tasksBytes)} (${tasksCount + goalsCount} items)`,
+        { size: formatSize(tasksBytes), count: tasksCount + goalsCount });
     }
     if (otherEl) {
       otherEl.textContent = `${formatSize(otherBytes)}`;
@@ -430,13 +440,13 @@ window.SettingsBackup = (function() {
   async function resetWorkspace() {
     if (resetting) return;
     const confirmed = window.confirm(
-      'WARNING: This will permanently delete all your notes, thoughts, journal entries, goals, and habits stored in this browser.\n\nAre you sure you want to completely reset your workspace?'
+      t('settings.backup_reset_confirm', 'WARNING: This will permanently delete all your notes, thoughts, journal entries, goals, and habits stored in this browser.\n\nAre you sure you want to completely reset your workspace?')
     );
 
     if (!confirmed) return;
 
     const doubleConfirm = window.prompt(
-      'To confirm irreversible deletion, type RESET in capital letters below:'
+      t('settings.backup_reset_prompt', 'To confirm irreversible deletion, type RESET in capital letters below:')
     );
 
     if (doubleConfirm !== 'RESET') {

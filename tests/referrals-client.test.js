@@ -27,7 +27,7 @@ const root = path.join(__dirname, '..');
 function setupMockBrowser() {
   const store = {};
   const toasts = [];
-  let currentUrl = 'https://my-journey-mu-puce.vercel.app/';
+  let currentUrl = 'https://app.mjourny.com/';
   let clipboardText = '';
   let shareCalled = null;
 
@@ -41,7 +41,7 @@ function setupMockBrowser() {
   global.window = {
     localStorage: global.localStorage,
     location: {
-      origin: 'https://my-journey-mu-puce.vercel.app',
+      origin: 'https://app.mjourny.com',
       pathname: '/',
       search: '',
       hash: '',
@@ -211,8 +211,8 @@ describe('Referrals Client Module Test Suite', () => {
 
   // ---- 4. Invite Link Generation ----
   test('getInviteLink produces clean production URL with ?ref=CODE', () => {
-    const link = Referrals.getInviteLink('MYCODE99', 'https://my-journey-mu-puce.vercel.app/');
-    assert.strictEqual(link, 'https://my-journey-mu-puce.vercel.app/?ref=MYCODE99');
+    const link = Referrals.getInviteLink('MYCODE99', 'https://app.mjourny.com/');
+    assert.strictEqual(link, 'https://app.mjourny.com/?ref=MYCODE99');
   });
 
   // ---- 5. Claim on Sign-In Rules ----

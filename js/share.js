@@ -999,7 +999,7 @@ window.Share = (function() {
 
       ctx.font = '12px "Inter", sans-serif';
       ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
-      const urlText = 'my-journey-mu-puce.vercel.app';
+      const urlText = 'mjourny.com';
       const urlWidth = ctx.measureText(urlText).width;
       ctx.fillText(urlText, width - padding - urlWidth, footerY + 24);
 
@@ -1070,7 +1070,7 @@ window.Share = (function() {
 
       ctx.font = '12px "Inter", sans-serif';
       ctx.fillStyle = theme.meta;
-      const urlText = 'my-journey-mu-puce.vercel.app';
+      const urlText = 'mjourny.com';
       const urlWidth = ctx.measureText(urlText).width;
       ctx.fillText(urlText, width - padding - urlWidth, footerY + 24);
     }

@@ -18,16 +18,16 @@
     <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
     <meta name="description" content="Notes, tasks, habits and goals in one private place. Works offline, no account needed.">
     <meta property="og:type" content="website">
-    <meta property="og:url" content="https://my-journey-mu-puce.vercel.app/">
+    <meta property="og:url" content="https://app.mjourny.com/">
     <meta property="og:title" content="My Journey">
     <meta property="og:description" content="Notes, tasks, habits and goals in one private place. Works offline, no account needed.">
-    <meta property="og:image" content="https://my-journey-mu-puce.vercel.app/assets/og-image.png">
+    <meta property="og:image" content="https://app.mjourny.com/assets/og-image.png">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="My Journey">
     <meta name="twitter:description" content="Notes, tasks, habits and goals in one private place. Works offline, no account needed.">
-    <meta name="twitter:image" content="https://my-journey-mu-puce.vercel.app/assets/og-image.png">
+    <meta name="twitter:image" content="https://app.mjourny.com/assets/og-image.png">
     
     <!-- Fonts -->
     <link rel="stylesheet" href="css/fonts.css">
@@ -770,7 +770,7 @@
                   <i data-lucide="shield-alert" style="width: 16px; height: 16px;"></i>
                   <span data-i18n="settings.ai_notice_title">Storage &amp; Privacy Notice</span>
                 </div>
-                <p dir="auto" style="margin: 0; font-size: 0.775rem; color: var(--text-secondary); line-height: 1.5;">
+                <p dir="auto" style="margin: 0; font-size: 0.775rem; color: var(--text-secondary); line-height: 1.5;" data-i18n="settings.ai_notice_body">
                   API keys are stored directly in your browser's local storage (not encrypted server storage). When cloud AI providers (OpenAI, Groq, Anthropic) are enabled, your note text and prompts are transmitted to their respective servers. To keep all data strictly on your machine, turn off remote processing below.
                 </p>
               </div>
@@ -1170,7 +1170,7 @@
                         <span class="settings-toggle-title" data-i18n="settings.notif_pwa_title">Web Push &amp; Mobile PWA Support</span>
                         <span id="push-readiness-badge" style="font-size: 0.72rem; font-weight: 600; padding: 2px 8px; border-radius: 10px; background: var(--accent-subtle); color: var(--accent-primary);" data-i18n="settings.notif_pwa_badge">Browser-First Active</span>
                       </div>
-                      <p dir="auto" style="font-size: 0.775rem; color: var(--text-secondary); margin: 0; line-height: 1.4;">
+                      <p dir="auto" style="font-size: 0.775rem; color: var(--text-secondary); margin: 0; line-height: 1.4;" data-i18n="settings.notif_pwa_body">
                         My Journey uses Web Push and background Service Workers. Browser desktop notifications are active now, and when installed as a PWA on mobile or wrapped as a native mobile app, push alerts operate via the integrated service worker push listener.
                       </p>
                     </div>
@@ -1271,7 +1271,7 @@
                       <span style="font-weight: 700; font-size: 0.9rem; color: var(--text-primary);" data-i18n="settings.privacy_layer1_title">Layer 1: Local-First Storage (Active)</span>
                       <span class="tag" style="background: rgba(16, 185, 129, 0.15); color: #10B981; font-size: 0.7rem; font-weight: 600;" data-i18n="settings.privacy_layer1_badge">100% Free Forever</span>
                     </div>
-                    <p dir="auto" style="font-size: 0.775rem; color: var(--text-secondary); margin: 0; line-height: 1.45;">
+                    <p dir="auto" style="font-size: 0.775rem; color: var(--text-secondary); margin: 0; line-height: 1.45;" data-i18n="settings.privacy_layer1_body">
                       All notes, brain dumps, habits, goals, and settings are saved locally in your device's IndexedDB. Fully accessible offline, no third-party trackers, no ad networks.
                     </p>
                   </div>
@@ -1282,7 +1282,7 @@
                       <span style="font-weight: 700; font-size: 0.9rem; color: var(--text-primary);" data-i18n="settings.privacy_layer2_title">Layer 2: Encrypted Personal Backup (Active)</span>
                       <span class="tag" style="background: var(--accent-subtle); color: var(--accent-primary); font-size: 0.7rem; font-weight: 600;" data-i18n="settings.privacy_layer2_badge">AES-256-GCM</span>
                     </div>
-                    <p dir="auto" style="font-size: 0.775rem; color: var(--text-secondary); margin: 0; line-height: 1.45;">
+                    <p dir="auto" style="font-size: 0.775rem; color: var(--text-secondary); margin: 0; line-height: 1.45;" data-i18n="settings.privacy_layer2_body">
                       Export on-demand password-protected backup archives (.mjenc) encrypted directly in your browser with WebCrypto. Safe for Google Drive, iCloud, USB, or local disk. My Journey never sees your password or unencrypted content.
                     </p>
                   </div>
@@ -1293,7 +1293,7 @@
                       <span style="font-weight: 700; font-size: 0.9rem; color: var(--text-primary);" data-i18n="settings.privacy_layer3_title">Layer 3: Optional Cloud Sync (In Progress)</span>
                       <span class="tag" style="background: rgba(139, 92, 246, 0.15); color: #8B5CF6; font-size: 0.7rem; font-weight: 600;" data-i18n="settings.privacy_layer3_badge">Server Encrypted</span>
                     </div>
-                    <p dir="auto" style="font-size: 0.775rem; color: var(--text-secondary); margin: 0; line-height: 1.45;">
+                    <p dir="auto" style="font-size: 0.775rem; color: var(--text-secondary); margin: 0; line-height: 1.45;" data-i18n="settings.privacy_layer3_body">
                       Enables seamless synchronization across devices via Supabase Postgres. Protected in transit (TLS) and encrypted at rest on server. Client-side zero-knowledge ciphertext sync is planned for a future layer.
                     </p>
                   </div>
@@ -1303,11 +1303,9 @@
               <!-- AI Privacy & Telemetry Guarantee -->
               <div style="background: rgba(16, 185, 129, 0.08); padding: 1.25rem; border-radius: var(--radius-md); border: 1px solid rgba(16, 185, 129, 0.2); margin-top: 1rem;">
                 <div dir="auto" style="color: var(--accent-success); font-weight: 600; font-size: 0.875rem; display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.4rem;">
-                  <i data-lucide="shield-check" style="width:16px;height:16px;"></i> Content-Free Telemetry Guarantee
+                  <i data-lucide="shield-check" style="width:16px;height:16px;"></i> <span data-i18n="settings.privacy_telemetry_title">Content-Free Telemetry Guarantee</span>
                 </div>
-                <p dir="auto" style="font-size: 0.8rem; color: var(--text-secondary); margin: 0 0 0.5rem 0; line-height: 1.5;">
-                  Operational usage logs in Supabase record strictly operational metadata (token counts, operation type, latency, cost) and <strong>NEVER record prompt text, note content, or AI responses</strong>.
-                </p>
+                <p dir="auto" style="font-size: 0.8rem; color: var(--text-secondary); margin: 0 0 0.5rem 0; line-height: 1.5;"><span data-i18n="settings.privacy_telemetry_body_pre">Operational usage logs in Supabase record strictly operational metadata (token counts, operation type, latency, cost) and </span><strong data-i18n="settings.privacy_telemetry_body_strong">NEVER record prompt text, note content, or AI responses</strong>.</p>
                 <div style="display: flex; justify-content: flex-end; margin-top: 0.5rem;">
                   <button type="button" class="btn btn-secondary btn-sm" id="btn-revoke-ai-consent" style="font-size: 0.75rem; padding: 4px 8px;">
                     <i data-lucide="x-circle" style="width: 13px; height: 13px;"></i>
@@ -1375,7 +1373,7 @@
                       </button>
                     </div>
                   </div>
-                  <div dir="auto" style="margin-top: 0.65rem; padding-top: 0.65rem; border-top: 1px solid var(--border); font-size: 0.725rem; color: var(--text-tertiary);">
+                  <div dir="auto" style="margin-top: 0.65rem; padding-top: 0.65rem; border-top: 1px solid var(--border); font-size: 0.725rem; color: var(--text-tertiary);" data-i18n="settings.backup_cloud_explanation">
                     Cloud sync is protected in transit (TLS) and encrypted at rest on server. For client-side zero-knowledge encryption where only you possess the private key, use an Encrypted Backup (.mjenc) below.
                   </div>
                 </div>
@@ -1426,7 +1424,7 @@
                           <span style="font-size: 0.75rem; color: var(--text-secondary);" data-i18n="settings.backup_workspace_desc">Save a full local copy of your data</span>
                         </div>
                       </div>
-                      <p dir="auto" style="font-size: 0.775rem; color: var(--text-secondary); margin: 0; line-height: 1.45;">
+                      <p dir="auto" style="font-size: 0.775rem; color: var(--text-secondary); margin: 0; line-height: 1.45;" data-i18n="settings.backup_workspace_explanation">
                         Saves all your notes, journal, habits, goals, and settings to an offline file on your device.
                       </p>
                     </div>
@@ -1455,7 +1453,7 @@
                           <span style="font-size: 0.75rem; color: var(--text-secondary);" data-i18n="settings.backup_restore_desc">Recover from a previous backup file</span>
                         </div>
                       </div>
-                      <p dir="auto" style="font-size: 0.775rem; color: var(--text-secondary); margin: 0; line-height: 1.45;">
+                      <p dir="auto" style="font-size: 0.775rem; color: var(--text-secondary); margin: 0; line-height: 1.45;" data-i18n="settings.backup_restore_explanation">
                         Load an encrypted backup (.mjenc) or standard JSON snapshot. You can preview changes before merging.
                       </p>
                     </div>
@@ -1466,7 +1464,7 @@
                         <span data-i18n="settings.backup_select_file_btn">Select File to Restore...</span>
                       </button>
                       <input type="file" id="import-file" accept=".json,.mjenc,.md,.txt,.csv" style="display:none">
-                      <span dir="auto" style="display: block; font-size: 0.7rem; color: var(--text-tertiary); text-align: center; margin-top: 0.4rem;">
+                      <span dir="auto" style="display: block; font-size: 0.7rem; color: var(--text-tertiary); text-align: center; margin-top: 0.4rem;" data-i18n="settings.backup_accepts_hint">
                         Accepts .mjenc, .json, .md, and .csv
                       </span>
                     </div>
@@ -1545,7 +1543,7 @@
                         <span data-i18n="settings.backup_request_persist_btn">Request Persistence</span>
                       </button>
                     </div>
-                    <span id="storage-usage-text" style="font-size: 0.8rem; font-weight: 500; color: var(--text-secondary);">Calculating...</span>
+                    <span id="storage-usage-text" data-i18n="settings.storage_calculating" style="font-size: 0.8rem; font-weight: 500; color: var(--text-secondary);">Calculating...</span>
                   </div>
 
                   <!-- Thin Progress Bar -->
@@ -1769,7 +1767,7 @@
                       <i data-lucide="shield" style="width: 16px; height: 16px; color: var(--accent-success);"></i>
                       <span style="font-size: 0.85rem; font-weight: 600; color: var(--text-primary);" data-i18n="settings.about_privacy_guarantee">Privacy Guarantee</span>
                     </div>
-                    <p dir="auto" style="font-size: 0.75rem; color: var(--text-secondary); margin: 0; line-height: 1.4;">
+                    <p dir="auto" style="font-size: 0.75rem; color: var(--text-secondary); margin: 0; line-height: 1.4;" data-i18n="settings.about_privacy_guarantee_body">
                       Zero telemetry, zero ads, zero user tracking. Your journals are strictly yours.
                     </p>
                   </div>
@@ -1779,7 +1777,7 @@
                       <i data-lucide="code" style="width: 16px; height: 16px; color: var(--accent-primary);"></i>
                       <span style="font-size: 0.85rem; font-weight: 600; color: var(--text-primary);" data-i18n="settings.about_opensource_stack">Open Source Stack</span>
                     </div>
-                    <p dir="auto" style="font-size: 0.75rem; color: var(--text-secondary); margin: 0; line-height: 1.4;">
+                    <p dir="auto" style="font-size: 0.75rem; color: var(--text-secondary); margin: 0; line-height: 1.4;" data-i18n="settings.about_opensource_stack_body">
                       Built with Lucide Icons, Quill.js, KaTeX, Supabase JS, and standard Web APIs.
                     </p>
                   </div>
@@ -2076,7 +2074,7 @@
                     <span id="share-card-dot" style="opacity: 0.5; display: none;">·</span>
                     <span id="share-card-archetype" style="font-weight: 500; display: none;"></span>
                   </div>
-                  <div id="share-card-url" style="font-size: 0.7rem; opacity: 0.6;">my-journey-mu-puce.vercel.app</div>
+                  <div id="share-card-url" style="font-size: 0.7rem; opacity: 0.6;">mjourny.com</div>
                 </div>
               </div>
             </div>
