@@ -24,6 +24,7 @@ window.Progress = (function() {
     'braindump.color_purple', 'braindump.color_pink'
   ];
   let selectedColor = vividColors[0];
+  let openingHabitColor = null;
 
   // Map legacy pastel colors (from old dummy data) to vibrant colors
   const legacyMap = {
@@ -113,6 +114,35 @@ window.Progress = (function() {
     return fallbackLetter;
   }
 
+  function setHabitDisclosure(expanded) {
+    container.querySelectorAll('#add-habit-btn, [data-empty-action="add-habit"]').forEach(button => {
+      button.setAttribute('aria-expanded', String(expanded));
+    });
+  }
+
+  function selectHabitColor(color) {
+    selectedColor = color;
+    container.querySelectorAll('.habit-color-circle').forEach(swatch => {
+      const selected = swatch.dataset.color === selectedColor;
+      swatch.setAttribute('aria-pressed', String(selected));
+      swatch.style.border = selected ? '2px solid var(--text-primary)' : '1px solid var(--border)';
+      if (selected) swatch.classList.add('selected');
+      else swatch.classList.remove('selected');
+    });
+  }
+
+  // Cancel restores the opening swatch. Workspace changes start with the default.
+  function discardHabitDraft(color = vividColors[0]) {
+    openingHabitColor = null;
+    if (!container) return;
+    selectHabitColor(color);
+    const panel = document.getElementById('habit-form-panel');
+    if (!panel) return;
+    panel.querySelector('#habit-name').value = '';
+    panel.style.display = 'none';
+    setHabitDisclosure(false);
+  }
+
   function init() {
     if (!container) return;
 
@@ -126,7 +156,6 @@ window.Progress = (function() {
 
     const emptyHabitAdd = '.empty-state-cta[data-empty-action="add-habit"]';
     let openedFromEmptyHabitAdd = false;
-    let openingHabitColor = selectedColor;
     let stopHabitReveal = null;
 
     function armHabitKeyboardReveal(panel, name) {
@@ -215,17 +244,6 @@ window.Progress = (function() {
       if (target) target.focus();
     }
 
-    function selectHabitColor(color) {
-      selectedColor = color;
-      container.querySelectorAll('.habit-color-circle').forEach(swatch => {
-        const selected = swatch.dataset.color === selectedColor;
-        swatch.setAttribute('aria-pressed', String(selected));
-        swatch.style.border = selected ? '2px solid var(--text-primary)' : '1px solid var(--border)';
-        if (selected) swatch.classList.add('selected');
-        else swatch.classList.remove('selected');
-      });
-    }
-
     function openAddHabitFlow() {
       const panel = document.getElementById('habit-form-panel');
       if (!panel) return;
@@ -256,7 +274,8 @@ window.Progress = (function() {
 
     container.addEventListener('keydown', function(e) {
       // Renders replace these buttons; cancel native repeat on the focused replacement too.
-      if (e.key === 'Enter' && e.repeat && e.target.classList &&
+      if (e.key === 'Enter' && e.repeat && !e.defaultPrevented && !e.isComposing && e.keyCode !== 229 &&
+          e.target && e.target.classList &&
           (e.target.classList.contains('habit-toggle-today-btn') || e.target.classList.contains('habit-cell'))) {
         e.preventDefault();
         return;
@@ -295,16 +314,13 @@ window.Progress = (function() {
         return;
       }
       if (e.target.closest('#cancel-habit')) {
-        closeHabitForm(() => {
-          const panel = document.getElementById('habit-form-panel');
-          panel.querySelector('#habit-name').value = '';
-          selectHabitColor(openingHabitColor);
-          panel.style.display = 'none';
-        }, e);
+        closeHabitForm(() => discardHabitDraft(openingHabitColor || selectedColor), e);
       }
       const swatch = e.target.closest('.habit-color-circle');
       if (swatch) selectHabitColor(swatch.dataset.color);
       if (e.target.closest('#save-habit')) {
+        // Ignore another activation while the saved form is closing.
+        if (!openingHabitColor && container.querySelector('#habit-form-panel')) return;
         const nameInput = container.querySelector('#habit-name');
         const name = nameInput.value.trim();
         if (!name) {
@@ -313,6 +329,7 @@ window.Progress = (function() {
         }
 
         window.MJStorage.addItem('mj_habits', { name, color: selectedColor, entries: {} });
+        openingHabitColor = null;
         window.App.showToast(t('progress.habit_added'), 'success');
         closeHabitForm(render, e);
       }
@@ -320,7 +337,11 @@ window.Progress = (function() {
       if (toggleTodayBtn) {
         const habitId = toggleTodayBtn.dataset ? toggleTodayBtn.dataset.habitId : toggleTodayBtn.getAttribute('data-habit-id');
         const localTodayStr = getLocalDateString(new Date());
-        const result = toggleHabitDate(habitId, localTodayStr);
+        if (toggleTodayBtn.dataset.today !== localTodayStr) {
+          refreshHabitDay();
+          return;
+        }
+        const result = habitId && localTodayStr ? toggleHabitDate(habitId, localTodayStr) : null;
         if (result) renderAfterHabitToggle(toggleTodayBtn, habitId, result.isNowCompleted);
         return;
       }
@@ -522,7 +543,7 @@ window.Progress = (function() {
         ` : goals.map(g => {
           const total = g.milestones ? g.milestones.length : 0;
           const completed = g.milestones ? g.milestones.filter(m => m.completed).length : 0;
-          const pct = total === 0 ? 0 : Math.round((completed / total) * 100);
+          const pct = total === 0 ? (g.status === 'completed' ? 100 : 0) : Math.round((completed / total) * 100);
           return `
             <div style="margin-bottom: 1.5rem; last-child { margin-bottom: 0; }">
               <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem;">
@@ -547,6 +568,10 @@ window.Progress = (function() {
   }
 
   function render() {
+    const panel = openingHabitColor && container.querySelector('#habit-form-panel');
+    const open = panel && panel.style.display === 'block';
+    const name = open ? panel.querySelector('#habit-name').value : '';
+    const dirty = open && (name !== '' || selectedColor !== openingHabitColor);
     const habits = window.MJStorage.getData('mj_habits');
     const goals = window.MJStorage.getData('mj_goals');
     const realHabits = habits.filter(h => !isStarterItem(h));
@@ -606,7 +631,7 @@ window.Progress = (function() {
         </div>
       </div>
 
-      <div class="card-grid" style="margin-bottom: 1.5rem;">
+      <div class="card-grid" id="habit-summary" style="margin-bottom: 1.5rem;">
         <div class="card stat-card" style="padding: 1.5rem; text-align: center;">
           <h3 style="margin:0; font-size: 2rem;">${totalHabits}</h3>
           <p style="margin:0; color: var(--text-secondary);">${t('progress.total_habits')}</p>
@@ -644,6 +669,28 @@ window.Progress = (function() {
 
       <h3>${t('progress.habit_tracker')}</h3>
       <div class="habit-list" style="display: flex; flex-direction: column; gap: 1.5rem; margin-bottom: 2rem;">
+        ${habitListHtml(habits, todayObj, todayStr)}
+      </div>
+
+      <!-- Goals Progress Overview -->
+      <h3>${t('progress.goals_progress', 'Goals Progress')}</h3>
+      <div class="goals-progress-list card" style="padding: 1.5rem;">
+        ${goalsProgressHtml(goals)}
+      </div>
+    `;
+
+    container.innerHTML = html;
+    if (dirty) {
+      const replacement = container.querySelector('#habit-form-panel');
+      replacement.querySelector('#habit-name').value = name;
+      replacement.style.display = 'block';
+      setHabitDisclosure(true);
+    }
+    if (window.lucide) window.lucide.createIcons({ root: container });
+  }
+
+  function habitListHtml(habits, todayObj, todayStr) {
+    return `
         ${habits.length === 0 ? `
           <div class="empty-state empty-state-block">
             <i data-lucide="flame" class="empty-state-icon" aria-hidden="true"></i>
@@ -706,7 +753,7 @@ window.Progress = (function() {
             const completedSuffix = isCompleted ? ` (${t('progress.completed_label', 'Completed')})` : '';
             const tooltipText = isFuture ? '' : (tooltipDate + completedSuffix);
             const safeTooltip = window.escapeHTML(tooltipText);
-            gridCells += `<button type="button" class="habit-cell ${isCompleted ? 'completed' : ''} ${isFuture ? 'future' : ''}" data-date="${safeDateStr}" role="button" aria-pressed="${isCompleted}" aria-label="${safeHabitName} ${safeTooltip}" style="width: 24px; height: 24px; border-radius: 4px; background-color: ${bgColor}; cursor: ${cursor}; opacity: ${opacity}; border: none; padding: 0;" title="${safeTooltip}"></button>`;
+            gridCells += `<button type="button" class="habit-cell ${isCompleted ? 'completed' : ''} ${isFuture ? 'future' : ''}" data-date="${safeDateStr}" role="button" aria-pressed="${isCompleted}"${dateStr === todayStr ? ' aria-current="date"' : ''} aria-label="${safeHabitName} ${safeTooltip}" style="width: 24px; height: 24px; border-radius: 4px; background-color: ${bgColor}; cursor: ${cursor}; opacity: ${opacity}; border: none; padding: 0;" title="${safeTooltip}${completedSuffix}"></button>`;
           }
 
           return `
@@ -721,7 +768,7 @@ window.Progress = (function() {
                 </h4>
               </div>
               <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
-                <button type="button" class="btn btn-secondary btn-sm habit-toggle-today-btn" data-habit-id="${safeHabitId}" aria-pressed="${isDoneToday}" aria-label="${safeHabitName}: ${window.escapeHTML(todayToggleLabel)}">${window.escapeHTML(todayToggleLabel)}</button>
+                <button type="button" class="btn btn-secondary btn-sm habit-toggle-today-btn" data-habit-id="${safeHabitId}" data-today="${todayStr}" aria-pressed="${isDoneToday}" aria-label="${safeHabitName}: ${window.escapeHTML(todayToggleLabel)}">${window.escapeHTML(todayToggleLabel)}</button>
                 <span class="tag" style="background-color: ${displayColor}15; color: ${displayColor}; font-weight: 600; font-size: 0.8rem; border: 1px solid ${displayColor}30; display: inline-flex; align-items: center; gap: 4px;"><i data-lucide="flame" style="width: 14px; height: 14px;"></i> ${window.escapeHTML(streakLabel)}</span>
                 <button class="btn-icon share-challenge-btn" title="${shareLabel}" aria-label="${shareLabel}: ${safeHabitName}" style="background:none;border:none;cursor:pointer;color:var(--text-secondary);"><i data-lucide="users"></i></button>
                 <button class="btn-icon delete-habit-btn" title="${deleteLabel}" aria-label="${deleteLabel}: ${safeHabitName}" style="background:none;border:none;cursor:pointer;"><i data-lucide="trash-2"></i></button>
@@ -747,18 +794,77 @@ window.Progress = (function() {
             </div>
           </div>
           `;
-        }).join('')}
-      </div>
+        }).join('')}`;
+  }
 
-      <!-- Goals Progress Overview -->
-      <h3>${t('progress.goals_progress', 'Goals Progress')}</h3>
-      <div class="goals-progress-list card" style="padding: 1.5rem;">
-        ${goalsProgressHtml(goals)}
-      </div>
-    `;
+  const dayMs = 86400000;
 
-    container.innerHTML = html;
-    if (window.lucide) window.lucide.createIcons();
+  function habitDayIndex(key) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) return NaN;
+    const day = new Date(key + 'T00:00:00Z');
+    return Number.isFinite(day.getTime()) && day.toISOString().slice(0, 10) === key
+      ? day.getTime() / dayMs : NaN;
+  }
+
+  function summarizeHabits(habits, todayKey) {
+    const today = habitDayIndex(todayKey);
+    let bestStreak = 0;
+    let completedThisWeek = 0;
+    habits.forEach(habit => {
+      const entries = habit.entries || {};
+      const days = Object.keys(entries)
+        .filter(key => entries[key])
+        .map(habitDayIndex)
+        .filter(day => day <= today)
+        .sort((a, b) => a - b);
+      let run = 0;
+      let precedingDay = -Infinity;
+      days.forEach(day => {
+        run = day === precedingDay + 1 ? run + 1 : 1;
+        precedingDay = day;
+        bestStreak = Math.max(bestStreak, run);
+        if (today - day < 7) completedThisWeek++;
+      });
+    });
+    const totalHabits = habits.length;
+    return {
+      totalHabits,
+      bestStreak,
+      completionRate: totalHabits ? Math.round(completedThisWeek * 100 / (totalHabits * 7)) : 0
+    };
+  }
+
+  function refreshHabitDay() {
+    if (!container || !container.classList.contains('active')) return;
+    const list = container.querySelector('.habit-list');
+    const button = list && list.querySelector('.habit-toggle-today-btn');
+    const today = getLocalToday();
+    const day = getLocalDateString(today);
+    if (!button || button.dataset.today === day) return;
+
+    const habits = window.MJStorage.getData('mj_habits');
+    const summary = summarizeHabits(habits.filter(h => !isStarterItem(h)), day);
+    const stats = container.querySelectorAll('#habit-summary h3');
+    stats[0].textContent = summary.totalHabits;
+    stats[1].textContent = summary.bestStreak;
+    stats[2].textContent = summary.completionRate + '%';
+
+    const active = document.activeElement;
+    const card = list.contains(active) && active.closest('.habit-item');
+    const offsets = new Map();
+    list.querySelectorAll('.habit-grid-container').forEach(grid => offsets.set(grid.dataset.id, grid.scrollLeft));
+    list.innerHTML = habitListHtml(habits, today, day);
+    if (window.lucide) window.lucide.createIcons({ root: list });
+    list.querySelectorAll('.habit-grid-container').forEach(grid => {
+      if (offsets.has(grid.dataset.id)) grid.scrollLeft = offsets.get(grid.dataset.id);
+      if (!card || card.dataset.id !== grid.dataset.id) return;
+      const item = grid.closest('.habit-item');
+      const control = ['share-challenge-btn', 'delete-habit-btn'].find(name => active.classList.contains(name));
+      const cell = active.dataset.date && Array.from(grid.querySelectorAll('.habit-cell'))
+        .find(el => el.dataset.date === active.dataset.date);
+      const target = cell || item.querySelector(control ? '.' + control : '.habit-toggle-today-btn');
+      if (target) target.focus({ preventScroll: true });
+    });
   }
 
   function revealKeywordHabit(id, restoreAfterHistory) {
@@ -808,6 +914,6 @@ window.Progress = (function() {
     timeout = window.setTimeout(cancel, 1500);
   }
 
-  return { init, render, refreshGoalsProgressList, revealKeywordHabit };
+  return { init, render, discardHabitDraft, refreshHabitDay, refreshGoalsProgressList, revealKeywordHabit };
 })();
 

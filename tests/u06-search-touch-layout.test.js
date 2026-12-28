@@ -903,6 +903,29 @@ describe('U06: Search in touch layout and physical keyboard navigation', () => {
     assert.equal(h.searchResults.innerHTML, reopened);
   });
 
+  test('Focused Search openers ignore held Enter after Close returns focus', () => {
+    const h = createSearchHarness({ innerWidth: 320 });
+    for (const opener of [h.searchBtn, h.mobileSearchBtn]) {
+      const send = (key, options) => opener.dispatchEvent({ type: 'keydown', key, ...options });
+      opener.focus();
+      opener.dispatchEvent({ type: 'click' });
+      assert.equal(h.document.activeElement, h.searchInput, 'Search must receive the first key before timers run');
+      h.flushTimers();
+      h.searchClose.focus();
+      h.searchClose.dispatchEvent({ type: 'click' });
+      h.flushTimers();
+      assert.equal(h.overlay.classList.contains('active'), false);
+      assert.equal(h.document.activeElement, opener);
+      assert.equal(send('Enter', { repeat: true }).defaultPrevented, true);
+      assert.equal(send('Enter').defaultPrevented, false);
+      assert.equal(send(' ', { repeat: true }).defaultPrevented, false);
+      assert.equal(send('Enter', { repeat: true, isComposing: true }).defaultPrevented, false);
+      assert.equal(send('Enter', { repeat: true, keyCode: 229 }).defaultPrevented, false);
+      h.searchInput.focus();
+      assert.equal(send('Enter', { repeat: true }).defaultPrevented, false);
+    }
+  });
+
   test('Search shortcut preserves another layer, current Search text, and previously handled keys', () => {
     const h = createSearchHarness({ locale: 'en', innerWidth: 320 });
     const app = h.window.App;
@@ -922,6 +945,7 @@ describe('U06: Search in touch layout and physical keyboard navigation', () => {
     }
     app.openLayer('drawer', () => {});
     h.document.dispatchKeydown({ key: 'k', metaKey: true });
+    assert.equal(h.document.activeElement, h.searchInput, 'Search must receive the first key before timers run');
     h.flushTimers();
     assert.equal(h.document.activeElement, h.searchInput);
     h.searchInput.value = 'Keep this';
@@ -1107,9 +1131,9 @@ describe('U06: Search in touch layout and physical keyboard navigation', () => {
     }
   });
 
-  test('Service worker CACHE_NAME is bumped to my-journey-v598', () => {
+  test('Service worker CACHE_NAME is bumped to my-journey-v599', () => {
     const sw = readRel('sw.js');
-    assert.ok(sw.includes("const CACHE_NAME = 'my-journey-v598';"));
+    assert.ok(sw.includes("const CACHE_NAME = 'my-journey-v599';"));
   });
 });
 
@@ -1488,4 +1512,46 @@ test('Task due dates sort by Calendar day, using the original instant comparison
   assert.equal(compare(loose, prior), new Date(loose.dueDate) - new Date(prior.dueDate));
   delete h.window.Calendar;
   assert.deepEqual([civil, later, future, prior].sort(compare), [civil, prior, later, future]);
+});
+
+test('Arabic keyword matches preserve literal marks, group order and source spelling', () => {
+  const plain = 'هذا درس مهم';
+  const marked = 'هَٰذَا دَرْسٌ مُهِمٌّ';
+  const prefix = 'قَ'.repeat(160);
+  const data = {
+    braindump: [
+      { id: 'QA-rich', title: 'QA-rich', folder: 'project', text: '<p>' + prefix + ' <b>هَٰذَا</b> دَرْسٌ مُهِمٌّ &lt;QA&gt;</p>' },
+      { id: 'QA-list', type: 'checklist', title: 'QA-list', items: [{ text: 'QA-other' }, { text: plain }] }
+    ],
+    habits: [{ id: 'QA-habit', name: 'QA-' + marked }],
+    goals: [{ id: 'QA-goal', title: 'QA-project', description: 'QA-other', milestones: [{ text: plain }] }],
+    tasks: [{ id: 'QA-task', title: 'QA-task', description: '\u064e' + marked + ' / ' + plain }],
+    journal: [{ id: 'QA-tag', title: 'QA-tag', tags: [marked] }, { id: 'QA-entry', title: 'QA-entry', content: plain }],
+    events: [{ id: 'QA-event', title: 'QA-event', notes: marked }]
+  };
+  const before = JSON.stringify(data);
+  const h = createSearchHarness({ data, locale: 'ar' });
+  h.Search.open();
+  h.flushTimers();
+  const ids = query => Array.from(h.Search.search(query).groups,
+    g => [g.key, ...Array.from(g.items, item => item.id)]);
+  for (const query of [plain, marked]) {
+    assert.deepEqual(ids(query), [
+      ['braindump', 'QA-rich', 'QA-list'], ['habits', 'QA-habit'], ['goals', 'QA-goal'],
+      ['projects', 'QA-goal', 'QA-rich'], ['tasks', 'QA-task'],
+      ['journal', 'QA-tag', 'QA-entry'], ['events', 'QA-event']
+    ]);
+    h.searchInput.value = query;
+    h.searchInput.dispatchEvent({ type: 'input' });
+    h.flushTimers();
+    const html = h.searchResults.innerHTML;
+    assert.equal((html.match(/>هَٰذَا دَرْسٌ مُهِمٌّ<\/mark>/g) || []).length, 6);
+    assert.equal((html.match(/>هذا درس مهم<\/mark>/g) || []).length, 5);
+    assert.match(html, /<\/mark> &lt;QA&gt;/);
+    assert.doesNotMatch(html, /<QA>/);
+  }
+  assert.deepEqual(ids('#' + plain), [['journal', 'QA-tag']]);
+  assert.deepEqual(ids('هذا درس مفيد'), []);
+  assert.deepEqual(ids('ًٌٍَُِّْٰ'), []);
+  assert.equal(JSON.stringify(data), before);
 });

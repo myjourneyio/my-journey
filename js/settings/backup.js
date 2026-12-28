@@ -426,7 +426,9 @@ window.SettingsBackup = (function() {
     }
   }
 
-  function resetWorkspace() {
+  let resetting = false;
+  async function resetWorkspace() {
+    if (resetting) return;
     const confirmed = window.confirm(
       'WARNING: This will permanently delete all your notes, thoughts, journal entries, goals, and habits stored in this browser.\n\nAre you sure you want to completely reset your workspace?'
     );
@@ -444,20 +446,24 @@ window.SettingsBackup = (function() {
       return;
     }
 
-    const keysToRemove = [];
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
-      if (key && (key.startsWith('mj_') || key.startsWith('app_pin_'))) {
-        keysToRemove.push(key);
+    resetting = true;
+    try {
+      await window.MJStorage.resetLocalData();
+    } catch (err) {
+      resetting = false;
+      if (window.App && window.App.showToast) {
+        window.App.showToast('Local reset could not be completed.', 'error');
       }
+      return;
     }
-    keysToRemove.forEach(k => localStorage.removeItem(k));
 
     if (window.App && window.App.showToast) {
       window.App.showToast('Workspace reset. Reloading app...', 'info');
     }
 
     setTimeout(() => {
+      // Start onboarding without restoring the previous workspace's section.
+      try { window.history.replaceState(null, '', window.location.href.split('#')[0]); } catch (e) {}
       window.location.reload();
     }, 1200);
   }

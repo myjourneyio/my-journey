@@ -72,8 +72,7 @@ window.SettingsAI = (function() {
       revokeAiConsentBtn.addEventListener('click', () => {
         localStorage.removeItem('mj_ai_remote_consent');
         if (window.AIProvider) {
-          const s = window.AIProvider.getSettings();
-          s.allowRemote = false;
+          window.AIProvider.revokeRemoteConsent();
         }
         if (window.App && window.App.showToast) {
           window.App.showToast('Remote AI processing consent revoked. Local heuristic mode active.', 'info');

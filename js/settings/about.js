@@ -111,7 +111,7 @@ window.SettingsAbout = (function() {
         const diagnostics = getDiagnosticsInfo();
         const subject = encodeURIComponent(`[My Journey ${cat}] User Feedback`);
         const body = encodeURIComponent(`${msg}\n\n--- System Diagnostics ---\n${diagnostics}`);
-        const mailtoUrl = `mailto:support@myjourney.app?subject=${subject}&body=${body}`;
+        const mailtoUrl = `mailto:info@mjourny.com?subject=${subject}&body=${body}`;
 
         window.open(mailtoUrl, '_blank');
 

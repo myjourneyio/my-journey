@@ -1,5 +1,5 @@
 {
-  "appId": "com.myjourney.app",
+  "appId": "com.mjourny.app",
   "appName": "My Journey",
   "webDir": "www",
   "bundledWebRuntime": false,

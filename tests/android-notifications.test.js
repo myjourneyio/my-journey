@@ -49,12 +49,16 @@ function setupNotificationsTestEnv(notificationPermission = 'default', capacitor
 
   function getElement(id) {
     if (!elements[id]) {
+      const attributes = Object.create(null);
       elements[id] = {
         id,
         checked: false,
         value: '',
         textContent: '',
+        setAttribute(name, value) { this[name] = String(value); },
         style: {},
+        setAttribute: (name, value) => { attributes[name] = String(value); },
+        getAttribute: (name) => Object.hasOwn(attributes, name) ? attributes[name] : null,
         addEventListener: (event, handler) => {
           if (!listeners[id]) listeners[id] = {};
           if (!listeners[id][event]) listeners[id][event] = [];
@@ -172,6 +176,8 @@ test('turning on reminders requests permission and shows fallback message when d
   assert.strictEqual(env.toasts.length, 1);
   assert.strictEqual(env.toasts[0].msg, 'settings.notif_denied_fallback');
   assert.strictEqual(env.toasts[0].type, 'info');
+  assert.strictEqual(env.elements['notification-permission-badge'].getAttribute('data-i18n'), 'settings.notif_blocked');
+  assert.strictEqual(env.elements['btn-notification-perm-text'].getAttribute('data-i18n'), 'settings.notif_blocked_browser');
 });
 
 test('requesting permission inside Capacitor Android app works via native plugin', async () => {

@@ -560,6 +560,7 @@
     "settings.notif_test_btn": "Send Test Reminder",
     "settings.notif_enable_btn": "Enable",
     "settings.notif_habits_goals_label": "Habit & Goal Reminders",
+    "settings.notif_daily_reminder_time_aria": "Daily reminder time",
     "settings.notif_daily_reflection_title": "Daily Reflection & Habit Reminder",
     "settings.notif_daily_reflection_desc": "Gentle prompt to record your journal and check off habits",
     "settings.notif_due_dates_title": "Task & Goal Due Dates",
@@ -1959,6 +1960,7 @@
     "settings.notif_test_btn": "إرسال تنبيه تجريبي",
     "settings.notif_enable_btn": "تفعيل",
     "settings.notif_habits_goals_label": "تنبيهات العادات والأهداف",
+    "settings.notif_daily_reminder_time_aria": "وقت التذكير اليومي",
     "settings.notif_daily_reflection_title": "تذكير التأمل اليومي ومتابعة العادات",
     "settings.notif_daily_reflection_desc": "إشعار لتسجيل يومياتك ومتابعة عاداتك اليومية",
     "settings.notif_due_dates_title": "مواعيد استحقاق المهام والأهداف",
@@ -2932,12 +2934,20 @@
     }
   }
 
+  // Reuse formatters within one render without retaining a stale time zone.
+  const dateFormats = new Map();
   function formatDate(date, options) {
     if (!date) return '';
     const d = (date instanceof Date) ? date : new Date(date);
     if (isNaN(d.getTime())) return String(date);
     try {
-      return new Intl.DateTimeFormat(currentLocale, options).format(d);
+      const key = currentLocale + JSON.stringify(options);
+      if (!dateFormats.has(key)) {
+        const format = new Intl.DateTimeFormat(currentLocale, options);
+        if (!dateFormats.size) Promise.resolve().then(() => dateFormats.clear());
+        dateFormats.set(key, format);
+      }
+      return dateFormats.get(key).format(d);
     } catch (e) {
       return d.toLocaleDateString();
     }
@@ -3028,7 +3038,7 @@
     // Keep accessibility settings in sync so applySettings() doesn't reset dir
     try {
       const storage = getStorage();
-      if (storage) {
+      if (shouldSave && storage) {
         const savedAccess = storage.getItem('mj_accessibility_settings');
         let parsed = savedAccess ? JSON.parse(savedAccess) : {};
         parsed.textDirection = target === 'ar' ? 'rtl' : 'ltr';

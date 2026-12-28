@@ -7,6 +7,12 @@ window.SettingsNotifications = (function() {
 
   function t(key, params) { return window.I18n ? window.I18n.t(key, params) : (key || ''); }
 
+  function setPermissionLabel(element, key) {
+    // Modal translation runs after Settings populates the permission state.
+    element.setAttribute('data-i18n', key);
+    element.textContent = t(key);
+  }
+
   function updateNotificationBadge() {
     const badge = document.getElementById('notification-permission-badge');
     const btnText = document.getElementById('btn-notification-perm-text');
@@ -20,25 +26,25 @@ window.SettingsNotifications = (function() {
     }
 
     if (perm === 'granted') {
-      badge.textContent = t('settings.notif_active');
+      setPermissionLabel(badge, 'settings.notif_active');
       badge.style.background = 'rgba(16, 185, 129, 0.12)';
       badge.style.color = '#10B981';
-      if (btnText) btnText.textContent = t('settings.notif_enabled');
+      if (btnText) setPermissionLabel(btnText, 'settings.notif_enabled');
     } else if (perm === 'denied') {
-      badge.textContent = t('settings.notif_blocked');
+      setPermissionLabel(badge, 'settings.notif_blocked');
       badge.style.background = 'rgba(239, 68, 68, 0.1)';
       badge.style.color = '#EF4444';
-      if (btnText) btnText.textContent = t('settings.notif_blocked_browser');
+      if (btnText) setPermissionLabel(btnText, 'settings.notif_blocked_browser');
     } else if (perm === 'default') {
-      badge.textContent = t('settings.notif_not_enabled');
+      setPermissionLabel(badge, 'settings.notif_not_enabled');
       badge.style.background = 'rgba(0, 0, 0, 0.06)';
       badge.style.color = 'var(--text-secondary)';
-      if (btnText) btnText.textContent = t('settings.notif_enable_btn');
+      if (btnText) setPermissionLabel(btnText, 'settings.notif_enable_btn');
     } else {
-      badge.textContent = t('settings.notif_unsupported');
+      setPermissionLabel(badge, 'settings.notif_unsupported');
       badge.style.background = 'rgba(239, 68, 68, 0.1)';
       badge.style.color = '#EF4444';
-      if (btnText) btnText.textContent = t('settings.notif_unavailable');
+      if (btnText) setPermissionLabel(btnText, 'settings.notif_unavailable');
     }
   }
 
@@ -114,6 +120,8 @@ window.SettingsNotifications = (function() {
     return 'granted';
   }
 
+  // Share audio setup only within the current synchronous burst of alerts.
+  let burstContext;
   function playNotificationSound(soundType) {
     const current = (window.Settings && typeof window.Settings.getNotificationSettings === 'function')
       ? window.Settings.getNotificationSettings()
@@ -124,7 +132,11 @@ window.SettingsNotifications = (function() {
     try {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return;
-      const ctx = new AudioCtx();
+      if (!burstContext) {
+        burstContext = new AudioCtx();
+        Promise.resolve().then(() => { burstContext = null; });
+      }
+      const ctx = burstContext;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.connect(gain);

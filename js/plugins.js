@@ -101,12 +101,12 @@ window.Plugins = (function() {
     
     // Braindump Folder
     const braindumpFolder = zip.folder("Brain_Dump");
-    const braindumps = window.MJStorage.getData('mj_braindump') || [];
+    const braindumps = window.Backup.exportableNotes();
     braindumps.forEach(b => {
       // Create a safe filename
       const title = b.title ? b.title.replace(/[^a-z0-9]/gi, '_').toLowerCase() : 'untitled';
       const date = b.createdAt ? getLocalDateStr(b.createdAt) : getLocalDateStr();
-      const filename = `${date}_${title}_${b.id.substring(0,4)}.md`;
+      const filename = window.Backup.markdownFilename(braindumpFolder, `${date}_${title}_${b.id.substring(0,4)}`);
       
       // Convert HTML back to basic Markdown (very rough conversion for now)
       let text = '';
@@ -132,7 +132,7 @@ window.Plugins = (function() {
     journals.forEach(j => {
       const title = j.title ? j.title.replace(/[^a-z0-9]/gi, '_').toLowerCase() : 'entry';
       const date = j.date;
-      const filename = `${date}_${title}.md`;
+      const filename = window.Backup.markdownFilename(journalFolder, `${date}_${title}`);
       
       let tags = j.tags ? j.tags.map(t => t.text).join(', ') : '';
       const content = `---\ndate: ${date}\nmood: ${j.mood}\ntags: [journal, ${tags}]\n---\n\n# ${j.title || 'Journal Entry'}\n\n${j.content}`;

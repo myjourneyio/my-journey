@@ -317,9 +317,14 @@ window.AINotes = (function() {
 
       if (tags && tags.length > 0 && tagsGroup && tagsVal) {
         tagsGroup.style.display = 'block';
-        tagsVal.innerHTML = tags
-          .map(t => `<span class="ai-metadata-tag-chip"><i data-lucide="tag" style="width:12px;height:12px;" aria-hidden="true"></i>#${window.escapeHTML ? window.escapeHTML(t) : t}</span>`)
-          .join('');
+        tagsVal.textContent = '';
+        tags.forEach(tag => {
+          const chip = document.createElement('span');
+          chip.className = 'ai-metadata-tag-chip';
+          chip.innerHTML = '<i data-lucide="tag" style="width:12px;height:12px;" aria-hidden="true"></i>';
+          chip.appendChild(document.createTextNode('#' + tag));
+          tagsVal.appendChild(chip);
+        });
         if (window.lucide && typeof window.lucide.createIcons === 'function') {
           window.lucide.createIcons({ root: tagsVal });
         }
@@ -476,14 +481,13 @@ window.AINotes = (function() {
     function closeDialogDOM() {
       if (modal.classList) modal.classList.remove('active');
       modal.setAttribute('aria-hidden', 'true');
-      const restoreEl = lastTriggerEl;
+      const restoreEl = lastTriggerEl || fab || mobileBtn;
       lastTriggerEl = null;
-      if (restoreEl && restoreEl !== fab && typeof restoreEl.focus === 'function') {
-        restoreEl.focus();
-      } else if (fab && typeof fab.focus === 'function') {
-        fab.focus();
-      } else if (mobileBtn && typeof mobileBtn.focus === 'function') {
-        mobileBtn.focus();
+      if (restoreEl) restoreEl.focus();
+      // The original launcher may have disappeared across the mobile breakpoint.
+      if (document.activeElement !== restoreEl) {
+        if (restoreEl === fab && mobileBtn) mobileBtn.focus();
+        else if (restoreEl !== fab && fab) fab.focus();
       }
     }
 
@@ -537,7 +541,7 @@ window.AINotes = (function() {
       const outside = !modal.contains(current);
 
       if (e.shiftKey) {
-        if (current === first || outside) {
+        if (outside || current === first || current.id === 'ask-notes-title') {
           e.preventDefault();
           last.focus();
         }

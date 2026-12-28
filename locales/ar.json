@@ -544,6 +544,7 @@
   "settings.notif_test_btn": "إرسال تنبيه تجريبي",
   "settings.notif_enable_btn": "تفعيل",
   "settings.notif_habits_goals_label": "تنبيهات العادات والأهداف",
+  "settings.notif_daily_reminder_time_aria": "وقت التذكير اليومي",
   "settings.notif_daily_reflection_title": "تذكير التأمل اليومي ومتابعة العادات",
   "settings.notif_daily_reflection_desc": "إشعار لتسجيل يومياتك ومتابعة عاداتك اليومية",
   "settings.notif_due_dates_title": "مواعيد استحقاق المهام والأهداف",

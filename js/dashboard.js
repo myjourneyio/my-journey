@@ -346,13 +346,29 @@ window.Dashboard = (function() {
       </section>`;
   }
 
-  function getGreeting() {
-    const hour = new Date().getHours();
+  function getGreeting(now) {
+    const hour = now.getHours();
     let hello = t('dashboard.greeting_evening');
     if (hour < 12) hello = t('dashboard.greeting_morning');
     else if (hour < 18) hello = t('dashboard.greeting_afternoon');
     const name = window.Auth && window.Auth.getDisplayName ? window.Auth.getDisplayName() : '';
     return name ? (hello + ', ' + name) : hello;
+  }
+
+  function dashboardDate(now) {
+    return formatDateSafe(now, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+  }
+
+  function refreshGreeting() {
+    if (!container || !container.classList.contains('active')) return;
+    const title = container.querySelector('.section-header .section-title');
+    const date = container.querySelector('.section-header p');
+    if (!title || !date) return;
+    const now = new Date();
+    const greeting = getGreeting(now);
+    const day = dashboardDate(now);
+    if (title.textContent !== greeting) title.textContent = greeting;
+    if (date.textContent !== day) date.textContent = day;
   }
 
   function render() {
@@ -504,13 +520,10 @@ window.Dashboard = (function() {
     resurfacedNotes.sort((a, b) => (a.priority || 9) - (b.priority || 9) || b.diffDays - a.diffDays);
     const finalResurfaced = resurfacedNotes.slice(0, 3);
 
-    const dateOptions = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
-    const todayStr = formatDateSafe(new Date(), dateOptions);
-
     let html = `
       <div class="section-header">
-        <h2 class="section-title" dir="auto">${window.escapeHTML(getGreeting())}</h2>
-        <p>${todayStr}</p>
+        <h2 class="section-title" dir="auto">${window.escapeHTML(getGreeting(now))}</h2>
+        <p>${dashboardDate(now)}</p>
       </div>
 
       ${starterBannerHtml()}
@@ -764,10 +777,10 @@ window.Dashboard = (function() {
     `;
     const targetContainer = container || (typeof document !== 'undefined' ? document.getElementById('section-dashboard') : null);
     if (targetContainer) targetContainer.innerHTML = html;
-    if (window.lucide) window.lucide.createIcons();
+    if (targetContainer && window.lucide) window.lucide.createIcons({ root: targetContainer });
   }
 
-  const api = { init, render };
+  const api = { init, render, refreshGreeting };
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;
   }

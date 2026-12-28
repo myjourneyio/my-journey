@@ -508,6 +508,16 @@
 }
 
 /* Tasks */
+@media (min-width: 769px) {
+  /* Add 2rem to the last row's usual margin to clear Ask My Notes. */
+  #section-tasks .task-list > .task-item:last-child {
+    margin-bottom: 3rem;
+  }
+  [data-density="compact"] #section-tasks .task-list > .task-item:last-child {
+    margin-bottom: 2.35rem !important;
+  }
+}
+
 .task-item {
   display: flex;
   flex-direction: column;
@@ -737,6 +747,21 @@ html[dir="rtl"] #event-form-panel #ev-notes:placeholder-shown {
   border: 1px solid var(--border);
   transition: transform var(--transition-fast), box-shadow var(--transition-fast);
   cursor: pointer;
+}
+@media screen {
+  @supports (contain-intrinsic-block-size: auto 5rem) {
+    .search-overlay:not(.active) #search-results { content-visibility: hidden; }
+    .task-item, .goal-card, .search-result-item {
+      content-visibility: auto;
+      contain-intrinsic-block-size: auto 5rem;
+    }
+    .goal-card { contain-intrinsic-block-size: auto 15rem; }
+  }
+  /* Skip offscreen card layout, remembering the actual height once rendered. */
+  .journal-entry {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 14rem;
+  }
 }
 .journal-entry:hover {
   transform: translateY(-2px);
@@ -1929,4 +1954,108 @@ html[dir="rtl"] #event-form-panel #ev-notes:placeholder-shown {
 @keyframes mjDetailReveal {
   from { transform: translateY(4px); }
   to { transform: translateY(0); }
+}
+
+/* Print only the mounted section. Keep content-bearing buttons (record
+   titles, summaries, statuses and habit cells) in the document flow. */
+@media print {
+  @page { margin: 14mm; }
+
+  html.mj-local-app #sidebar, body > :not(#main-content),
+  #main-content > .section:not(.active),
+  #main-content .btn, #main-content .btn-icon,
+  #main-content .section.active .filter-bar, #main-content .folder-bar-container,
+  #main-content .view-toggle-container, #main-content .quick-capture-inline-host,
+  #main-content .braindump-keep-bar, #main-content .braindump-card-actions,
+  #main-content .keep-bottom-bar, #main-content .ql-toolbar,
+  #main-content .ai-assistant-toolbar, #main-content .resurfaced-view-link,
+  #main-content .getting-started-card, #main-content .backup-sync-card,
+  #main-content [role="dialog"], #main-content [role="menu"] {
+    display: none !important;
+  }
+
+  html, body, #main-content, #main-content > .section.active {
+    margin: 0 !important;
+    padding: 0 !important;
+    width: auto !important;
+    max-width: none !important;
+    min-height: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
+    position: static !important;
+    background: white !important;
+    font-size: 12pt !important;
+  }
+
+  #main-content, #main-content * {
+    color: #111 !important;
+    -webkit-text-fill-color: currentColor !important;
+    background: transparent !important;
+    border-color: #aaa !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+    transform: none !important;
+    animation: none !important;
+    transition: none !important;
+    min-width: 0 !important;
+    max-height: none !important;
+    overflow-wrap: anywhere !important;
+    -webkit-line-clamp: unset !important;
+  }
+
+  #main-content .section-header, #main-content .card,
+  #main-content .braindump-content, #main-content .quill-content,
+  #main-content .task-list, #main-content .mobile-group-items,
+  #main-content .habit-grid-container, #main-content .dashboard-swipe-row {
+    position: static !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  #main-content .section.active .card-grid, #main-content .section.active .dashboard-split-grid,
+  #main-content .section.active .dashboard-swipe-row, #main-content .section.active .resurfaced-grid,
+  #main-content .section.active .braindump-grid, #main-content .section.active .braindump-masonry-col,
+  #main-content .section.active .task-list, #main-content .section.active .braindump-content {
+    display: block !important;
+    overflow: visible !important;
+  }
+
+  #main-content .card {
+    width: 100% !important;
+    max-width: 100% !important;
+    padding: 8pt !important;
+    margin: 0 0 8pt !important;
+    break-inside: avoid;
+  }
+
+  #main-content h2, #main-content h3 { break-after: avoid; }
+  #main-content .tag, #main-content .status-badge { font-size: 10pt !important; }
+  #main-content img { max-width: 100% !important; height: auto !important; }
+  #main-content .calendar-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2pt; }
+  #main-content .calendar-day { padding: 2pt !important; min-height: 30pt !important; }
+  #main-content .calendar-day.today { border: 2px solid #111 !important; }
+
+  /* Fit all 25 weeks and their weekday labels without a horizontal scrollport. */
+  #main-content .habit-grid-container { gap: 4pt !important; }
+  #main-content .habit-grid-container > div {
+    grid-template-rows: repeat(7, 12pt) !important;
+    gap: 1pt !important;
+  }
+  #main-content .habit-grid-container > div:last-child {
+    flex: 1;
+    grid-auto-columns: minmax(0, 1fr) !important;
+  }
+  #main-content .habit-cell {
+    width: 100% !important;
+    height: 12pt !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    border: 1px solid #aaa !important;
+  }
+  #main-content .habit-cell.completed, #main-content .event-dot,
+  #main-content .progress-fill {
+    background: #222 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
 }

@@ -52,6 +52,7 @@ window.Search = (function() {
   let currentSearch = null;
   let renderedSearch = null;
   let pendingNoteOpen = null;
+  let pendingInitialFocus = null;
   let activeFilter = 'all';
   let activeResultsFlat = [];
   let selectedResultIndex = -1;
@@ -122,6 +123,13 @@ window.Search = (function() {
     searchInput.placeholder = text;
   }
 
+  function isSearchCovered() {
+    const app = window.App;
+    if (!app || typeof app.getLayers !== 'function') return false;
+    const layers = app.getLayers();
+    return layers.length > 0 && layers[layers.length - 1].id !== 'search';
+  }
+
   function init() {
     const searchBtn = document.getElementById('search-btn');
     const mobileSearchBtn = document.getElementById('mobile-search-btn');
@@ -136,14 +144,26 @@ window.Search = (function() {
       window.addEventListener('resize', resizeListener);
     }
 
-    if (searchBtn) searchBtn.addEventListener('click', () => open());
-    if (mobileSearchBtn) mobileSearchBtn.addEventListener('click', () => open());
+    [searchBtn, mobileSearchBtn].forEach(opener => {
+      if (!opener) return;
+      opener.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' || !e.repeat || e.defaultPrevented || e.isComposing || e.keyCode === 229 ||
+            e.target !== opener || document.activeElement !== opener) return;
+        // Closing Search can restore focus here before Enter is released.
+        e.preventDefault();
+      });
+      opener.addEventListener('click', () => open({ focusImmediately: true }));
+    });
     if (searchClose) {
       searchClose.addEventListener('click', () => close());
       searchClose.addEventListener('focusin', clearSelection);
     }
 
     if (searchOverlay) {
+      // Keep the overlay focused until closeDOM can restore its opener.
+      searchOverlay.addEventListener('mousedown', (e) => {
+        if (e.target === searchOverlay) e.preventDefault();
+      });
       searchOverlay.addEventListener('click', (e) => {
         if (e.target === searchOverlay) close();
       });
@@ -169,7 +189,7 @@ window.Search = (function() {
           : [];
         // The drawer can be replaced by Search; other layers keep their keyboard context.
         if (currentLayers.some(layer => layer.id !== 'drawer')) return;
-        open();
+        open({ focusImmediately: true });
       }
 
       // Handle keyboard navigation when search overlay is open
@@ -313,7 +333,7 @@ window.Search = (function() {
           <p style="margin: 4px 0 0 0; font-size: 0.8rem; opacity: 0.8;">${t('search.universal_desc', 'Instantly find notes, habits, goals, projects, tasks, and journals across your workspace.')}</p>
         </div>
       `;
-      if (window.lucide) window.lucide.createIcons();
+      if (window.lucide) window.lucide.createIcons({ root: searchResults });
     }
   }
 
@@ -393,7 +413,32 @@ window.Search = (function() {
     restoreWhenVisible();
   }
 
-  function open() {
+  function cancelInitialFocus() {
+    if (!pendingInitialFocus) return;
+    clearTimeout(pendingInitialFocus.timer);
+    pendingInitialFocus = null;
+  }
+
+  function scheduleInitialFocus(overlay, input, app) {
+    cancelInitialFocus();
+    const opening = { target: document.activeElement, timer: null };
+    pendingInitialFocus = opening;
+    opening.timer = setTimeout(() => {
+      if (pendingInitialFocus !== opening) return;
+      pendingInitialFocus = null;
+      if (!overlay.classList.contains('active') || !isNodeInDocument(input)) return;
+      if (app && typeof app.getLayers === 'function') {
+        const layers = app.getLayers();
+        if (!layers.length || layers[layers.length - 1].id !== 'search') return;
+      }
+      const active = document.activeElement;
+      if (active === input || (active && typeof overlay.contains === 'function' && overlay.contains(active))) return;
+      if (active !== opening.target && active !== document.body && active !== document.documentElement) return;
+      input.focus();
+    }, 50);
+  }
+
+  function open({ focusImmediately = false } = {}) {
     cancelPendingNoteOpen();
     if (cancelDrawerReturn) cancelDrawerReturn();
     const searchOverlay = document.getElementById('search-overlay');
@@ -422,7 +467,10 @@ window.Search = (function() {
     }
     if (searchInput) {
       searchInput.value = '';
-      setTimeout(() => searchInput.focus(), 50);
+      if (searchOverlay && focusImmediately && !isSearchCovered()) searchInput.focus();
+      if (searchOverlay && document.activeElement !== searchInput) {
+        scheduleInitialFocus(searchOverlay, searchInput, app);
+      }
     }
     renderInitialHint();
     activeFilter = 'all';
@@ -562,9 +610,29 @@ window.Search = (function() {
     return ['great', 'good', 'okay', 'bad', 'awful'].includes(mood) ? t(`journal.mood_${mood}`, mood) : (mood || '');
   }
 
+  const tashkeel = /[\u064b-\u065f\u0670]/g;
+
+  function keywordText(text) {
+    return text.replace(tashkeel, '').toLowerCase();
+  }
+
+  // Map keyword offsets back to the original spelling, keeping trailing marks
+  // with their letter. Semantic snippets still use their literal string query.
+  function displayMatch(text, query) {
+    const literal = typeof query === 'string';
+    const term = literal ? query : query.term;
+    const plain = literal ? text : text.replace(tashkeel, '');
+    if (plain === text) return { term, plain, offset: i => i };
+    const offsets = [];
+    for (let i = 0; i < text.length; i++) {
+      if (text[i] === plain[offsets.length]) offsets.push(i);
+    }
+    return { term, plain, offset: i => i < offsets.length ? offsets[i] : text.length };
+  }
+
   function findDisplayedJournalTag(tags, lowerQuery) {
     if (!Array.isArray(tags) || lowerQuery.length < 2 || lowerQuery[0] !== '#') return '';
-    return tags.find(tag => typeof tag === 'string' && '#' + tag.toLowerCase() === lowerQuery) || '';
+    return tags.find(tag => typeof tag === 'string' && '#' + keywordText(tag) === lowerQuery) || '';
   }
 
   function isRichSearchNote(item) {
@@ -601,10 +669,15 @@ window.Search = (function() {
     if (!text) return '';
     if (!query) return escapeHTML(text);
 
-    const regex = new RegExp(`(${query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi');
-    const parts = text.split(regex);
+    const { term, plain, offset } = displayMatch(text, query);
+    const regex = new RegExp(`(${term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi');
+    const parts = plain.split(regex);
+    let pos = 0;
 
-    return parts.map((part, i) => {
+    return parts.map((piece, i) => {
+      const start = i === 0 ? 0 : offset(pos);
+      pos += piece.length;
+      const part = text.slice(start, offset(pos));
       if (i % 2 === 1) {
         return `<mark style="background: var(--accent-subtle); color: var(--accent-primary); font-weight: 700; padding: 1px 3px; border-radius: 2px;">${escapeHTML(part)}</mark>`;
       } else {
@@ -635,8 +708,8 @@ window.Search = (function() {
   }
 
   function matchesGoalOptionalDetail(item, lowerQuery) {
-    const pitfalls = goalDetailText(item.pitfalls).toLowerCase();
-    const milestones = goalMilestoneLabels(item).join(' ').toLowerCase();
+    const pitfalls = keywordText(goalDetailText(item.pitfalls));
+    const milestones = keywordText(goalMilestoneLabels(item).join(' '));
     return pitfalls.includes(lowerQuery) || milestones.includes(lowerQuery);
   }
 
@@ -644,14 +717,14 @@ window.Search = (function() {
     const description = goalDetailText(item.description);
     const pitfalls = goalDetailText(item.pitfalls);
     const fallback = description || pitfalls;
-    if ((item.title || '').toLowerCase().includes(lowerQuery)) return fallback;
-    const matchingDetail = [description, pitfalls].find(text => text.toLowerCase().includes(lowerQuery));
-    return matchingDetail || goalMilestoneLabels(item).find(text => text.toLowerCase().includes(lowerQuery)) || fallback;
+    if (keywordText(item.title || '').includes(lowerQuery)) return fallback;
+    const matchingDetail = [description, pitfalls].find(text => keywordText(text).includes(lowerQuery));
+    return matchingDetail || goalMilestoneLabels(item).find(text => keywordText(text).includes(lowerQuery)) || fallback;
   }
 
   function checklistSnippet(item, lowerQuery, fallback) {
     if (item.type !== 'checklist' || !Array.isArray(item.items) || item.items.length === 0) return fallback;
-    const matchingItem = item.items.find(it => (it.text || '').toLowerCase().includes(lowerQuery));
+    const matchingItem = item.items.find(it => keywordText(it.text || '').includes(lowerQuery));
     return matchingItem ? matchingItem.text : item.items.map(it => it.text).join(' ');
   }
 
@@ -663,14 +736,13 @@ window.Search = (function() {
     if (!clean) return '';
     if (!query) return escapeHTML(openingSnippet(clean));
 
-    const lower = clean.toLowerCase();
-    const qLower = query.toLowerCase();
-    const idx = lower.indexOf(qLower);
+    const { term, plain, offset } = displayMatch(clean, query);
+    const idx = plain.toLowerCase().indexOf(term.toLowerCase());
 
     let snippet = clean;
     if (idx > -1) {
-      let start = Math.max(0, idx - 45);
-      let end = Math.min(clean.length, idx + query.length + 95);
+      let start = Math.max(0, offset(idx) - 45);
+      let end = Math.min(clean.length, offset(idx + term.length) + 95);
       if (splitsSurrogatePair(clean, start)) start--;
       if (splitsSurrogatePair(clean, end)) end++;
       snippet = (start > 0 ? '... ' : '') + clean.substring(start, end) + (end < clean.length ? ' ...' : '');
@@ -685,9 +757,9 @@ window.Search = (function() {
    * Universal search engine executing across all data collections.
    */
   function search(query) {
-    if (!query || !query.trim()) return { groups: [], counts: {} };
+    const lowerQuery = keywordText(query || '').trim();
+    if (!lowerQuery) return { groups: [], counts: {} };
 
-    const lowerQuery = query.toLowerCase().trim();
     const allData = window.MJStorage.getAllItems ? window.MJStorage.getAllItems() : {};
 
     const braindump = allData.braindump || [];
@@ -699,29 +771,29 @@ window.Search = (function() {
 
     // 1. BrainDump Notes
     const noteMatches = braindump.filter(item => {
-      const t = (item.title || '').toLowerCase();
-      const txt = stripHtml(item.text || '', isRichSearchNote(item)).toLowerCase();
-      const folder = (item.folder || '').toLowerCase();
-      const tags = (item.tags || []).join(' ').toLowerCase();
-      const itemTexts = (Array.isArray(item.items) ? item.items.map(it => (it.text || '').toLowerCase()).join(' ') : '');
+      const t = keywordText(item.title || '');
+      const txt = keywordText(stripHtml(item.text || '', isRichSearchNote(item)));
+      const folder = keywordText(item.folder || '');
+      const tags = keywordText((item.tags || []).join(' '));
+      const itemTexts = (Array.isArray(item.items) ? item.items.map(it => keywordText(it.text || '')).join(' ') : '');
       return t.includes(lowerQuery) || txt.includes(lowerQuery) || folder.includes(lowerQuery) ||
-        noteFolderLabel(item.folder).toLowerCase().includes(lowerQuery) || tags.includes(lowerQuery) || itemTexts.includes(lowerQuery);
+        keywordText(noteFolderLabel(item.folder)).includes(lowerQuery) || tags.includes(lowerQuery) || itemTexts.includes(lowerQuery);
     });
 
     // 2. Habits
     const habitMatches = habits.filter(item => {
-      const name = (item.name || '').toLowerCase();
+      const name = keywordText(item.name || '');
       const streak = item.streak ? item.streak.toString() : '';
       return name.includes(lowerQuery) || streak.includes(lowerQuery);
     });
 
     // 3. Goals
     const goalMatches = goals.filter(item => {
-      const t = (item.title || '').toLowerCase();
-      const desc = goalDetailText(item.description).toLowerCase();
-      const cat = (item.category || '').toLowerCase();
+      const t = keywordText(item.title || '');
+      const desc = keywordText(goalDetailText(item.description));
+      const cat = keywordText(item.category || '');
       return t.includes(lowerQuery) || desc.includes(lowerQuery) || cat.includes(lowerQuery) ||
-        goalCategoryLabel(item.category).toLowerCase().includes(lowerQuery) || matchesGoalOptionalDetail(item, lowerQuery);
+        keywordText(goalCategoryLabel(item.category)).includes(lowerQuery) || matchesGoalOptionalDetail(item, lowerQuery);
     });
 
     // 4. Projects (Cross-entity aggregation of project goals, notes, and tasks)
@@ -729,11 +801,11 @@ window.Search = (function() {
     goals.forEach(item => {
       const cat = (item.category || '').toLowerCase();
       const titleLower = (item.title || '').toLowerCase();
-      const desc = goalDetailText(item.description).toLowerCase();
+      const desc = keywordText(goalDetailText(item.description));
       const isProject = cat.includes('project') || titleLower.includes('project') || goalDetailText(item.pitfalls);
       const localizedCategory = goalCategoryLabel(item.category);
-      if (isProject && (titleLower.includes(lowerQuery) || desc.includes(lowerQuery) || cat.includes(lowerQuery) ||
-                        localizedCategory.toLowerCase().includes(lowerQuery) || matchesGoalOptionalDetail(item, lowerQuery))) {
+      if (isProject && (keywordText(titleLower).includes(lowerQuery) || desc.includes(lowerQuery) || keywordText(cat).includes(lowerQuery) ||
+                        keywordText(localizedCategory).includes(lowerQuery) || matchesGoalOptionalDetail(item, lowerQuery))) {
         projectMatches.push({
           ...item,
           projectSource: 'goal',
@@ -744,8 +816,8 @@ window.Search = (function() {
 
     braindump.forEach(item => {
       const folder = (item.folder || '').toLowerCase();
-      const titleLower = (item.title || '').toLowerCase();
-      const txt = stripHtml(item.text || '', isRichSearchNote(item)).toLowerCase();
+      const titleLower = keywordText(item.title || '');
+      const txt = keywordText(stripHtml(item.text || '', isRichSearchNote(item)));
       const isProjectNote = folder.includes('project') || (item.tags || []).some(tg => tg.toLowerCase().includes('project'));
       if (isProjectNote && (titleLower.includes(lowerQuery) || txt.includes(lowerQuery))) {
         projectMatches.push({
@@ -758,34 +830,34 @@ window.Search = (function() {
 
     // 5. Tasks
     const taskMatches = tasks.filter(item => {
-      const t = (item.title || '').toLowerCase();
-      const desc = (item.description || '').toLowerCase();
-      const cat = (item.category || '').toLowerCase();
-      const prio = (item.priority || '').toLowerCase();
+      const t = keywordText(item.title || '');
+      const desc = keywordText(item.description || '');
+      const cat = keywordText(item.category || '');
+      const prio = keywordText(item.priority || '');
       const categoryLabel = item.category && window.Tasks && typeof window.Tasks.getCategoryLabel === 'function'
-        ? window.Tasks.getCategoryLabel(item.category).toLowerCase() : '';
+        ? keywordText(window.Tasks.getCategoryLabel(item.category)) : '';
       return t.includes(lowerQuery) || desc.includes(lowerQuery) || cat.includes(lowerQuery) ||
         categoryLabel.includes(lowerQuery) || prio.includes(lowerQuery) ||
-        taskPriorityLabel(item.priority).toLowerCase().includes(lowerQuery);
+        keywordText(taskPriorityLabel(item.priority)).includes(lowerQuery);
     });
 
     // 6. Journal Entries
     const journalMatches = journal.filter(item => {
-      const t = (item.title || '').toLowerCase();
-      const content = (item.content || '').toLowerCase();
-      const tags = (item.tags || []).join(' ').toLowerCase();
-      const mood = (item.mood || '').toLowerCase();
+      const t = keywordText(item.title || '');
+      const content = keywordText(item.content || '');
+      const tags = keywordText((item.tags || []).join(' '));
+      const mood = keywordText(item.mood || '');
       return t.includes(lowerQuery) || content.includes(lowerQuery) || tags.includes(lowerQuery) ||
         Boolean(findDisplayedJournalTag(item.tags, lowerQuery)) || mood.includes(lowerQuery) ||
-        journalMoodLabel(item.mood).toLowerCase().includes(lowerQuery);
+        keywordText(journalMoodLabel(item.mood)).includes(lowerQuery);
     });
 
     // 7. Calendar Events
     const eventMatches = events.filter(item => {
-      const t = (item.title || '').toLowerCase();
-      const notes = (item.notes || '').toLowerCase();
-      const type = (item.type || '').toLowerCase();
-      const typeLabel = calendarTypeLabel(item.type).toLowerCase();
+      const t = keywordText(item.title || '');
+      const notes = keywordText(item.notes || '');
+      const type = keywordText(item.type || '');
+      const typeLabel = keywordText(calendarTypeLabel(item.type));
       return t.includes(lowerQuery) || notes.includes(lowerQuery) || type.includes(lowerQuery) || typeLabel.includes(lowerQuery);
     });
 
@@ -982,7 +1054,7 @@ window.Search = (function() {
           <p style="margin: 0; font-size: 0.9rem;">${t('search.ai_progress', 'Neural semantic search in progress...')}</p>
         </div>
       `;
-      if (window.lucide) window.lucide.createIcons();
+      if (window.lucide) window.lucide.createIcons({ root: searchResults });
       let aiItems = [];
       try {
         aiItems = await window.AISearch.search(query);
@@ -1013,7 +1085,7 @@ window.Search = (function() {
           <p style="margin: 4px 0 0 0; font-size: 0.8rem;">${t('search.no_results_desc', 'No results found for "{query}" in {filter}.', { query: escapeHTML(query), filter: filterLabel })}</p>
         </div>
       `;
-      if (window.lucide) window.lucide.createIcons();
+      if (window.lucide) window.lucide.createIcons({ root: searchResults });
       activeResultsFlat = [];
       selectedResultIndex = -1;
       return;
@@ -1022,8 +1094,8 @@ window.Search = (function() {
     activeResultsFlat = [];
     let html = '';
 
-    const keywordQuery = query.trim();
-    const lowerQuery = keywordQuery.toLowerCase();
+    const keywordQuery = { term: query.replace(tashkeel, '').trim() };
+    const lowerQuery = keywordQuery.term.toLowerCase();
     groups.forEach(group => {
       const matchCountLabel = group.items.length === 1 ? t('search.match_singular', 'match') : t('search.match_plural', 'matches');
       html += `
@@ -1070,9 +1142,9 @@ window.Search = (function() {
         } else if (group.key === 'journal') {
           titleRaw = item.title || t('search.journal_entry', 'Journal Entry');
           snippetRaw = item.content || '';
-          if (!(item.title || '').toLowerCase().includes(lowerQuery) && !snippetRaw.toLowerCase().includes(lowerQuery)) {
+          if (!keywordText(item.title || '').includes(lowerQuery) && !keywordText(snippetRaw).includes(lowerQuery)) {
             const matchingTag = findDisplayedJournalTag(item.tags, lowerQuery) ||
-              (item.tags || []).find(tag => typeof tag === 'string' && tag.toLowerCase().includes(lowerQuery));
+              (item.tags || []).find(tag => typeof tag === 'string' && keywordText(tag).includes(lowerQuery));
             if (matchingTag) snippetRaw = '#' + matchingTag;
           }
           if (item.mood) {
@@ -1116,7 +1188,8 @@ window.Search = (function() {
     });
 
     searchResults.innerHTML = html;
-    if (window.lucide) window.lucide.createIcons();
+    if (window.App && window.App.renderListIcons) window.App.renderListIcons(searchResults);
+    else if (window.lucide) window.lucide.createIcons({ root: searchResults });
     selectedResultIndex = -1;
     bindResultCardInteractions(searchResults, request);
   }
@@ -1219,7 +1292,8 @@ window.Search = (function() {
     `;
 
     searchResults.innerHTML = html;
-    if (window.lucide) window.lucide.createIcons();
+    if (window.App && window.App.renderListIcons) window.App.renderListIcons(searchResults);
+    else if (window.lucide) window.lucide.createIcons({ root: searchResults });
     selectedResultIndex = -1;
     bindResultCardInteractions(searchResults, request);
   }

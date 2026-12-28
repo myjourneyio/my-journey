@@ -272,7 +272,7 @@ window.AIProvider = (function() {
     settings.mode = 'local';
     settings.allowRemote = false;
     settings.autoMetadata = false;
-    localStorage.removeItem(SETTINGS_KEY);
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
     localStorage.removeItem('mj_ai_remote_consent');
     syncUIFromSettings();
     if (window.App && window.App.showToast) {
@@ -1542,6 +1542,12 @@ window.AIProvider = (function() {
     autoTag: (text) => dispatchRequest('autotag', text),
     askNotes: (text) => dispatchRequest('asknotes', text),
     getSettings: () => settings,
+    revokeRemoteConsent() {
+      settings.allowRemote = false;
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+      const toggle = document.getElementById('ai-allow-remote');
+      if (toggle) toggle.checked = false;
+    },
     CURRENT_CONSENT_VERSION,
     getConsentVersion: () => CURRENT_CONSENT_VERSION,
     setConfirmHandler,

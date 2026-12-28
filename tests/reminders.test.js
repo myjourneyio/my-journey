@@ -807,3 +807,71 @@ test('Reminder classification uses Calendar legacy local keys and respects dedup
   assert.equal(task.dueDate, `${today}T18:00:00`);
   assert.equal(goal.deadline, `${tomorrow}T18:00:00`);
 });
+
+test('Keyboard completion can restore the Reminder heading without taking newer focus', () => {
+  const env = setupTestEnv();
+  const { document, window } = env.sandbox;
+  const modal = document.getElementById('modal-today-reminders');
+  document.body = {};
+  const newerFocus = {};
+  const heading = { focus() { document.activeElement = heading; } };
+  let click;
+  let focusedAfterRender;
+  let present;
+  const action = { dataset: { taskId: 'focus-task' }, closest(selector) {
+    return selector === '.btn-quick-check-task' ? this : null;
+  } };
+  const body = { contains: () => present, set innerHTML(value) {
+    document.activeElement = focusedAfterRender;
+    present = false;
+  } };
+  modal.classList.contains = name => name === 'active';
+  modal.contains = node => node === action && present;
+  modal.querySelector = selector => ({ '#today-reminders-body': body, '#reminders-modal-title': heading })[selector];
+  modal.addEventListener = (type, handler) => { if (type === 'click') click = handler; };
+  env.Reminders.init();
+  try {
+    function complete({ detail = 0, active = action, after = document.body, layer = modal.id } = {}) {
+      env.collections.mj_tasks = [{ id: 'focus-task', status: 'todo', title: 'Complete', dueDate: getLocalTodayStr() }];
+      focusedAfterRender = after;
+      present = true;
+      document.activeElement = active;
+      window.App.getLayers = () => [{ id: layer }];
+      click({ target: action, detail, isTrusted: true });
+      assert.equal(env.collections.mj_tasks[0].status, 'done');
+      return document.activeElement;
+    }
+    assert.equal(complete(), heading);
+    assert.equal(complete({ detail: 1 }), document.body);
+    assert.equal(complete({ active: newerFocus, after: newerFocus }), newerFocus);
+    assert.equal(complete({ after: newerFocus }), newerFocus);
+    assert.equal(complete({ layer: 'modal-settings' }), document.body);
+  } finally {
+    env.Reminders._resetForTest();
+  }
+});
+
+test('Streak preference checks consecutive local entries ending yesterday once', () => {
+  const env = setupTestEnv();
+  env.sandbox.Date = class extends Date {
+    constructor(...args) { super(...(args.length ? args : [2026, 3, 3, 19])); }
+  };
+  let enabled = false;
+  env.sandbox.window.Settings.getNotificationSettings = () => ({
+    dailyReminder: false, streakReminders: enabled, sound: 'mute'
+  });
+  const entries = { '2026-04-01': true, '2026-04-02': true };
+  env.collections.mj_habits = [
+    { id: 'QA-run', entries },
+    { id: 'QA-gap', entries: { '2026-04-01': true }, streak: 3 },
+    { id: 'QA-done', entries: { ...entries, '2026-04-03': true } }
+  ];
+  env.Reminders.checkAllReminders();
+  assert.equal(env.toasts.length, 0);
+  enabled = true;
+  env.Reminders.checkAllReminders();
+  env.Reminders.checkAllReminders();
+  assert.equal(env.toasts.length, 1);
+  assert.deepEqual(Object.keys(JSON.parse(env.localStorageData.mj_notified_reminders)),
+    ['streak-protect-QA-run-2026-04-03']);
+});

@@ -102,7 +102,32 @@ window.Tasks = (function() {
     filterRevision++;
   }
   let currentSort = 'dueDate'; // dueDate, priority, createdAt
-  let editingId = null;
+  let edit = null;
+
+  function beginEdit(id, pencil) {
+    const task = id && window.MJStorage.getItem('mj_tasks', id);
+    if (!task) return null;
+    // The cache returns live records. Also retain the original values for in-place changes.
+    const live = window.MJStorage.getData('mj_tasks').includes(task);
+    edit = { id, pencil, record: live ? task : null, base: JSON.stringify(task) };
+    return edit;
+  }
+
+  function currentEditTarget() {
+    const task = window.MJStorage.getItem('mj_tasks', edit.id);
+    if (!task || (edit.record && task !== edit.record) || JSON.stringify(task) !== edit.base) return null;
+    return task;
+  }
+
+  function discardTaskEdit() {
+    if (!edit) return;
+    edit = null;
+    container.textContent = '';
+    // Workspace replacements call this before swapping the collections.
+    Promise.resolve().then(() => {
+      if (!container.firstChild && container.classList.contains('active')) render();
+    });
+  }
 
   const DEFAULT_GROUP_EXPANDED = {
     'group-tasks-today': true,
@@ -409,6 +434,10 @@ window.Tasks = (function() {
   function saveTaskFromForm(keyboardSave) {
     if (!container) return;
     const titleEl = container.querySelector('#task-title');
+    // A second Save during the close transition must never become an Add.
+    if (titleEl && titleEl.hasAttribute('data-initial-task-value') && !edit) return;
+    if (edit && !currentEditTarget()) return discardTaskEdit();
+    const editingId = edit && edit.id;
     const title = titleEl ? titleEl.value.trim() : '';
     const descEl = container.querySelector('#task-desc');
     const description = descEl ? descEl.value.trim() : '';
@@ -450,7 +479,7 @@ window.Tasks = (function() {
     }
     const cancel = keyboardSave && container.querySelector('#cancel-task');
     const returnId = editingId && cancel && cancel._returnToTask === editingId ? editingId : null;
-    editingId = null;
+    edit = null;
     if (!returnId) {
       withTransition(render);
       return;
@@ -483,7 +512,7 @@ window.Tasks = (function() {
         return;
       }
     }
-    editingId = null;
+    edit = null;
     withTransition(renderForm);
   }
 
@@ -528,6 +557,7 @@ window.Tasks = (function() {
       }
       const cancelTask = e.target.closest('#cancel-task');
       if (cancelTask) {
+        edit = null;
         if (e.detail === 0 && document.activeElement === cancelTask && cancelTask._returnToTask) {
           withTransition(() => {
             const returnId = document.activeElement === cancelTask &&
@@ -562,18 +592,15 @@ window.Tasks = (function() {
       if (editBtn) {
         e.stopPropagation();
         const originId = e.target.closest('.task-item').dataset.id;
-        editingId = originId;
-        const renderPencilForm = () => {
-          renderForm();
-          const cancel = container.querySelector('#cancel-task');
-          if (cancel && editingId === originId) cancel._returnToTask = originId;
-        };
+        const target = beginEdit(originId, true);
+        if (!target) return;
         if (e.detail === 0 && document.activeElement === editBtn) {
           withTransition(() => {
             const focusHeading = document.activeElement === editBtn &&
               container.classList.contains('active') && container.contains(editBtn);
-            renderPencilForm();
-            if (focusHeading) {
+            if (edit !== target) return;
+            renderForm();
+            if (focusHeading && edit === target) {
               const heading = container.querySelector('.section-header h2.section-title');
               if (heading) {
                 heading.setAttribute('tabindex', '-1');
@@ -584,8 +611,9 @@ window.Tasks = (function() {
         } else {
           const pointer = e.detail > 0;
           withTransition(() => {
-            renderPencilForm();
-            if (!pointer || !isMobileLayout() || editingId !== originId ||
+            if (edit !== target) return;
+            renderForm();
+            if (!pointer || !isMobileLayout() || edit !== target ||
                 !container.classList.contains('active')) return;
             const title = container.querySelector('#task-title');
             const header = document.getElementById('mobile-header');
@@ -687,19 +715,21 @@ window.Tasks = (function() {
         if (e.preventDefault) e.preventDefault();
         const taskCard = e.target;
         if (!toggleTaskDetails(taskCard)) {
-          editingId = taskCard.dataset.id;
-          withTransition(renderForm);
+          const target = beginEdit(taskCard.dataset.id, false);
+          if (target) withTransition(() => { if (edit === target) renderForm(); });
         }
       }
     });
   }
 
-  function renderForm() {
+  function renderForm(values) {
     if (!container) return;
     syncGroupStateFromDom();
     pendingCheckboxFocus = null;
-    let task = editingId ? window.MJStorage.getItem('mj_tasks', editingId) : { title: '', description: '', category: '', dueDate: '', priority: 'medium' };
+    const editingId = edit && edit.id;
+    const task = edit ? currentEditTarget() : { title: '', description: '', category: '', dueDate: '', priority: 'medium' };
     
+    if (!task) return discardTaskEdit();
     const safeTitle = window.escapeHTML(task.title || '');
     const safeDesc = window.escapeHTML(task.description || '');
     const safeCat = window.escapeHTML(task.category || '');
@@ -738,7 +768,9 @@ window.Tasks = (function() {
       titleInput.value = task.title || '';
       if (typeof titleInput.addEventListener === 'function') {
         titleInput.addEventListener('keydown', function(e) {
-          if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) {
+          if (container.querySelector('#task-title') !== titleInput) return;
+          if (e.key === 'Enter' && !e.defaultPrevented && !e.isComposing && e.keyCode !== 229 &&
+              !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
             if (typeof e.preventDefault === 'function') e.preventDefault();
             if (e.isTrusted && editingId && document.activeElement === titleInput &&
                 container.classList.contains('active') && container.contains(titleInput)) {
@@ -785,14 +817,45 @@ window.Tasks = (function() {
     if (dueInput) dueInput.value = editorDueDay;
 
     enhanceSelects();
-    if (editingId) {
-      recordInitialTaskValues([titleInput, descInput, catInput, dueInput, container.querySelector('#task-priority')]);
+    if (edit) {
+      const priority = container.querySelector('#task-priority');
+      edit.controls = [titleInput, descInput, catInput, dueInput, priority];
+      recordInitialTaskValues(edit.controls);
+      if (values) {
+        edit.controls.forEach((control, i) => { control.value = values[i]; });
+        if (window.ThemedSelect && window.ThemedSelect.sync) window.ThemedSelect.sync(priority);
+      }
+      if (edit.pencil) container.querySelector('#cancel-task')._returnToTask = editingId;
     }
     if (window.lucide) window.lucide.createIcons();
   }
 
-  function render() {
+  let renderedDay;
+
+  function refreshDesktopOverdue() {
+    if (!container || !container.classList.contains('active') || isMobileLayout()) return;
+    const today = getLocalDateStr();
+    if (today === renderedDay) return;
+    const list = container.querySelector('.task-list');
+    // A grouped list needs an atomic regroup, even during a layout transition.
+    if (!list || list.querySelector('.mobile-group-items')) return;
+    list.querySelectorAll('[data-task-due]').forEach(tag => {
+      const overdue = getTaskDueDay(tag.dataset.taskDue) < today;
+      if (tag.classList.contains('text-danger') === overdue) return;
+      tag.classList.toggle('text-danger', overdue);
+      tag.style.color = overdue ? 'var(--priority-high)' : '';
+      tag.style.fontWeight = overdue ? 'bold' : '';
+      tag.closest('.task-item').style.background = overdue ? 'rgba(255,82,82,0.05)' : '';
+    });
+    renderedDay = today;
+  }
+
+  function render(options = {}) {
     if (!container) return;
+    if (edit && edit.controls && edit.controls.some(taskValueChanged)) {
+      return renderForm(edit.controls.map(control => control.value));
+    }
+    edit = null;
     const keyboardOwnedFocus = pendingCheckboxFocus && pendingCheckboxFocus.keyboard &&
       isMobileLayout() && container.classList.contains('active') &&
       document.activeElement === pendingCheckboxFocus.origin;
@@ -828,6 +891,7 @@ window.Tasks = (function() {
     });
 
     const todayStr = getLocalDateStr();
+    renderedDay = todayStr;
 
     let html = `
       <div class="section-header secondary-options-header">
@@ -869,6 +933,7 @@ window.Tasks = (function() {
         ${(() => {
           function renderTask(taskItem) {
             const dueDay = getTaskDueDay(taskItem.dueDate);
+            const dueAttr = dueDay && taskItem.status !== 'done' ? ` data-task-due="${window.escapeHTML(taskItem.dueDate)}"` : '';
             const isOverdue = dueDay && dueDay < todayStr && taskItem.status !== 'done';
             const priorityColor = taskItem.priority === 'high' ? 'var(--priority-high)' : taskItem.priority === 'medium' ? 'var(--priority-medium)' : 'var(--priority-low)';
             const taskAriaLabel = window.escapeHTML(t('cards.open_task', 'Task: {title}', { title: taskItem.title || '' }));
@@ -891,7 +956,7 @@ window.Tasks = (function() {
                   <span data-task-title style="font-weight: 500; font-size: 1.1rem; ${taskItem.status === 'done' ? 'text-decoration: line-through; opacity: 0.6;' : ''}" dir="auto">${window.escapeHTML(taskItem.title)}</span>
                   ${sampleBadgeHtml(taskItem)}
                   ${categoryLabel ? `<span class="tag task-category-tag" style="background: var(--bg-tertiary); padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.8rem;" dir="auto">${window.escapeHTML(categoryLabel)}</span>` : ''}
-                  ${taskItem.dueDate ? `<span class="tag ${isOverdue ? 'text-danger' : ''}" style="background: var(--bg-tertiary); padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.8rem; ${isOverdue ? 'color: var(--priority-high); font-weight: bold;' : ''}"><i data-lucide="calendar" style="width:12px;height:12px;"></i> <bdi dir="auto">${window.escapeHTML(getDueDateLabel(taskItem.dueDate))}</bdi></span>` : ''}
+                  ${taskItem.dueDate ? `<span${dueAttr} class="tag ${isOverdue ? 'text-danger' : ''}" style="background: var(--bg-tertiary); padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.8rem; ${isOverdue ? 'color: var(--priority-high); font-weight: bold;' : ''}"><i data-lucide="calendar" style="width:12px;height:12px;"></i> <bdi dir="auto">${window.escapeHTML(getDueDateLabel(taskItem.dueDate))}</bdi></span>` : ''}
                   <button type="button" aria-label="${statusAriaLabel}" class="status-badge ${window.escapeHTML(taskItem.status)}" style="line-height: inherit; background: var(--bg-tertiary); padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.8rem; text-transform: capitalize; cursor: pointer; user-select: none;">${window.escapeHTML(statusLabel)}</button>
                 </div>
                 <div style="display: flex; gap: 0.5rem; margin-inline-start: 1rem;">
@@ -971,7 +1036,8 @@ window.Tasks = (function() {
       window.QuickCapture.initInline(container, 'task');
     }
     enhanceSelects();
-    if (window.lucide) window.lucide.createIcons();
+    if (window.App && window.App.renderListIcons) window.App.renderListIcons(container);
+    else if (window.lucide) window.lucide.createIcons({ root: container });
 
     if (typeof container.scrollTop === 'number') {
       container.scrollTop = prevContainerScroll;
@@ -1011,5 +1077,5 @@ window.Tasks = (function() {
     skipNextDomSync = true;
   }
 
-  return { init, render, revealKeywordTask, withTransition, markRecentlyAdded, leaveSection, getCategoryLabel: translateCategory, getDueDateLabel, compareTaskDueDates, _resetGroupStateForTesting };
+  return { init, render, discardTaskEdit, refreshDesktopOverdue, revealKeywordTask, withTransition, markRecentlyAdded, leaveSection, getCategoryLabel: translateCategory, getDueDateLabel, compareTaskDueDates, _resetGroupStateForTesting };
 })();

@@ -88,7 +88,7 @@ window.QuickCapture = (function() {
   let sheetEl = null;
   let sheetCtx = null;
   let isSheetOpen = false;
-  let stopPendingGoalFieldReveal = null;
+  let stopPendingWritingFieldReveal = null;
   let stopSheetUndoPlacement = null;
   let restoreFocusEl = null;
   let mainInertApplied = false;
@@ -345,7 +345,7 @@ window.QuickCapture = (function() {
   function captureSheetDraft(ctx) {
     const refs = ctx.refs;
     const title = refs.titleInput.value || '';
-    if (!title.trim() || ctx.draftOwner !== sheetDraftOwner()) {
+    if (ctx.draftOwner !== sheetDraftOwner()) {
       sheetDrafts[ctx.kind] = null;
       return;
     }
@@ -359,6 +359,7 @@ window.QuickCapture = (function() {
       draft.desc = refs.descInput ? refs.descInput.value : '';
       draft.noteOpen = ctx.noteOpen;
       draft.category = ctx.category;
+      draft.batchCategory = ctx.batchCategory;
       draft.dateCleared = Boolean(ctx.dateCleared);
       draft.manualPriority = ctx.priorityMode === 'manual' ? ctx.priority : '';
     } else {
@@ -369,7 +370,20 @@ window.QuickCapture = (function() {
       const rows = refs.milestonesContainer ? refs.milestonesContainer.querySelectorAll('.milestone-input') : [];
       draft.milestones = Array.from(rows, (input) => ({ id: input.dataset.id, text: input.value }));
     }
-    sheetDrafts[ctx.kind] = draft;
+    const hasDetails = ctx.kind === 'task'
+      ? draft.desc.trim() || draft.manualPriority || (draft.category && draft.category !== ctx.batchCategory)
+      : draft.goalDesc.trim() || draft.goalPitfalls.trim() || draft.goalCat.trim() ||
+        draft.milestones.some(row => row.text.trim());
+    sheetDrafts[ctx.kind] = title.trim() || draft.manualDate || hasDetails ? draft : null;
+  }
+
+  function discardSheetDrafts() {
+    if (isSheetOpen && sheetCtx) {
+      sheetCtx.draftOwner = undefined;
+      close();
+    }
+    sheetDrafts.task = null;
+    sheetDrafts.goal = null;
   }
 
   function clearSheetDraftsAfterAccountChange() {
@@ -397,6 +411,7 @@ window.QuickCapture = (function() {
       if (refs.descInput) refs.descInput.value = draft.desc;
       ctx.noteOpen = draft.noteOpen;
       ctx.category = draft.category;
+      ctx.batchCategory = draft.batchCategory;
       ctx.dateCleared = draft.dateCleared;
       if (draft.manualPriority) {
         ctx.priority = draft.manualPriority;
@@ -699,6 +714,15 @@ window.QuickCapture = (function() {
     return ctx.ignoredRanges.map((r) => [r.start, r.end]);
   }
 
+  function keepCurrentDatePhrasesAsText(ctx) {
+    const title = ctx.refs.titleInput ? ctx.refs.titleInput.value || '' : '';
+    const parser = window.QuickParse;
+    if (!title || !parser || typeof parser.getDateMatches !== 'function') return;
+    const ignore = getActiveIgnoredRanges(ctx, title);
+    const matches = parser.getDateMatches(title, { now: new Date(), ignore });
+    matches.forEach(({ start, end, text }) => ctx.ignoredRanges.push({ start, end, text }));
+  }
+
   function applyLiveParse(ctx) {
     if (!ctx || !ctx.refs || !ctx.refs.titleInput) return;
     const rawText = ctx.refs.titleInput.value || '';
@@ -935,6 +959,7 @@ window.QuickCapture = (function() {
       ctx.noteOpen = false;
       if (ctx.refs.descInput) ctx.refs.descInput.value = '';
       // Category stays intentionally for batch entry!
+      if (ctx.isSheet) ctx.batchCategory = ctx.category;
     } else {
       ctx.detailsOpen = false;
       if (ctx.refs.goalDesc) ctx.refs.goalDesc.value = '';
@@ -1115,6 +1140,8 @@ window.QuickCapture = (function() {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'qc-category-pill';
+      // Follow a written label's direction; leave number-only and neutral labels in the picker direction.
+      if (/[\p{L}\u061c\u200e\u200f]/u.test(cat)) btn.setAttribute('dir', 'auto');
       if (activeLower && cat.toLowerCase() === activeLower) {
         btn.classList.add('is-active');
       }
@@ -1179,9 +1206,33 @@ window.QuickCapture = (function() {
     }
   }
 
-  function revealGoalFieldAfterKeyboard(ctx, sheet, field) {
-    if (stopPendingGoalFieldReveal) stopPendingGoalFieldReveal();
-    if (!ctx.isSheet || ctx.kind !== 'goal' || typeof MutationObserver !== 'function') return;
+  function revealQuickNoteTail(field, options, startHeight) {
+    const value = field.value;
+    if (!value.includes('\n') || field.selectionStart !== value.length || field.selectionEnd !== value.length ||
+        window.getComputedStyle(options).overflowY !== 'auto') return;
+    const box = field.getBoundingClientRect();
+    const style = window.getComputedStyle(field);
+    const lineHeight = parseFloat(style.lineHeight);
+    if (!(lineHeight > 0) || !options.clientHeight) return;
+    const padTop = parseFloat(style.paddingTop) || 0;
+    const padBottom = parseFloat(style.paddingBottom) || 0;
+    const lineEnd = field.scrollHeight > field.clientHeight + 1
+      ? field.scrollHeight - padBottom
+      : padTop + value.split('\n').length * lineHeight;
+    const textBottom = box.top + field.clientTop + lineEnd - field.scrollTop;
+    // Only scroll the outer options if the end is already inside the writer's own viewport.
+    if (textBottom > box.top + field.clientTop + field.clientHeight + 1 || textBottom <= box.top) return;
+    const optionsTop = options.getBoundingClientRect().top + options.clientTop;
+    if (textBottom > optionsTop + startHeight + 1) return;
+    const optionsBottom = optionsTop + options.clientHeight;
+    const shift = Math.min(Math.ceil(textBottom - optionsBottom), options.scrollHeight - options.clientHeight - options.scrollTop);
+    if (shift > 0) options.scrollTop += shift;
+  }
+
+  function revealWritingFieldAfterKeyboard(ctx, sheet, field) {
+    if (stopPendingWritingFieldReveal) stopPendingWritingFieldReveal();
+    const isTaskNote = ctx.kind === 'task' && ctx.refs.descInput === field;
+    if (!ctx.isSheet || (!isTaskNote && ctx.kind !== 'goal') || typeof MutationObserver !== 'function') return;
     const root = document.documentElement;
     const options = field.closest('.qc-sheet-options');
     const keyboardOpen = () => root.classList.contains('kb-open');
@@ -1191,6 +1242,7 @@ window.QuickCapture = (function() {
     if (keyboardOpen() || !isCurrent()) return;
 
     const startY = options.scrollTop;
+    const startHeight = options.clientHeight;
     const observer = new MutationObserver(schedule);
     const expiry = setTimeout(stop, 1500);
     let timer;
@@ -1203,10 +1255,11 @@ window.QuickCapture = (function() {
       clearTimeout(timer);
       observer.disconnect();
       field.removeEventListener('blur', stop);
+      if (isTaskNote) field.removeEventListener('compositionstart', stop);
       sheet.removeEventListener('touchmove', stop, true);
       sheet.removeEventListener('wheel', stop, true);
       options.removeEventListener('scroll', onScroll);
-      if (stopPendingGoalFieldReveal === stop) stopPendingGoalFieldReveal = null;
+      if (stopPendingWritingFieldReveal === stop) stopPendingWritingFieldReveal = null;
     }
 
     function onScroll() {
@@ -1218,16 +1271,26 @@ window.QuickCapture = (function() {
       clearTimeout(timer);
       if (!isCurrent()) return stop();
       if (!keyboardOpen()) return;
+      const noteText = isTaskNote ? field.value : '';
+      const noteSelection = isTaskNote ? [field.selectionStart, field.selectionEnd] : [];
       timer = setTimeout(() => {
         if (!isCurrent() || !keyboardOpen() || options.scrollTop !== startY) return stop();
         stop();
-        // This helper scrolls only overflow ancestors inside the sheet.
-        revealSheetWritingField(sheet, field);
+        if (isTaskNote) {
+          if (field.value === noteText && field.selectionStart === noteSelection[0] &&
+              field.selectionEnd === noteSelection[1] && options.clientHeight < startHeight) {
+            revealQuickNoteTail(field, options, startHeight);
+          }
+        } else {
+          // This helper scrolls only overflow ancestors inside the sheet.
+          revealSheetWritingField(sheet, field);
+        }
       }, 100);
     }
 
-    stopPendingGoalFieldReveal = stop;
+    stopPendingWritingFieldReveal = stop;
     field.addEventListener('blur', stop);
+    if (isTaskNote) field.addEventListener('compositionstart', stop);
     sheet.addEventListener('touchmove', stop, { capture: true, passive: true });
     sheet.addEventListener('wheel', stop, { capture: true, passive: true });
     options.addEventListener('scroll', onScroll);
@@ -1238,7 +1301,7 @@ window.QuickCapture = (function() {
 
   function bindMilestoneKeyboardReveal(ctx, input) {
     if (!ctx.isSheet || ctx.kind !== 'goal') return;
-    input.addEventListener('focus', () => revealGoalFieldAfterKeyboard(ctx, sheetEl, input));
+    input.addEventListener('focus', () => revealWritingFieldAfterKeyboard(ctx, sheetEl, input));
   }
 
   function stopSheetPopoverReveal(ctx) {
@@ -1378,6 +1441,21 @@ window.QuickCapture = (function() {
     }
   }
 
+  function setMilestoneRemoveName(button, index) {
+    const i18n = window.I18n;
+    const number = i18n && typeof i18n.formatNumber === 'function'
+      ? i18n.formatNumber(index) : String(index);
+    const label = t('quick_capture.remove_milestone_numbered', 'Remove milestone {number}', { number });
+    if (button.getAttribute('aria-label') !== label) button.setAttribute('aria-label', label);
+  }
+
+  function syncMilestoneRemoveNames(ctx) {
+    const milestones = ctx && ctx.refs && ctx.refs.milestonesContainer;
+    if (!milestones) return;
+    const buttons = milestones.querySelectorAll('.remove-ms-btn');
+    for (let i = 0; i < buttons.length; i++) setMilestoneRemoveName(buttons[i], i + 1);
+  }
+
   function addMilestoneRow(ctx, initialText, options) {
     const msContainer = ctx && ctx.refs ? ctx.refs.milestonesContainer : null;
     if (!msContainer || typeof document === 'undefined') return null;
@@ -1407,7 +1485,7 @@ window.QuickCapture = (function() {
     const rmBtn = document.createElement('button');
     rmBtn.type = 'button';
     rmBtn.className = 'btn btn-icon remove-ms-btn';
-    rmBtn.setAttribute('aria-label', t('goals.remove_milestone', 'Remove milestone'));
+    setMilestoneRemoveName(rmBtn, msContainer.children.length + 1);
     rmBtn.innerHTML = '<i data-lucide="x" aria-hidden="true"></i>';
 
     row.appendChild(inp);
@@ -1703,8 +1781,9 @@ window.QuickCapture = (function() {
       });
 
       refs.titleInput.addEventListener('keydown', (e) => {
-        if (!e || e.isComposing || e.keyCode === 229) return;
+        if (!e || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
         if (e.key === 'Enter') {
+          if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
           if (typeof e.preventDefault === 'function') e.preventDefault();
           submitCtx(ctx);
           return;
@@ -1720,7 +1799,12 @@ window.QuickCapture = (function() {
             return;
           }
           if (typeof e.preventDefault === 'function') e.preventDefault();
+          const emptyTask = ctx.kind === 'task' && !refs.titleInput.value && !(refs.descInput && refs.descInput.value);
           collapseInline(ctx, true);
+          if (emptyTask) {
+            const add = document.getElementById('add-task-btn');
+            if (add && add.focus) add.focus();
+          }
         }
       });
 
@@ -1760,6 +1844,7 @@ window.QuickCapture = (function() {
     if (refs.popoverDateInput) {
       refs.popoverDateInput.addEventListener('change', () => {
         const val = refs.popoverDateInput.value || '';
+        if (!val) keepCurrentDatePhrasesAsText(ctx);
         ctx.dueDate = val;
         ctx.dateMode = val ? 'manual' : 'none';
         if (ctx.isSheet && ctx.kind === 'task') ctx.dateCleared = !val;
@@ -1795,7 +1880,7 @@ window.QuickCapture = (function() {
     }
     if (ctx.isSheet && ctx.kind === 'goal') {
       [refs.goalDesc, refs.goalPitfalls, refs.goalCat].forEach(field => {
-        if (field) field.addEventListener('focus', () => revealGoalFieldAfterKeyboard(ctx, rootEl, field));
+        if (field) field.addEventListener('focus', () => revealWritingFieldAfterKeyboard(ctx, rootEl, field));
       });
     }
     if (refs.goalCat) {
@@ -1813,8 +1898,9 @@ window.QuickCapture = (function() {
         syncInlinePersist(ctx);
       });
       refs.popoverCatInput.addEventListener('keydown', (e) => {
-        if (!e || e.isComposing || e.keyCode === 229) return;
+        if (!e || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
         if (e.key === 'Enter') {
+          if (e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
           if (typeof e.preventDefault === 'function') e.preventDefault();
           if (typeof e.stopPropagation === 'function') e.stopPropagation();
           ctx.category = (refs.popoverCatInput.value || '').trim();
@@ -1953,6 +2039,7 @@ window.QuickCapture = (function() {
           if (options && options.scrollTop > 0 && options.scrollHeight > options.clientHeight) {
             options.scrollTop = 0;
           }
+          if (ctx.isSheet) revealWritingFieldAfterKeyboard(ctx, rootEl, refs.descInput);
         }
         return;
       }
@@ -1982,6 +2069,7 @@ window.QuickCapture = (function() {
           ctx.dueDate = addDaysLocal(7);
           ctx.dateMode = 'manual';
         } else if (preset === 'clear') {
+          keepCurrentDatePhrasesAsText(ctx);
           ctx.dueDate = '';
           ctx.dateMode = 'none';
         }
@@ -2023,7 +2111,7 @@ window.QuickCapture = (function() {
           focusSafe(msInp, { preventScroll: true });
           if (ctx.isSheet) {
             revealSheetWritingField(rootEl, msInp);
-            revealGoalFieldAfterKeyboard(ctx, rootEl, msInp);
+            revealWritingFieldAfterKeyboard(ctx, rootEl, msInp);
             bindMilestoneKeyboardReveal(ctx, msInp);
           } else if (document.activeElement === msInp && typeof msInp.getBoundingClientRect === 'function') {
             const viewportHeight = document.documentElement.clientHeight;
@@ -2049,6 +2137,7 @@ window.QuickCapture = (function() {
         const rows = restoreFocus ? Array.from(milestones.querySelectorAll('.qc-milestone-row')) : [];
         const index = rows.indexOf(row);
         if (row && typeof row.remove === 'function') row.remove();
+        syncMilestoneRemoveNames(ctx);
         syncInlinePersist(ctx);
         if (index >= 0 && document.activeElement === document.body) {
           const adjacent = rows.slice(index + 1).concat(rows.slice(0, index).reverse());
@@ -2131,7 +2220,7 @@ window.QuickCapture = (function() {
     return `
       <div class="quick-capture-inline card" data-qc-kind="${k}">
         <div class="qc-input-row">
-          <input type="text" id="${prefix}-title" class="input qc-title-input" dir="auto" autocomplete="off" placeholder="${escapeHtml(placeholder)}" aria-label="${escapeHtml(placeholder)}" />
+          <input type="text" id="${prefix}-title" class="input qc-title-input" dir="auto" autocomplete="off" required placeholder="${escapeHtml(placeholder)}" aria-label="${escapeHtml(placeholder)}" />
           <button type="button" id="${prefix}-add" class="btn btn-primary qc-add-btn" disabled aria-label="${escapeHtml(t('quick_capture.add', 'Add'))}">${escapeHtml(t('quick_capture.add', 'Add'))}</button>
         </div>
         <div class="qc-inline-extras">
@@ -2464,7 +2553,7 @@ window.QuickCapture = (function() {
     const placeholderFallback = k === 'goal' ? 'Add a goal' : 'Add a task';
     const placeholder = t(placeholderKey, placeholderFallback);
 
-    if (stopPendingGoalFieldReveal) stopPendingGoalFieldReveal();
+    if (stopPendingWritingFieldReveal) stopPendingWritingFieldReveal();
     sheetEl.setAttribute('data-qc-kind', k);
     sheetEl.innerHTML = `
       <div class="qc-sheet-handle" aria-hidden="true"></div>
@@ -2475,7 +2564,7 @@ window.QuickCapture = (function() {
         </button>
       </div>
       <div class="qc-input-row">
-        <input type="text" id="qc-sheet-title" class="input qc-title-input" dir="auto" autocomplete="off" placeholder="${escapeHtml(placeholder)}" aria-label="${escapeHtml(placeholder)}" />
+        <input type="text" id="qc-sheet-title" class="input qc-title-input" dir="auto" autocomplete="off" required placeholder="${escapeHtml(placeholder)}" aria-label="${escapeHtml(placeholder)}" />
         <button type="button" id="qc-sheet-add" class="btn btn-primary qc-add-btn" disabled aria-label="${escapeHtml(t('quick_capture.add', 'Add'))}">
           <i data-lucide="arrow-up" aria-hidden="true"></i>
           <span class="qc-add-btn-text" data-i18n="quick_capture.add">${escapeHtml(t('quick_capture.add', 'Add'))}</span>
@@ -2548,14 +2637,13 @@ window.QuickCapture = (function() {
           return;
         }
       }
+      if (typeof e.preventDefault === 'function') e.preventDefault();
+      if (typeof e.stopPropagation === 'function') e.stopPropagation();
+      if (e.repeat) return;
       if (sheetCtx && sheetCtx.openPopoverKind) {
-        if (typeof e.preventDefault === 'function') e.preventDefault();
-        if (typeof e.stopPropagation === 'function') e.stopPropagation();
         closePopover(sheetCtx, true);
         return;
       }
-      if (typeof e.preventDefault === 'function') e.preventDefault();
-      if (typeof e.stopPropagation === 'function') e.stopPropagation();
       close();
     };
     document.addEventListener('keydown', sheetDocKeydownHandler, true);
@@ -2584,7 +2672,7 @@ window.QuickCapture = (function() {
 
   function closeSheetDOM(options) {
     if (stopSheetUndoPlacement) stopSheetUndoPlacement();
-    if (stopPendingGoalFieldReveal) stopPendingGoalFieldReveal();
+    if (stopPendingWritingFieldReveal) stopPendingWritingFieldReveal();
     const opts = options || {};
     if (sheetCtx) {
       sheetCtx.onCreated = null;
@@ -2683,6 +2771,7 @@ window.QuickCapture = (function() {
         syncPrioritySelectOptions(sheetCtx);
         syncAllChips(sheetCtx);
         syncPopoverLabel(sheetCtx);
+        syncMilestoneRemoveNames(sheetCtx);
       }
       ['task', 'goal'].forEach((k) => {
         const ctx = inlineInstances[k];
@@ -2690,6 +2779,7 @@ window.QuickCapture = (function() {
         syncPrioritySelectOptions(ctx);
         syncAllChips(ctx);
         syncPopoverLabel(ctx);
+        syncMilestoneRemoveNames(ctx);
       });
     };
     window.addEventListener('myjourney:locale-changed', localeChangeHandler);
@@ -2863,6 +2953,7 @@ window.QuickCapture = (function() {
     open,
     close,
     isOpen,
+    discardSheetDrafts,
     getInlineHtml,
     initInline,
     focusInline,
