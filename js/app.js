@@ -119,6 +119,15 @@ window.App = (function() {
     }
     // Existing workspaces have folders but no course records yet. Converting once at
     // boot gives every note a stable course id without waiting for a restore.
+    // Wait for IndexedDB hydration first: until it finishes MJStorage only knows the
+    // localStorage mirror, which is missing or stale on a device whose mirror write
+    // failed (quota). Converting then reads no folders, creates no courses, and the
+    // migration never runs again in that session, so the course row never appears.
+    if (window.MJStorage && typeof window.MJStorage.ready === 'function') {
+      try {
+        await window.MJStorage.ready();
+      } catch (e) {}
+    }
     if (window.Courses && typeof window.Courses.migrateFromFolders === 'function') {
       try {
         const folders = (window.Folders && typeof window.Folders.getFolders === 'function')

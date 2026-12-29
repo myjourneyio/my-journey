@@ -72,6 +72,13 @@ window.Folders = (function() {
     }
     folders.push(trimmed);
     saveFolders(folders);
+    // A folder added after boot gets its course straight away; the boot migration
+    // only covers folders that already existed when the app started.
+    try {
+      if (window.Courses && typeof window.Courses.migrateFromFolders === 'function') {
+        window.Courses.migrateFromFolders(folders);
+      }
+    } catch (e) {}
     return trimmed;
   }
 
