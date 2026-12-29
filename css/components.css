@@ -4369,7 +4369,10 @@ body:has(.quick-capture-sheet.active) .quick-capture-scrim {
   width: 100%;
   max-width: 640px;
   margin-inline: auto;
-  max-height: calc(var(--vvh, 100dvh) - 24px);
+  max-height: calc(var(--vvh, 100dvh) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 8px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   background: var(--bg-secondary);
   color: var(--text-primary);
   border: 1px solid var(--border-strong, var(--border));
@@ -4388,6 +4391,20 @@ body:has(.quick-capture-sheet.active) .quick-capture-scrim {
   transform-origin: bottom center;
   will-change: transform, opacity;
   transition: transform var(--motion-out, 190ms) var(--ease-in-out, cubic-bezier(0.4, 0, 0.2, 1)), opacity var(--motion-out, 190ms) ease, visibility 0s linear var(--motion-out, 190ms);
+}
+
+#modal-share-card .modal-content {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 16px);
+}
+
+#modal-share-card .modal-body {
+  overflow-y: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 .qc-sheet-options {

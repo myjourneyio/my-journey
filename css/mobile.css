@@ -2654,7 +2654,10 @@
     max-width: 100%;
     max-height: calc(var(--vvh, 100dvh) - 24px);
     padding: 8px 16px calc(14px + env(safe-area-inset-bottom, 0px));
-    overflow: visible;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    max-height: calc(var(--vvh, 100dvh) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 8px);
   }
 
   .kb-open .quick-capture-sheet {
