@@ -1448,5 +1448,6 @@
   "settings.account_delete_reauth_failed": "Your account was not deleted: the password did not match.",
   "ai.report_response": "Report",
   "ai.report_saved": "Report ready to send. Thank you.",
-  "ai.report_failed": "Could not prepare the report."
+  "ai.report_failed": "Could not prepare the report.",
+  "settings.account_delete_cleanup_failed": "Your account was deleted, but the notes saved on this device could not be cleared. Clear them from Settings, Data and backup."
 }

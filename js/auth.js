@@ -2490,10 +2490,6 @@ window.Auth = (function() {
         return { deleted: false, reason: 'recent_auth_required' };
       }
       const token = freshToken;
-      if (!token) {
-        if (window.App && window.App.showToast) window.App.showToast(t('settings.account_delete_failed', 'Could not delete your account. Please try again.'), 'error');
-        return { deleted: false, reason: 'no_session' };
-      }
 
       const response = await fetch(ACCOUNT_DELETE_URL, {
         method: 'POST',
@@ -2509,7 +2505,9 @@ window.Auth = (function() {
         return { deleted: false, reason: 'server_error' };
       }
 
-      await clearLocalWorkspace();
+      // The account is gone on the server at this point. If the device copy could
+      // not be cleared, say so plainly rather than claiming a clean delete.
+      const cleaned = await clearLocalWorkspace();
       await client.auth.signOut();
       setCurrentUser(null);
       applyGuestEntitlements();
@@ -2518,9 +2516,13 @@ window.Auth = (function() {
       notifyAuthChanged();
 
       if (window.App && window.App.showToast) {
-        window.App.showToast(t('settings.account_delete_done', 'Your account has been deleted.'), 'success');
+        if (cleaned === false) {
+          window.App.showToast(t('settings.account_delete_cleanup_failed', 'Your account was deleted, but the notes saved on this device could not be cleared. Clear them from Settings, Data and backup.'), 'error');
+        } else {
+          window.App.showToast(t('settings.account_delete_done', 'Your account has been deleted.'), 'success');
+        }
       }
-      return { deleted: true };
+      return { deleted: true, cleaned };
     } catch (err) {
       console.error('Error deleting account:', err && err.message ? err.message : err);
       if (window.App && window.App.showToast) window.App.showToast(t('settings.account_delete_failed', 'Could not delete your account. Please try again.'), 'error');
@@ -2531,6 +2533,7 @@ window.Auth = (function() {
   // Removes the workspace this device holds, for account deletion. The storage
   // layer owns which keys exist (including the local bin), so it does the wipe.
   async function clearLocalWorkspace() {
+    let cleared = true;
     try {
       if (window.MJStorage && typeof window.MJStorage.wipeDeviceData === 'function') {
         await window.MJStorage.wipeDeviceData();
@@ -2540,8 +2543,10 @@ window.Auth = (function() {
         localStorage.removeItem('mj_ai_cache');
       }
     } catch (err) {
+      cleared = false;
       console.error('Local workspace clear failed:', err && err.message ? err.message : err);
     }
+    return cleared;
   }
 
   function getUser() { return currentUser; }

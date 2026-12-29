@@ -13,7 +13,8 @@ const KEYS = [
   'settings.account_delete_done',
   'settings.account_delete_failed',
   'settings.account_delete_reauth_prompt',
-  'settings.account_delete_reauth_failed'
+  'settings.account_delete_reauth_failed',
+  'settings.account_delete_cleanup_failed'
 ];
 
 test('Settings offers a clearly labelled delete-account action with a confirmation', () => {
@@ -33,7 +34,7 @@ test('the client deletes the login account through the delete-account function a
   assert.match(auth, /async function deleteAccount\(\)/, 'Auth must expose deleteAccount');
   assert.match(auth, /deleteAccount,/, 'deleteAccount must be exported from the module');
   assert.match(auth, /function clearLocalWorkspace\(\)/, 'device data must be cleared after deletion');
-  assert.match(auth, /clearLocalWorkspace\(\);/, 'deleteAccount must call clearLocalWorkspace');
+  assert.match(auth, /await clearLocalWorkspace\(\)/, 'deleteAccount must call clearLocalWorkspace');
   assert.ok(auth.includes("'mj_braindump'"), 'the local clear must cover the notes store');
 });
 
@@ -99,4 +100,12 @@ test('AI output can be reported from the preview, in both languages', () => {
     assert.ok(en[key], 'missing in en.json: ' + key);
     assert.ok(ar[key], 'missing in ar.json: ' + key);
   }
+});
+
+test('a failed device cleanup is reported as such, not as a clean delete', () => {
+  const auth = read('js/auth.js');
+  assert.match(auth, /const cleaned = await clearLocalWorkspace\(\);/, 'the wipe result must be captured');
+  assert.match(auth, /cleaned === false/, 'a failed wipe must take its own path');
+  assert.match(auth, /settings\.account_delete_cleanup_failed/, 'and must tell the user plainly');
+  assert.ok(!/const token = freshToken;\s*if \(!token\)/.test(auth), 'the unreachable token check must be gone');
 });
