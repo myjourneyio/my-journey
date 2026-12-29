@@ -65,7 +65,8 @@ window.Auth = (function() {
     tasks: new Set(['id', 'user_id', 'created_at', 'updated_at', 'deleted', 'title', 'description', 'tags', 'due_date', 'status', 'priority', 'category']),
     events: new Set(['id', 'user_id', 'created_at', 'updated_at', 'deleted', 'title', 'notes', 'color', 'date', 'type']),
     journal: new Set(['id', 'user_id', 'created_at', 'updated_at', 'deleted', 'title', 'content', 'tags', 'date', 'mood']),
-    habits: new Set(['id', 'user_id', 'created_at', 'updated_at', 'deleted', 'color', 'name', 'entries'])
+    habits: new Set(['id', 'user_id', 'created_at', 'updated_at', 'deleted', 'color', 'name', 'entries']),
+    courses: new Set(['id', 'user_id', 'created_at', 'updated_at', 'deleted', 'name', 'code', 'term', 'year', 'color', 'archived'])
   };
 
   function isStorableColumn(table, key) {
@@ -163,7 +164,10 @@ window.Auth = (function() {
     mj_tasks: 'tasks',
     mj_events: 'events',
     mj_journal: 'journal',
-    mj_habits: 'habits'
+    mj_habits: 'habits',
+    // Courses only sync once supabase/migrations/20261229000000_courses_content_sync.sql
+    // is applied. Until then this entry makes every sync fail at the fetch.
+    mj_courses: 'courses'
   };
 
   function notifyAuthChanged() {
@@ -250,7 +254,7 @@ window.Auth = (function() {
     'auth-step-focus',
     'auth-step-theme'
   ];
-  const SAVED_ITEM_KEYS = ['mj_tasks', 'mj_habits', 'mj_goals', 'mj_journal', 'mj_braindump', 'mj_events'];
+  const SAVED_ITEM_KEYS = ['mj_tasks', 'mj_habits', 'mj_goals', 'mj_journal', 'mj_braindump', 'mj_events', 'mj_courses'];
 
   let currentStep = 'auth-step-welcome';
   let selectedFocus = [];

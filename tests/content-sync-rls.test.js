@@ -91,7 +91,7 @@ const EXPECTED_BODIES = {
 };
 
 describe('synced content tables', () => {
-  test('syncBidirectional covers exactly the six storage collections that sync', () => {
+  test('syncBidirectional covers exactly the seven storage collections that sync', () => {
     assert.match(authSource, /async function syncBidirectional\(/);
     assert.match(authSource, /Object\.entries\(KEY_TO_TABLE\)/);
     assert.deepEqual(Object.keys(keyToTable), [
@@ -100,7 +100,8 @@ describe('synced content tables', () => {
       'mj_tasks',
       'mj_events',
       'mj_journal',
-      'mj_habits'
+      'mj_habits',
+      'mj_courses'
     ]);
     assert.deepEqual(contentTables, [
       'braindump',
@@ -108,12 +109,13 @@ describe('synced content tables', () => {
       'tasks',
       'events',
       'journal',
-      'habits'
+      'habits',
+      'courses'
     ]);
     for (const key of Object.keys(keyToTable)) {
       assert.ok(storageKeys.includes(key), `${key} is a storage collection`);
     }
-    assert.equal(contentTables.length, 6);
+    assert.equal(contentTables.length, 7);
   });
 
   test('migration does not log content and stays idempotent', () => {

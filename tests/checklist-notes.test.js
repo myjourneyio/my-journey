@@ -94,7 +94,7 @@ describe('Checklist Notes in Brain Dump', () => {
     assert.match(storageCode, /const\s+DB_VERSION\s*=\s*1\b/);
     assert.doesNotMatch(storageCode, /const\s+DB_VERSION\s*=\s*[2-9]\b/);
 
-    // KEYS array in storage.js and backup.js must remain the original 7 collections
+    // KEYS array in storage.js must carry the local collections, folders and courses included
     const expectedKeys = [
       'mj_braindump',
       'mj_goals',
@@ -102,7 +102,8 @@ describe('Checklist Notes in Brain Dump', () => {
       'mj_events',
       'mj_journal',
       'mj_habits',
-      'mj_folders'
+      'mj_folders',
+      'mj_courses'
     ];
 
     const storageKeysMatch = storageCode.match(/const\s+KEYS\s*=\s*\[([\s\S]*?)\];/);
@@ -113,9 +114,9 @@ describe('Checklist Notes in Brain Dump', () => {
     const backupKeysMatch = backupCode.match(/const\s+KEYS\s*=\s*\[([\s\S]*?)\];/);
     assert.ok(backupKeysMatch, 'KEYS defined in js/backup.js');
     const backupKeys = [...backupKeysMatch[1].matchAll(/'(mj_\w+)'/g)].map(m => m[1]);
-    // Courses joined the backup set deliberately with the student notes model; sync
-    // (storage.js above) still carries the original seven until its own change lands.
-    assert.deepEqual(backupKeys, [...expectedKeys, 'mj_courses'], 'backup.js KEYS carries the seven plus courses');
+    // Courses joined both the backup set and the local collection registry with the
+    // student notes model; the cloud table they need ships in the same change.
+    assert.deepEqual(backupKeys, expectedKeys, 'backup.js KEYS carries the same local collections');
   });
 
   test('checklist record shape', () => {

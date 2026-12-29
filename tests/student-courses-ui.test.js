@@ -114,3 +114,13 @@ test('the quick capture task sheet can assign a course at creation time', () => 
   assert.match(src, /if \(ctx\.refs\.courseSelect\) ctx\.refs\.courseSelect\.value = ''/, 'the course clears after a task is saved');
   assert.match(src, /const courseGroupHtml = courseOptions\.length \?/, 'no courses means no course chip');
 });
+
+test('course sync wiring is present but must not ship before its table exists', () => {
+  const auth = read('js/auth.js');
+  const storage = read('js/storage.js');
+  assert.match(auth, /mj_courses: 'courses'/, 'KEY_TO_TABLE must carry mj_courses');
+  assert.match(auth, /courses: new Set\(\['id', 'user_id', 'created_at', 'updated_at', 'deleted', 'name', 'code', 'term', 'year', 'color', 'archived'\]\)/, 'the sync payload needs a column allowlist for courses');
+  assert.match(auth, /const SAVED_ITEM_KEYS = \[[^\]]*'mj_courses'[^\]]*\]/, 'a user whose only data is courses is not a new user');
+  assert.match(storage, /const KEYS = \[[^\]]*'mj_courses'[^\]]*\]/, 'courses belong in the local collection registry');
+  assert.ok(fs.existsSync(path.join(ROOT, 'supabase/migrations/20261229000000_courses_content_sync.sql')), 'the courses table migration must be committed with this wiring');
+});
