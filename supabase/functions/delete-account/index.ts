@@ -66,24 +66,23 @@ Deno.serve(async (req: Request) => {
   const { data: userData, error: userError } = await caller.auth.getUser(token);
   if (userError || !userData || !userData.user) return json({ error: "invalid_token" }, 401);
 
-  // A stolen session must not be able to destroy an account: only a token minted
-  // by a sign-in within the last five minutes is accepted. The client asks for the
-  // password again and signs in fresh immediately before calling this function.
-  const MAX_TOKEN_AGE_SECONDS = 300;
-  const issuedAt = (() => {
-    try {
-      const part = token.split(".")[1];
-      if (!part) return null;
-      const padded = part.replace(/-/g, "+").replace(/_/g, "/");
-      const payload = JSON.parse(atob(padded + "=".repeat((4 - (padded.length % 4)) % 4)));
-      return typeof payload.iat === "number" ? payload.iat : null;
-    } catch {
-      return null;
-    }
-  })();
-  if (!issuedAt || Math.floor(Date.now() / 1000) - issuedAt > MAX_TOKEN_AGE_SECONDS) {
-    return json({ error: "recent_auth_required" }, 401);
+  // A stolen session must not be able to destroy an account, so the caller has
+  // to prove they know the password. The password is used once, here, and is
+  // never logged, stored or echoed back.
+  let body: Record<string, unknown> = {};
+  try {
+    body = (await req.json()) as Record<string, unknown>;
+  } catch {
+    body = {};
   }
+  const password = typeof body.password === "string" ? body.password : "";
+  if (!password) return json({ error: "password_required" }, 400);
+
+  const email = userData.user.email || "";
+  if (!email) return json({ error: "no_email_on_account" }, 400);
+
+  const { error: passwordError } = await caller.auth.signInWithPassword({ email, password });
+  if (passwordError) return json({ error: "invalid_password" }, 401);
 
   const uid = userData.user.id;
   const admin = createClient(url, serviceKey);

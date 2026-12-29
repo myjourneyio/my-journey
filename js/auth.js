@@ -2451,19 +2451,51 @@ window.Auth = (function() {
 
   const ACCOUNT_DELETE_URL = 'https://nikgaqbtuahtncbujgsn.supabase.co/functions/v1/delete-account';
 
-  // Confirms the account owner with their password and returns a fresh access
-  // token, so deletion is never authorised by an old session.
+  // Asks for the password in a masked field, then signs in with it. The token it
+  // returns proves the session is live; the password itself goes to the delete
+  // function, which checks it again before destroying anything.
+  function askDeletionPassword() {
+    return new Promise((resolve) => {
+      const modal = document.getElementById('modal-account-delete-confirm');
+      const input = document.getElementById('account-delete-password');
+      const btnOk = document.getElementById('btn-account-delete-confirm');
+      const btnCancel = document.getElementById('btn-account-delete-cancel');
+      if (!modal || !input || !btnOk || !btnCancel) { resolve(null); return; }
+
+      input.value = '';
+      const finish = (value) => {
+        btnOk.removeEventListener('click', onOk);
+        btnCancel.removeEventListener('click', onCancel);
+        input.removeEventListener('keydown', onKey);
+        input.value = '';
+        if (window.App && typeof window.App.closeModal === 'function') window.App.closeModal('modal-account-delete-confirm');
+        else modal.classList.remove('active');
+        resolve(value);
+      };
+      const onOk = () => finish(input.value ? input.value : null);
+      const onCancel = () => finish(null);
+      const onKey = (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); onOk(); }
+        else if (e.key === 'Escape') { e.preventDefault(); onCancel(); }
+      };
+      btnOk.addEventListener('click', onOk);
+      btnCancel.addEventListener('click', onCancel);
+      input.addEventListener('keydown', onKey);
+      if (window.App && typeof window.App.openModal === 'function') window.App.openModal('modal-account-delete-confirm');
+      else modal.classList.add('active');
+      setTimeout(() => input.focus(), 60);
+    });
+  }
+
   async function reauthenticateForDeletion(client) {
     try {
       const email = currentUser && currentUser.email;
       if (!email) return null;
-      const password = typeof window !== 'undefined' && window.prompt
-        ? window.prompt(t('settings.account_delete_reauth_prompt', 'Enter your password to confirm account deletion.'))
-        : null;
+      const password = await askDeletionPassword();
       if (!password) return null;
       const { data, error } = await client.auth.signInWithPassword({ email, password });
-      if (error || !data || !data.session) return null;
-      return data.session.access_token || null;
+      if (error || !data || !data.session || !data.session.access_token) return null;
+      return { token: data.session.access_token, password };
     } catch (err) {
       return null;
     }
@@ -2484,12 +2516,12 @@ window.Auth = (function() {
       // The server only accepts a token minted in the last five minutes, so a
       // stolen session cannot delete the account. Ask for the password and sign
       // in fresh; a cancelled prompt or a wrong password stops here.
-      const freshToken = await reauthenticateForDeletion(client);
-      if (!freshToken) {
+      const freshAuth = await reauthenticateForDeletion(client);
+      if (!freshAuth) {
         if (window.App && window.App.showToast) window.App.showToast(t('settings.account_delete_reauth_failed', 'Your account was not deleted: the password did not match.'), 'error');
         return { deleted: false, reason: 'recent_auth_required' };
       }
-      const token = freshToken;
+      const token = freshAuth.token;
 
       const response = await fetch(ACCOUNT_DELETE_URL, {
         method: 'POST',
@@ -2497,7 +2529,7 @@ window.Auth = (function() {
           'Content-Type': 'application/json',
           Authorization: 'Bearer ' + token
         },
-        body: '{}'
+        body: JSON.stringify({ password: freshAuth.password })
       });
 
       if (!response || !response.ok) {

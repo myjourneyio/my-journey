@@ -1449,5 +1449,9 @@
   "ai.report_response": "إبلاغ",
   "ai.report_saved": "التقرير جاهز للإرسال. شكرًا لك.",
   "ai.report_failed": "تعذّر تجهيز التقرير.",
-  "settings.account_delete_cleanup_failed": "تم حذف حسابك، لكن تعذّر مسح الملاحظات المحفوظة على هذا الجهاز. امسحها من الإعدادات، البيانات والنسخ الاحتياطي."
+  "settings.account_delete_cleanup_failed": "تم حذف حسابك، لكن تعذّر مسح الملاحظات المحفوظة على هذا الجهاز. امسحها من الإعدادات، البيانات والنسخ الاحتياطي.",
+  "settings.account_delete_confirm_title": "حذف حسابك",
+  "settings.account_delete_confirm_body": "سيؤدي هذا إلى حذف حسابك وكل ما يرتبط به، ومسح الملاحظات المحفوظة على هذا الجهاز. لا يمكن التراجع عن ذلك.",
+  "settings.account_delete_password_label": "أدخل كلمة المرور للتأكيد",
+  "settings.account_delete_password_placeholder": "كلمة المرور"
 }

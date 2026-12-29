@@ -14,7 +14,11 @@ const KEYS = [
   'settings.account_delete_failed',
   'settings.account_delete_reauth_prompt',
   'settings.account_delete_reauth_failed',
-  'settings.account_delete_cleanup_failed'
+  'settings.account_delete_cleanup_failed',
+  'settings.account_delete_confirm_title',
+  'settings.account_delete_confirm_body',
+  'settings.account_delete_password_label',
+  'settings.account_delete_password_placeholder'
 ];
 
 test('Settings offers a clearly labelled delete-account action with a confirmation', () => {
@@ -69,14 +73,25 @@ test('every new deletion string exists in English, Arabic and both embedded dict
   }
 });
 
-test('deletion needs a recent sign-in on both sides', () => {
+test('deletion is authorised by the password, checked on both sides', () => {
   const fn = read('supabase/functions/delete-account/index.ts');
-  assert.match(fn, /MAX_TOKEN_AGE_SECONDS = 300/, 'the function must bound how old an authorising token may be');
-  assert.match(fn, /recent_auth_required/, 'a stale token must be refused');
+  assert.match(fn, /signInWithPassword\(\{ email, password \}\)/, 'the function must check the password itself');
+  assert.match(fn, /password_required/, 'a call without a password must be refused');
+  assert.match(fn, /invalid_password/, 'a wrong password must be refused');
+  assert.ok(!/MAX_TOKEN_AGE_SECONDS/.test(fn), 'token age must no longer be the authorisation');
+  assert.ok(!/console\.(log|error)\([^)]*password/i.test(fn), 'the password must never be logged');
   const auth = read('js/auth.js');
-  assert.match(auth, /async function reauthenticateForDeletion\(client\)/, 'the client must re-authenticate before deleting');
-  assert.match(auth, /signInWithPassword\(\{ email, password \}\)/, 're-authentication must use the password');
-  assert.match(auth, /await reauthenticateForDeletion\(client\)/, 'deleteAccount must use the fresh token');
+  assert.match(auth, /function askDeletionPassword\(\)/, 'the client must ask for the password in its own dialog');
+  assert.match(auth, /type="password"|account-delete-password/, 'the password field must be masked');
+  assert.ok(!/window\.prompt/.test(auth), 'a plain prompt must not collect the password');
+  assert.match(auth, /body: JSON\.stringify\(\{ password: freshAuth\.password \}\)/, 'the password must be sent to the function');
+});
+
+test('the password dialog is a masked field, not a browser prompt', () => {
+  const html = read('index.html');
+  assert.match(html, /id="modal-account-delete-confirm"/, 'a confirmation dialog must exist');
+  assert.match(html, /<input type="password" id="account-delete-password"/, 'the field must be a password input');
+  assert.match(html, /id="btn-account-delete-cancel"/, 'the dialog must be cancellable');
 });
 
 test('a failed login-account deletion is reported, never reported as success', () => {

@@ -1449,5 +1449,9 @@
   "ai.report_response": "Report",
   "ai.report_saved": "Report ready to send. Thank you.",
   "ai.report_failed": "Could not prepare the report.",
-  "settings.account_delete_cleanup_failed": "Your account was deleted, but the notes saved on this device could not be cleared. Clear them from Settings, Data and backup."
+  "settings.account_delete_cleanup_failed": "Your account was deleted, but the notes saved on this device could not be cleared. Clear them from Settings, Data and backup.",
+  "settings.account_delete_confirm_title": "Delete your account",
+  "settings.account_delete_confirm_body": "This removes your account and everything linked to it, and clears the notes saved on this device. It cannot be undone.",
+  "settings.account_delete_password_label": "Enter your password to confirm",
+  "settings.account_delete_password_placeholder": "Your password"
 }
