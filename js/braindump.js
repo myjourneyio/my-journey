@@ -2097,29 +2097,15 @@ window.BrainDump = (function() {
     const chkContainer = typeof document !== 'undefined' ? document.getElementById('view-braindump-checklist-container') : null;
     if (!chkContainer) return;
 
-    const unticked = items.filter((it) => !it.completed);
-    const ticked = items.filter((it) => it.completed);
     const addLabel = window.escapeHTML(t('braindump.list_item', 'List item'));
-    const headerLabel = window.escapeHTML(t('braindump.ticked_items_header', '{count} ticked items', { count: ticked.length }));
     let html = '<div class="braindump-checklist-items-list">';
-    unticked.forEach((it) => { html += checklistRowHtml(it); });
+    items.forEach((it) => { html += checklistRowHtml(it); });
     html += `
       <button type="button" id="modal-add-checklist-item" class="checklist-add-item">
         <i data-lucide="plus" aria-hidden="true"></i>
         <span>${addLabel}</span>
       </button>
     `;
-    if (ticked.length) {
-      html += `
-        <button type="button" class="checklist-ticked-toggle" aria-expanded="${tickedSectionCollapsed ? 'false' : 'true'}">
-          <i data-lucide="chevron-down" class="checklist-ticked-chevron" aria-hidden="true"></i>
-          <span>${headerLabel}</span>
-        </button>
-      `;
-      if (!tickedSectionCollapsed) {
-        ticked.forEach((it) => { html += checklistRowHtml(it); });
-      }
-    }
     html += '</div>';
     pauseChecklistAnchoring(modal, focus);
     chkContainer.innerHTML = html;
@@ -4148,10 +4134,9 @@ window.BrainDump = (function() {
           const itemId = check.dataset.itemId;
           const keyboardToggle = e.detail === 0 && document.activeElement === check;
           markModalDirty(viewModal);
-          const next = reorderOnToggle(state.items, itemId);
+          const next = state.items.map(it => it && it.id === itemId ? { ...it, completed: !it.completed } : it);
           commitModalChecklist(viewModal, next, { immediate: true });
-          const focus = keyboardToggle ? { itemId: itemId, which: 'after-check',
-            hiddenByCollapse: tickedSectionCollapsed && next.some(it => it.id === itemId && it.completed) }
+          const focus = keyboardToggle ? { itemId: itemId, which: 'after-check', hiddenByCollapse: false }
             : { itemId: itemId, which: 'input' };
           renderModalChecklist(state.isNew ? '' : state.id, focus);
           refreshOpenChecklistSurfaces();
