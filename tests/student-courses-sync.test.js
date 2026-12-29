@@ -1,6 +1,9 @@
 const test = require('node:test');
+const fs = require('node:fs');
 const assert = require('node:assert');
 const path = require('node:path');
+
+const read = (rel) => fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
 
 function loadCourses(seed, ownerId) {
   const store = Object.assign({}, seed || {});
@@ -100,4 +103,19 @@ test('a merge keeps the fields the losing course was the only one to carry', () 
   assert.strictEqual(survivor.code, 'MATH 101', 'a code only the duplicate carried must survive the merge');
   assert.strictEqual(survivor.term, 'fall');
   assert.strictEqual(survivor.year, 2026);
+});
+
+test('a course survives a round trip through the cloud timestamps', () => {
+  // Postgres returns timestamptz as an ISO string; the store keeps epoch milliseconds.
+  const isoRow = { id: 'crs_rt', name: 'Organic Chemistry', createdAt: '2026-12-29T09:00:00.000Z', updatedAt: '2026-12-29T09:30:00.000Z', archived: false };
+  const { Courses } = loadCourses({ mj_courses: JSON.stringify([isoRow]) }, OWNER);
+  const course = Courses.getCourse('crs_rt');
+  assert.strictEqual(course.createdAt, Date.parse('2026-12-29T09:00:00.000Z'), 'an ISO created_at must become epoch ms, not today');
+  assert.strictEqual(course.updatedAt, Date.parse('2026-12-29T09:30:00.000Z'));
+});
+
+test('the courses upload converts epoch timestamps for a timestamptz column', () => {
+  const auth = read('js/auth.js');
+  assert.match(auth, /if \(table === 'courses'\)/, 'toDbFormat needs a courses branch');
+  assert.match(auth, /snakeObj\[key\] = new Date\(value\)\.toISOString\(\)/, 'epoch milliseconds must be sent as an ISO string');
 });

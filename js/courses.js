@@ -72,6 +72,19 @@ window.Courses = (function() {
     return n;
   }
 
+  // Course records keep their timestamps as epoch milliseconds locally, but a synced row
+  // comes back as an ISO string from Postgres. Accept both, so a round trip through the
+  // cloud does not silently rewrite a course's created date.
+  function toStamp(value) {
+    if (typeof value === 'number' && isFinite(value) && value > 0) return value;
+    if (typeof value === 'string' && value) {
+      const parsed = Date.parse(value);
+      if (!isNaN(parsed)) return parsed;
+      if (/^\d+$/.test(value)) return Number(value);
+    }
+    return Date.now();
+  }
+
   function normalizeCourse(course) {
     const c = course && typeof course === 'object' ? course : {};
     return {
@@ -82,8 +95,8 @@ window.Courses = (function() {
       year: normalizeYear(c.year),
       color: typeof c.color === 'string' && c.color ? c.color : PALETTE[0],
       archived: c.archived === true,
-      createdAt: typeof c.createdAt === 'number' ? c.createdAt : Date.now(),
-      updatedAt: typeof c.updatedAt === 'number' ? c.updatedAt : Date.now()
+      createdAt: toStamp(c.createdAt),
+      updatedAt: toStamp(c.updatedAt)
     };
   }
 

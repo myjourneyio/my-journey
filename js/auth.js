@@ -107,6 +107,18 @@ window.Auth = (function() {
     }
 
     // Special field fallbacks
+    // Courses store their timestamps as epoch milliseconds; Postgres columns are
+    // timestamptz, so a raw number is rejected as out of range.
+    if (table === 'courses') {
+      ['created_at', 'updated_at'].forEach(function(key) {
+        const value = snakeObj[key];
+        if (typeof value === 'number' && isFinite(value)) {
+          snakeObj[key] = new Date(value).toISOString();
+        } else if (typeof value === 'string' && /^\d+$/.test(value)) {
+          snakeObj[key] = new Date(Number(value)).toISOString();
+        }
+      });
+    }
     if (table === 'braindump' && snakeObj.text === undefined && snakeObj.content !== undefined) {
       snakeObj.text = snakeObj.content;
     }
