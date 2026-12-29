@@ -79,6 +79,59 @@ window.Backup = (function() {
     return collected;
   }
 
+  // Preferences that are private but not secret. They travel only inside the
+  // encrypted file, never in the plaintext JSON, and never with a key or token
+  // in them. The PIN lock is deliberately absent: restoring one silently could
+  // lock a user out of the device they just restored onto.
+  const PRIVATE_SETTINGS_KEYS = Object.freeze(['mj_ai_settings']);
+  const SECRET_FIELD = /(api_?key|^key$|token|secret|password|credential)/i;
+
+  function stripSecrets(value) {
+    if (Array.isArray(value)) return value.map(stripSecrets);
+    if (value && typeof value === 'object') {
+      const out = {};
+      Object.keys(value).forEach((k) => {
+        if (SECRET_FIELD.test(k)) return;
+        out[k] = stripSecrets(value[k]);
+      });
+      return out;
+    }
+    return value;
+  }
+
+  function collectPrivateSettings() {
+    const out = {};
+    PRIVATE_SETTINGS_KEYS.forEach((key) => {
+      try {
+        const raw = localStorage.getItem(key);
+        if (!raw) return;
+        const cleaned = stripSecrets(JSON.parse(raw));
+        if (cleaned && typeof cleaned === 'object' && Object.keys(cleaned).length) out[key] = cleaned;
+      } catch (err) {
+        // An unreadable setting is left out of the backup, never guessed at.
+      }
+    });
+    return out;
+  }
+
+  function applyPrivateSettings(container) {
+    if (!container || container.__fromEncrypted !== true) return {};
+    const source = container.privateSettings;
+    if (!source || typeof source !== 'object') return {};
+    const applied = {};
+    PRIVATE_SETTINGS_KEYS.forEach((key) => {
+      const value = source[key];
+      if (!value || typeof value !== 'object') return;
+      const cleaned = stripSecrets(value);
+      if (!cleaned || !Object.keys(cleaned).length) return;
+      try {
+        localStorage.setItem(key, JSON.stringify(cleaned));
+        applied[key] = cleaned;
+      } catch (err) {}
+    });
+    return applied;
+  }
+
   function applyAllowedSettings(nestedSettings, topLevelObj) {
     if (typeof window !== 'undefined' && window.MJStorage && typeof window.MJStorage.applySafeBackupSettings === 'function') {
       return window.MJStorage.applySafeBackupSettings(nestedSettings, topLevelObj);
@@ -417,6 +470,13 @@ window.Backup = (function() {
     }
 
     const backupObj = getBackupData();
+    // The encrypted file is the only route these take: a plaintext JSON never
+    // contains them, and no API key is ever included in either.
+    const privateSettings = collectPrivateSettings();
+    if (Object.keys(privateSettings).length) {
+      backupObj.privateSettings = privateSettings;
+      backupObj.encryptedPrivateSettings = true;
+    }
     const jsonStr = JSON.stringify(backupObj);
 
     const enc = new TextEncoder();
@@ -1468,6 +1528,8 @@ window.Backup = (function() {
     const settings = parsedObj.settings || {};
     // Restore only allowlisted safe settings (silently ignore secrets/denied keys)
     applyAllowedSettings(settings, parsedObj);
+    // Private preferences come back only from an encrypted backup.
+    applyPrivateSettings(parsedObj);
 
     localStorage.setItem('mj_last_restore', new Date().toISOString());
 
@@ -1929,6 +1991,9 @@ window.Backup = (function() {
 
         try {
           const decryptedData = await decryptBackup(pendingEncryptedEnvelope, password);
+          // Marks the payload as genuinely decrypted, so private preferences are
+          // applied only from an encrypted file and never from a hand-edited JSON.
+          if (decryptedData && typeof decryptedData === 'object') decryptedData.__fromEncrypted = true;
           if (decryptErrBox) decryptErrBox.style.display = 'none';
 
           if (window.App && window.App.closeModal) {
