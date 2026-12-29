@@ -34,3 +34,10 @@ test('a restore with no safety copy is refused instead of destroying the only co
   assert.ok(!/getData\(key\)\) \|\| \[\]/.test(snapshot), 'a snapshot must never record empty collections for an unreadable store');
   assert.match(snapshot, /if \(!Array\.isArray\(value\)\) return false;/, 'an unreadable collection must fail the snapshot');
 });
+
+test('a refused restore never reports success', () => {
+  assert.match(backup, /if \(res === false\) \{/, 'the caller must check the refusal');
+  const idx = backup.indexOf('if (res === false) {');
+  const toast = backup.indexOf('backup.restored_success', idx);
+  assert.ok(toast > idx, 'the success toast must sit after the refusal check');
+});

@@ -1908,6 +1908,16 @@ window.Backup = (function() {
           return;
         }
         const res = restoreFromJSON(parsed, mode, saveSnapshot, refreshSection, plan);
+        if (res === false) {
+          // The restore refused (no safety copy, unsupported version). It has
+          // already told the user why; never follow it with a success message.
+          if (window.App && typeof window.App.closeModal === 'function') {
+            window.App.closeModal('modal-restore-inspect');
+          } else {
+            modal.classList.remove('active');
+          }
+          return;
+        }
         if (window.App && typeof window.App.closeModal === 'function') {
           window.App.closeModal('modal-restore-inspect');
         } else {
