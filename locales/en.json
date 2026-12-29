@@ -664,7 +664,7 @@
   "settings.backup_purge_cache_btn": "Purge Cache",
   "settings.backup_reset_local_btn": "Reset Local Data",
   "settings.backup_cloud_explanation": "Cloud sync is protected in transit (TLS) and encrypted at rest on server. For client-side zero-knowledge encryption where only you possess the private key, use an Encrypted Backup (.mjenc) below.",
-  "settings.backup_workspace_explanation": "Saves all your notes, journal, habits, goals, and settings to an offline file on your device.",
+  "settings.backup_workspace_explanation": "Saves your notes, journal, habits, goals, courses, and general preferences to an offline file. PIN lock and AI settings stay on this device for security.",
   "settings.backup_restore_explanation": "Load an encrypted backup (.mjenc) or standard JSON snapshot. You can preview changes before merging.",
   "settings.backup_accepts_hint": "Accepts .mjenc, .json, .md, and .csv",
   "settings.backup_local_explanation": "Local workspace mode. Connect to Supabase to enable multi-device sync.",

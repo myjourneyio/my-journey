@@ -664,7 +664,7 @@
   "settings.backup_purge_cache_btn": "تفريغ الذاكرة المؤقتة",
   "settings.backup_reset_local_btn": "إعادة ضبط البيانات المحلية",
   "settings.backup_cloud_explanation": "تُحمى بيانات المزامنة السحابية أثناء النقل (TLS) وتُشفَّر عند تخزينها على الخادم. لاستخدام التشفير من طرف العميل بمعرفة صفرية بحيث لا يملك المفتاح الخاص سواك، استخدم خيار تنزيل نسخة احتياطية مشفرة (.mjenc) أدناه.",
-  "settings.backup_workspace_explanation": "يحفظ جميع ملاحظاتك ويومياتك وعاداتك وأهدافك وإعداداتك في ملف على جهازك يمكنك استخدامه دون اتصال.",
+  "settings.backup_workspace_explanation": "يحفظ ملاحظاتك ويومياتك وعاداتك وأهدافك ومساقاتك وتفضيلاتك العامة في ملف دون اتصال. تبقى إعدادات رمز PIN والذكاء الاصطناعي على هذا الجهاز لحمايتها.",
   "settings.backup_restore_explanation": "حمّل نسخة احتياطية مشفرة (.mjenc) أو لقطة بصيغة JSON القياسية. يمكنك معاينة التغييرات قبل الدمج.",
   "settings.backup_accepts_hint": "يقبل ملفات .mjenc و.json و.md و.csv",
   "settings.backup_local_explanation": "مساحة العمل محلية. اتصل بخدمة Supabase لتفعيل المزامنة بين الأجهزة.",
