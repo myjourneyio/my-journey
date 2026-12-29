@@ -70,6 +70,7 @@ Deno.serve(async (req: Request) => {
   const admin = createClient(url, serviceKey);
 
   const cleared: string[] = [];
+  const failed: string[] = [];
 
   // referrals links two accounts (referrer_id and referred_id), so it is not
   // covered by the user_id sweep above.
@@ -77,11 +78,21 @@ Deno.serve(async (req: Request) => {
     .from("referrals")
     .delete()
     .or(`referrer_id.eq.${uid},referred_id.eq.${uid}`);
-  if (!referralError) cleared.push("referrals");
+  if (referralError) failed.push(`referrals: ${referralError.message}`);
+  else cleared.push("referrals");
 
   for (const table of USER_TABLES) {
     const { error } = await admin.from(table).delete().eq("user_id", uid);
-    if (!error) cleared.push(table);
+    if (error) failed.push(`${table}: ${error.message}`);
+    else cleared.push(table);
+  }
+
+  // Never delete the login account while any row delete failed. The login is the
+  // only thing that lets the user retry, and losing it would strand rows nobody
+  // can reach again. Report the failures and leave the account intact.
+  if (failed.length > 0) {
+    console.error("delete-account data purge failed", { uid, cleared, failed });
+    return json({ error: "data_delete_failed", cleared, failed }, 500);
   }
 
   const { error: deleteError } = await admin.auth.admin.deleteUser(uid);
