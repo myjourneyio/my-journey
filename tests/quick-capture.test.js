@@ -2899,7 +2899,8 @@ test('Static & privacy guards: TABLE_COLUMNS, zero console/emoji, 29 i18n keys a
     tasks: ['id', 'user_id', 'created_at', 'updated_at', 'deleted', 'title', 'description', 'tags', 'due_date', 'status', 'priority', 'category'],
     events: ['id', 'user_id', 'created_at', 'updated_at', 'deleted', 'title', 'notes', 'color', 'date', 'type'],
     journal: ['id', 'user_id', 'created_at', 'updated_at', 'deleted', 'title', 'content', 'tags', 'date', 'mood'],
-    habits: ['id', 'user_id', 'created_at', 'updated_at', 'deleted', 'color', 'name', 'entries']
+    habits: ['id', 'user_id', 'created_at', 'updated_at', 'deleted', 'color', 'name', 'entries'],
+    courses: ['id', 'user_id', 'created_at', 'updated_at', 'deleted', 'name', 'code', 'term', 'year', 'color', 'archived']
   };
   assert.deepEqual(Object.keys(tcSandbox.TABLE_COLUMNS).sort(), Object.keys(expectedCols).sort());
   for (const [tbl, cols] of Object.entries(expectedCols)) {

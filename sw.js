@@ -54,6 +54,7 @@ const ASSETS = [
   './js/voice.js',
   './js/search.js',
   './js/folders.js',
+  './js/courses.js',
   './js/starter-content.js',
   './js/dashboard.js',
   './js/braindump.js',
