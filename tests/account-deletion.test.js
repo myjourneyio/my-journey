@@ -11,7 +11,9 @@ const KEYS = [
   'settings.account_delete_explanation',
   'settings.account_delete_confirm',
   'settings.account_delete_done',
-  'settings.account_delete_failed'
+  'settings.account_delete_failed',
+  'settings.account_delete_reauth_prompt',
+  'settings.account_delete_reauth_failed'
 ];
 
 test('Settings offers a clearly labelled delete-account action with a confirmation', () => {
@@ -63,5 +65,38 @@ test('every new deletion string exists in English, Arabic and both embedded dict
     assert.ok(Object.prototype.hasOwnProperty.call(I18n.locales.en, key), 'missing in the embedded EN table: ' + key);
     assert.ok(Object.prototype.hasOwnProperty.call(I18n.locales.ar, key), 'missing in the embedded AR table: ' + key);
     assert.match(ar[key], /[\u0600-\u06FF]/, 'Arabic value must be Arabic: ' + key);
+  }
+});
+
+test('deletion needs a recent sign-in on both sides', () => {
+  const fn = read('supabase/functions/delete-account/index.ts');
+  assert.match(fn, /MAX_TOKEN_AGE_SECONDS = 300/, 'the function must bound how old an authorising token may be');
+  assert.match(fn, /recent_auth_required/, 'a stale token must be refused');
+  const auth = read('js/auth.js');
+  assert.match(auth, /async function reauthenticateForDeletion\(client\)/, 'the client must re-authenticate before deleting');
+  assert.match(auth, /signInWithPassword\(\{ email, password \}\)/, 're-authentication must use the password');
+  assert.match(auth, /await reauthenticateForDeletion\(client\)/, 'deleteAccount must use the fresh token');
+});
+
+test('a failed login-account deletion is reported, never reported as success', () => {
+  const fn = read('supabase/functions/delete-account/index.ts');
+  assert.match(fn, /data_delete_failed/, 'a failed row purge must be its own error');
+  const guard = fn.indexOf('if (failed.length > 0)');
+  const authDelete = fn.indexOf('auth.admin.deleteUser');
+  assert.ok(guard > 0 && guard < authDelete, 'the purge must be checked before the login account is deleted');
+});
+
+test('AI output can be reported from the preview, in both languages', () => {
+  const html = read('index.html');
+  assert.ok(html.includes('id="btn-ai-report"'), 'the AI preview must offer a report control');
+  const ai = read('js/ai-assistant.js');
+  assert.match(ai, /getElementById\('btn-ai-report'\)/, 'the report control must be wired up');
+  assert.match(ai, /mj_ai_reports/, 'a report must be recorded on the device');
+  assert.match(ai, /mailto:sharafhazem123@gmail\.com/, 'a report must be able to reach the developer');
+  const en = JSON.parse(read('locales/en.json'));
+  const ar = JSON.parse(read('locales/ar.json'));
+  for (const key of ['ai.report_response', 'ai.report_saved', 'ai.report_failed']) {
+    assert.ok(en[key], 'missing in en.json: ' + key);
+    assert.ok(ar[key], 'missing in ar.json: ' + key);
   }
 });

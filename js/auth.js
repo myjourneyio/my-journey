@@ -2451,6 +2451,24 @@ window.Auth = (function() {
 
   const ACCOUNT_DELETE_URL = 'https://nikgaqbtuahtncbujgsn.supabase.co/functions/v1/delete-account';
 
+  // Confirms the account owner with their password and returns a fresh access
+  // token, so deletion is never authorised by an old session.
+  async function reauthenticateForDeletion(client) {
+    try {
+      const email = currentUser && currentUser.email;
+      if (!email) return null;
+      const password = typeof window !== 'undefined' && window.prompt
+        ? window.prompt(t('settings.account_delete_reauth_prompt', 'Enter your password to confirm account deletion.'))
+        : null;
+      if (!password) return null;
+      const { data, error } = await client.auth.signInWithPassword({ email, password });
+      if (error || !data || !data.session) return null;
+      return data.session.access_token || null;
+    } catch (err) {
+      return null;
+    }
+  }
+
   // Deletes the login account itself, not just the synced rows. The privileged
   // work happens in the delete-account edge function; the client only sends its
   // own access token. Local workspace data is cleared afterwards so no orphaned
@@ -2463,9 +2481,15 @@ window.Auth = (function() {
 
     try {
       const client = window.SupabaseClient.client;
-      const sessionResult = await client.auth.getSession();
-      const session = sessionResult && sessionResult.data ? sessionResult.data.session : null;
-      const token = session && session.access_token;
+      // The server only accepts a token minted in the last five minutes, so a
+      // stolen session cannot delete the account. Ask for the password and sign
+      // in fresh; a cancelled prompt or a wrong password stops here.
+      const freshToken = await reauthenticateForDeletion(client);
+      if (!freshToken) {
+        if (window.App && window.App.showToast) window.App.showToast(t('settings.account_delete_reauth_failed', 'Your account was not deleted: the password did not match.'), 'error');
+        return { deleted: false, reason: 'recent_auth_required' };
+      }
+      const token = freshToken;
       if (!token) {
         if (window.App && window.App.showToast) window.App.showToast(t('settings.account_delete_failed', 'Could not delete your account. Please try again.'), 'error');
         return { deleted: false, reason: 'no_session' };

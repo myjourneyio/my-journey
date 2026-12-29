@@ -1443,5 +1443,10 @@
   "common.page_options": "خيارات",
   "common.export_spreadsheet": "تصدير كجدول بيانات (CSV)",
   "common.export_settings_hint": "متاح أيضًا في الإعدادات: البيانات والنسخ الاحتياطي.",
-  "tasks.page_options": "خيارات المهام"
+  "tasks.page_options": "خيارات المهام",
+  "settings.account_delete_reauth_prompt": "أدخل كلمة المرور لتأكيد حذف الحساب.",
+  "settings.account_delete_reauth_failed": "لم يتم حذف حسابك: كلمة المرور غير مطابقة.",
+  "ai.report_response": "إبلاغ",
+  "ai.report_saved": "التقرير جاهز للإرسال. شكرًا لك.",
+  "ai.report_failed": "تعذّر تجهيز التقرير."
 }

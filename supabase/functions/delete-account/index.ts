@@ -66,6 +66,25 @@ Deno.serve(async (req: Request) => {
   const { data: userData, error: userError } = await caller.auth.getUser(token);
   if (userError || !userData || !userData.user) return json({ error: "invalid_token" }, 401);
 
+  // A stolen session must not be able to destroy an account: only a token minted
+  // by a sign-in within the last five minutes is accepted. The client asks for the
+  // password again and signs in fresh immediately before calling this function.
+  const MAX_TOKEN_AGE_SECONDS = 300;
+  const issuedAt = (() => {
+    try {
+      const part = token.split(".")[1];
+      if (!part) return null;
+      const padded = part.replace(/-/g, "+").replace(/_/g, "/");
+      const payload = JSON.parse(atob(padded + "=".repeat((4 - (padded.length % 4)) % 4)));
+      return typeof payload.iat === "number" ? payload.iat : null;
+    } catch {
+      return null;
+    }
+  })();
+  if (!issuedAt || Math.floor(Date.now() / 1000) - issuedAt > MAX_TOKEN_AGE_SECONDS) {
+    return json({ error: "recent_auth_required" }, 401);
+  }
+
   const uid = userData.user.id;
   const admin = createClient(url, serviceKey);
 

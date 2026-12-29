@@ -1443,5 +1443,10 @@
   "common.page_options": "Options",
   "common.export_spreadsheet": "Export spreadsheet (CSV)",
   "common.export_settings_hint": "Also in Settings: Data & Backup.",
-  "tasks.page_options": "Task options"
+  "tasks.page_options": "Task options",
+  "settings.account_delete_reauth_prompt": "Enter your password to confirm account deletion.",
+  "settings.account_delete_reauth_failed": "Your account was not deleted: the password did not match.",
+  "ai.report_response": "Report",
+  "ai.report_saved": "Report ready to send. Thank you.",
+  "ai.report_failed": "Could not prepare the report."
 }
