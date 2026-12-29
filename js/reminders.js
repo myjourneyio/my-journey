@@ -317,16 +317,9 @@ window.Reminders = (function() {
     if (settings.streakReminders !== false && nowTimeStr >= '18:00') {
       habits.forEach(h => {
         // Progress stores daily entries. Count the live run ending yesterday.
-        let currentStreak = h.streak || 0;
-        if (h.entries || h.history) {
-          currentStreak = 0;
-          const day = new Date();
-          day.setDate(day.getDate() - 1);
-          while (isHabitCompletedToday(h, formatLocalDate(day))) {
-            currentStreak++;
-            day.setDate(day.getDate() - 1);
-          }
-        }
+        let currentStreak = (window.MJStorage && typeof window.MJStorage.calculateHabitStreak === 'function' && (h.entries || h.history))
+          ? window.MJStorage.calculateHabitStreak(h, new Date())
+          : (h.streak || 0);
         if (currentStreak >= 2) {
           const completedToday = isHabitCompletedToday(h, todayStr);
           if (!completedToday) {
@@ -892,18 +885,9 @@ window.Reminders = (function() {
             entries[todayStr] = true;
             const history = habit.history || {};
             history[todayStr] = true;
-            // Recalculate streak
-            let streak = 0;
-            let checkDate = new Date();
-            while (true) {
-              const dStr = formatLocalDate(checkDate);
-              if (entries[dStr] || history[dStr]) {
-                streak++;
-                checkDate.setDate(checkDate.getDate() - 1);
-              } else {
-                break;
-              }
-            }
+            const streak = (window.MJStorage && typeof window.MJStorage.calculateHabitStreak === 'function')
+              ? window.MJStorage.calculateHabitStreak({ entries, history }, new Date())
+              : 1;
             window.MJStorage.updateItem('mj_habits', habitId, { entries, history, streak });
             if (window.App && window.App.showToast) {
               window.App.showToast(t('reminders.habit_logged', 'Logged habit: {name}', { name: habit.name }), 'success');

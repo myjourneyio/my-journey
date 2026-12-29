@@ -1437,6 +1437,24 @@ window.MJStorage = (function() {
     await wipeDeviceData();
   }
 
+  function calculateHabitStreak(habitOrEntries, referenceDate) {
+    if (!habitOrEntries || typeof habitOrEntries !== 'object') return 0;
+    const isHabitObj = ('entries' in habitOrEntries) || ('history' in habitOrEntries);
+    const entries = isHabitObj ? (habitOrEntries.entries || {}) : habitOrEntries;
+    const history = isHabitObj ? (habitOrEntries.history || {}) : {};
+    const isLogged = dateKey => Boolean((entries && entries[dateKey]) || (history && history[dateKey]));
+    const d = referenceDate instanceof Date ? new Date(referenceDate.getTime()) : new Date();
+    if (!isLogged(getLocalDateStr(d))) {
+      d.setDate(d.getDate() - 1);
+    }
+    let streak = 0;
+    while (isLogged(getLocalDateStr(d))) {
+      streak++;
+      d.setDate(d.getDate() - 1);
+    }
+    return streak;
+  }
+
   // Auto-run init immediately
   init();
 
@@ -1488,6 +1506,7 @@ window.MJStorage = (function() {
     formatLocalDate,
     getLocalDateStr,
     parseLocalDate,
+    calculateHabitStreak,
     BACKUP_SETTINGS_ALLOWLIST,
     BACKUP_SETTINGS_DENYLIST,
     isBackupDeniedKey,
@@ -1503,6 +1522,7 @@ if (typeof module !== 'undefined' && module.exports) {
     ...(typeof window !== 'undefined' ? window.MJStorage : {}),
     formatLocalDate,
     getLocalDateStr,
-    parseLocalDate
+    parseLocalDate,
+    calculateHabitStreak: typeof window !== 'undefined' && window.MJStorage ? window.MJStorage.calculateHabitStreak : undefined
   };
 }

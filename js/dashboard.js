@@ -391,12 +391,15 @@ window.Dashboard = (function() {
     const today = getLocalDateStr();
     if (realHabits.length > 0) {
        streak = realHabits.reduce((max, h) => {
-         let current = 0;
-         let d = new Date();
-         while(h.entries && h.entries[getLocalDateStr(d)]) {
-           current++;
-           d.setDate(d.getDate() - 1);
-         }
+         const current = (window.MJStorage && typeof window.MJStorage.calculateHabitStreak === 'function')
+           ? window.MJStorage.calculateHabitStreak(h, new Date())
+           : (() => {
+               let c = 0;
+               const d = new Date();
+               if (!(h.entries && h.entries[getLocalDateStr(d)])) d.setDate(d.getDate() - 1);
+               while (h.entries && h.entries[getLocalDateStr(d)]) { c++; d.setDate(d.getDate() - 1); }
+               return c;
+             })();
          return Math.max(max, current);
        }, 0);
     }
