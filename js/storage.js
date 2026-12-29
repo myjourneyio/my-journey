@@ -197,6 +197,13 @@ window.MJStorage = (function() {
     }
   });
 
+  // Last value per collection that is known to be stored. A rejected write is undone
+  // from here, so the cache and the mirror never hold a row that only exists on screen.
+  const durable = {};
+  LOCAL_COLLECTION_KEYS.forEach(key => {
+    durable[key] = cache[key] === null ? 'null' : JSON.stringify(cache[key] || []);
+  });
+
   // ----------------------------------------------------
   // IndexedDB Helpers
   // ----------------------------------------------------
@@ -256,23 +263,95 @@ window.MJStorage = (function() {
   // One synchronous action can write several stores (e.g. bin + tombstone + notes).
   // Capture only its writes, never the outstanding work of earlier actions.
   let batch = null;
-  function trackWrite(write, movingToBin = false) {
+  let writeFailure = null;
+
+  function isQuotaError(err) {
+    if (!err) return false;
+    const name = err.name || '';
+    return name === 'QuotaExceededError' || name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+      err.code === 22 || err.code === 1014;
+  }
+
+  function writeFailureMessage(movingToBin, quota) {
+    const translate = window.I18n && typeof window.I18n.t === 'function' ? window.I18n.t.bind(window.I18n) : null;
+    const pick = (key, fallback) => {
+      const message = translate ? translate(key) : null;
+      return message && message !== key ? message : fallback;
+    };
+    if (quota) return pick('storage.full_save_failed', 'Storage is full. Free up space, then try again.');
+    return movingToBin
+      ? pick('braindump.bin_write_failed', 'Could not move note to Bin')
+      : pick('braindump.save_error', 'Could not save. Try again.');
+  }
+
+  // Put a collection back to the last value we know is on disk, so the UI never keeps
+  // showing a row that was never stored (and a later write cannot carry it along).
+  function rollbackKey(key) {
+    if (!key || !LOCAL_COLLECTION_KEYS.includes(key)) return;
+    let restored = durable[key];
+    if (typeof restored !== 'string') restored = '[]';
+    let list = [];
+    try {
+      const parsed = JSON.parse(restored);
+      list = Array.isArray(parsed) ? parsed : (key === 'mj_folders' ? null : []);
+    } catch (e) {
+      list = [];
+      restored = '[]';
+    }
+    versions[key] = restored;
+    cache[key] = list;
+    try { localStorage.setItem(key, restored); } catch (e) {}
+    emitDataChanged(key, 'rollback');
+  }
+
+  let writeFailureCount = 0;
+
+  function announceWrite(ok, quota, keys) {
+    if (!ok) writeFailureCount += 1;
+    writeFailure = ok ? null : { at: Date.now(), quota: !!quota, keys: keys.slice() };
+    try {
+      const EventCtor = typeof CustomEvent === 'function'
+        ? CustomEvent
+        : (typeof window !== 'undefined' && typeof window.CustomEvent === 'function' ? window.CustomEvent : null);
+      if (EventCtor && typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+        window.dispatchEvent(new EventCtor('mj:storage-write', { detail: { ok, quota: !!quota, keys: keys.slice() } }));
+      }
+    } catch (e) {}
+  }
+
+  function trackWrite(write, movingToBin = false, entry) {
     if (!batch) {
       const writes = [];
-      const committed = Promise.resolve().then(() => {
+      const entries = [];
+      const settled = Promise.resolve().then(() => {
         batch = null;
         return Promise.all(writes);
-      }).then(() => true, () => {
+      }).then(() => {
+        const keys = [];
+        entries.forEach(item => {
+          if (!item || !item.key) return;
+          durable[item.key] = item.serialized;
+          keys.push(item.key);
+        });
+        // The warning only comes down when a later write actually lands.
+        if (writeFailure) announceWrite(true, false, keys);
+        return true;
+      }, (err) => {
+        const keys = [];
+        entries.forEach(item => {
+          if (item && item.key) keys.push(item.key);
+        });
+        const quota = isQuotaError(err) || entries.some(item => item && item.quota);
+        keys.forEach(rollbackKey);
+        announceWrite(false, quota, keys);
         if (window.App && window.App.showToast) {
-          const key = movingToBin ? 'braindump.bin_write_failed' : 'braindump.save_error';
-          const fallback = movingToBin ? 'Could not move note to Bin' : 'Could not save. Try again.';
-          const message = window.I18n && window.I18n.t && window.I18n.t(key);
-          window.App.showToast(message && message !== key ? message : fallback, 'error');
+          window.App.showToast(writeFailureMessage(movingToBin, quota), 'error');
         }
         return false;
       });
-      batch = { writes, committed };
+      batch = { writes, entries, committed: settled };
     }
+    if (entry) batch.entries.push(entry);
     batch.writes.push(write);
     return write;
   }
@@ -496,6 +575,9 @@ window.MJStorage = (function() {
     } catch (err) {
       console.warn('Storage init warning:', err);
     } finally {
+      LOCAL_COLLECTION_KEYS.forEach(key => {
+        durable[key] = cache[key] === null ? 'null' : JSON.stringify(cache[key] || []);
+      });
       isDbReady = true;
       if (readyResolve) readyResolve();
       window.dispatchEvent(new CustomEvent('storage:ready', { detail: { engine: dbInstance ? 'indexedDB' : 'localStorage' } }));
@@ -694,13 +776,22 @@ window.MJStorage = (function() {
     }
 
     const serialized = JSON.stringify(list);
-    if (dbInstance && !committed) trackWrite(putCollection(key, list, serialized));
+    if (dbInstance && !committed) trackWrite(putCollection(key, list, serialized), false, { key, serialized });
     else versions[key] = serialized;
 
     try {
       localStorage.setItem(key, serialized);
     } catch (e) {
-      // Absorb QuotaExceededError in localStorage; IndexedDB has unlimited capacity
+      // With IndexedDB present this mirror is only a safety copy. Without it the
+      // write was the only copy, so undo it rather than show a row that was not saved.
+      if (!dbInstance) {
+        const quota = isQuotaError(e);
+        rollbackKey(key);
+        announceWrite(false, quota, [key]);
+        if (window.App && window.App.showToast) {
+          window.App.showToast(writeFailureMessage(false, quota), 'error');
+        }
+      }
     }
 
     emitDataChanged(key, 'set_local');
@@ -809,7 +900,7 @@ window.MJStorage = (function() {
     }
     cache[BIN_KEY] = list;
     if (dbInstance) {
-      trackWrite(putCollection(BIN_KEY, list, serialized), action === 'move_to_bin');
+      trackWrite(putCollection(BIN_KEY, list, serialized), action === 'move_to_bin', { key: BIN_KEY, serialized });
     }
     emitDataChanged(BIN_KEY, action || 'set_local');
     return list;
@@ -1353,6 +1444,12 @@ window.MJStorage = (function() {
     init,
     ready: () => readyPromise,
     pendingWrite: () => batch && batch.committed,
+    isQuotaError,
+    writeState: () => ({
+      failing: Boolean(writeFailure),
+      quota: Boolean(writeFailure && writeFailure.quota),
+      count: writeFailureCount
+    }),
     isReady: () => isDbReady,
     isPersisted,
     requestPersistence,

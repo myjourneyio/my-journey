@@ -1095,6 +1095,38 @@ input[type="checkbox"].ms-checkbox:active {
   }
 }
 
+/* Persistent warning shown while local writes are failing. */
+.storage-warning {
+  position: fixed;
+  bottom: calc(24px + var(--toast-stack-h, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(560px, calc(100% - 1.5rem));
+  padding: 0.65rem 1rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--accent-danger);
+  border-inline-start-width: 4px;
+  background-color: var(--bg-secondary);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-md);
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: center;
+  pointer-events: none;
+  z-index: 2200;
+}
+.storage-warning[hidden] {
+  display: none;
+}
+/* The bottom sheet owns the lower half on a phone, so keep the warning clear of it. */
+@media (max-width: 768px) {
+  .storage-warning {
+    top: calc(env(safe-area-inset-top, 0px) + 60px);
+    bottom: auto;
+  }
+}
+
 /* Toast. Anchored to inline-start so Arabic slides in from the right. */
 .toast-container {
   position: fixed;

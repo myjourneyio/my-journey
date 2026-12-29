@@ -976,6 +976,77 @@ window.QuickCapture = (function() {
     }
   }
 
+  // A failed write must not cost the user what they typed. Snapshot the composer
+  // before it is reset, and put it back if the write is rejected.
+  function captureComposerState(ctx) {
+    const refs = (ctx && ctx.refs) || {};
+    const msContainer = refs.milestonesContainer;
+    const msInputs = msContainer && typeof msContainer.querySelectorAll === 'function'
+      ? Array.from(msContainer.querySelectorAll('.milestone-input'))
+      : [];
+    return {
+      title: refs.titleInput ? (refs.titleInput.value || '') : '',
+      desc: refs.descInput ? (refs.descInput.value || '') : '',
+      goalDesc: refs.goalDesc ? (refs.goalDesc.value || '') : '',
+      goalPitfalls: refs.goalPitfalls ? (refs.goalPitfalls.value || '') : '',
+      goalCat: refs.goalCat ? (refs.goalCat.value || '') : '',
+      goalDeadline: refs.goalDeadline ? (refs.goalDeadline.value || '') : '',
+      milestones: msInputs.map((input) => input.value || ''),
+      category: ctx.category || '',
+      dueDate: ctx.dueDate || '',
+      dateMode: ctx.dateMode || 'none',
+      dateCleared: Boolean(ctx.dateCleared),
+      parsedDateMatch: ctx.parsedDateMatch || null,
+      ignoredRanges: Array.isArray(ctx.ignoredRanges) ? ctx.ignoredRanges.map((range) => ({ ...range })) : [],
+      priority: ctx.priority || 'medium',
+      priorityMode: ctx.priorityMode || 'default',
+      parsedPriorityMatch: ctx.parsedPriorityMatch || null,
+      noteOpen: Boolean(ctx.noteOpen),
+      detailsOpen: Boolean(ctx.detailsOpen)
+    };
+  }
+
+  function restoreComposerAfterFailedSave(ctx, state) {
+    if (!ctx || !ctx.refs || !state) return;
+    const refs = ctx.refs;
+    if (refs.titleInput && (!refs.titleInput.value || refs.titleInput.value === state.title)) {
+      refs.titleInput.value = state.title;
+    }
+    if (refs.descInput) refs.descInput.value = state.desc;
+    if (ctx.kind === 'goal') {
+      if (refs.goalDesc) refs.goalDesc.value = state.goalDesc;
+      if (refs.goalPitfalls) refs.goalPitfalls.value = state.goalPitfalls;
+      if (refs.goalCat) refs.goalCat.value = state.goalCat;
+      if (refs.goalDeadline) refs.goalDeadline.value = state.goalDeadline;
+      if (refs.milestonesContainer) {
+        refs.milestonesContainer.innerHTML = '';
+        state.milestones.forEach((text) => {
+          if (text.trim()) addMilestoneRow(ctx, text, { animate: false, deferKeyboardReveal: true });
+        });
+      }
+    }
+    ctx.category = state.category;
+    ctx.dueDate = state.dueDate;
+    ctx.dateMode = state.dateMode;
+    ctx.dateCleared = state.dateCleared;
+    ctx.parsedDateMatch = state.parsedDateMatch;
+    ctx.ignoredRanges = state.ignoredRanges.map((range) => ({ ...range }));
+    ctx.priority = state.priority;
+    ctx.priorityMode = state.priorityMode;
+    ctx.parsedPriorityMatch = state.parsedPriorityMatch;
+    ctx.noteOpen = state.noteOpen;
+    ctx.detailsOpen = state.detailsOpen;
+
+    if (!ctx.isSheet) inlinePersist[ctx.kind].expanded = true;
+    syncAllChips(ctx);
+    if (ctx.isSheet) captureSheetDraft(ctx);
+    else syncInlinePersist(ctx);
+
+    // The row the list briefly showed is gone again, so redraw it.
+    renderAfterDataChange(ctx.kind, {});
+    focusSafe(refs.titleInput, { preventScroll: true });
+  }
+
   function submitCtx(ctx) {
     if (!ctx || !ctx.refs || !ctx.refs.titleInput) return false;
     if (ctx.isSheet && ctx.draftOwner !== sheetDraftOwner()) return false;
@@ -986,6 +1057,10 @@ window.QuickCapture = (function() {
 
     const payload = computeSubmitPayload(ctx, rawTitle);
     if (!payload) return false;
+
+    const composerState = captureComposerState(ctx);
+    const storageBefore = typeof window !== 'undefined' && window.MJStorage &&
+      typeof window.MJStorage.writeState === 'function' ? window.MJStorage.writeState() : null;
 
     let created = null;
     if (typeof window !== 'undefined' && window.MJStorage && typeof window.MJStorage.addItem === 'function') {
@@ -1007,6 +1082,13 @@ window.QuickCapture = (function() {
     if (onCreated) onCreated();
 
     resetContextAfterSave(ctx);
+
+    const storageAfter = typeof window !== 'undefined' && window.MJStorage &&
+      typeof window.MJStorage.writeState === 'function' ? window.MJStorage.writeState() : null;
+    if (storageBefore && storageAfter && storageAfter.count > storageBefore.count) {
+      restoreComposerAfterFailedSave(ctx, composerState);
+      return false;
+    }
 
     if (!ctx.isSheet) {
       inlinePersist[savedKind].expanded = true;
@@ -1049,6 +1131,16 @@ window.QuickCapture = (function() {
         }
       });
       if (ctx.isSheet) watchSheetUndoPlacement(ctx);
+    }
+
+    if (typeof window !== 'undefined' && window.MJStorage && typeof window.MJStorage.pendingWrite === 'function') {
+      const pending = window.MJStorage.pendingWrite();
+      if (pending && typeof pending.then === 'function') {
+        pending.then((ok) => {
+          if (ok || ctx.kind !== savedKind) return;
+          restoreComposerAfterFailedSave(ctx, composerState);
+        });
+      }
     }
 
     return true;
