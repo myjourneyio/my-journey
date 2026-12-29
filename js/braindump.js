@@ -148,6 +148,92 @@ window.BrainDump = (function() {
     currentCourse = courseId;
   }
 
+  let coursesManagerBound = false;
+  function renderCoursesManagerList() {
+    const listEl = typeof document !== 'undefined' ? document.getElementById('courses-manager-list') : null;
+    if (!listEl || !window.Courses) return;
+    const allCourses = window.Courses.getCourses({ includeArchived: true });
+    const allNotes = window.MJStorage ? window.MJStorage.getData('mj_braindump') : [];
+    if (!allCourses.length) {
+      listEl.innerHTML = `<p style="color: var(--text-secondary); margin: 0.5rem 0; text-align: center;">${window.escapeHTML(t('courses.empty', 'No courses yet.'))}</p>`;
+      return;
+    }
+    listEl.innerHTML = allCourses.map(c => {
+      const count = allNotes.filter(n => n && !n.archived && (n.courseId || '') === c.id).length;
+      const safeId = window.escapeHTML(c.id);
+      const safeName = window.escapeHTML(c.name);
+      const safeColor = window.escapeHTML(c.color || '#5B7FFF');
+      return `
+        <div class="course-manager-row" data-course-id="${safeId}" style="display:flex; flex-wrap:wrap; align-items:center; gap:0.5rem; padding:0.5rem; border:1px solid var(--border); border-radius:var(--radius-sm); background:var(--bg-primary); opacity:${c.archived ? '0.68' : '1'};">
+          <span class="course-tab-dot" aria-hidden="true" style="background-color:${safeColor}; flex-shrink:0;"></span>
+          <input type="text" class="input course-rename-input" dir="auto" maxlength="60" value="${safeName}" data-course-id="${safeId}" aria-label="${safeName}" style="flex:1 1 160px; min-width:0; padding:6px 8px; min-height:36px;">
+          <span class="folder-count" style="flex-shrink:0;">${count}</span>
+          ${c.archived ? `<span class="tag" style="font-size:0.7rem; flex-shrink:0;">${window.escapeHTML(t('courses.archived_badge', 'Archived'))}</span>` : ''}
+          <button type="button" class="btn btn-secondary btn-sm course-rename-save" data-course-id="${safeId}" style="flex-shrink:0;">${window.escapeHTML(t('courses.rename', 'Rename'))}</button>
+          <button type="button" class="btn btn-secondary btn-sm course-archive-toggle" data-course-id="${safeId}" data-archived="${c.archived ? 'true' : 'false'}" style="flex-shrink:0;">${window.escapeHTML(c.archived ? t('courses.restore', 'Restore') : t('courses.archive', 'Archive'))}</button>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function openCoursesManager() {
+    const modal = typeof document !== 'undefined' ? document.getElementById('modal-manage-courses') : null;
+    if (!modal || !window.Courses) return;
+    if (!coursesManagerBound) {
+      coursesManagerBound = true;
+      const form = modal.querySelector('#course-create-form');
+      if (form) {
+        form.addEventListener('submit', (ev) => {
+          ev.preventDefault();
+          const input = modal.querySelector('#course-new-name');
+          const name = input ? input.value.trim() : '';
+          if (!name) {
+            if (window.App && window.App.showToast) window.App.showToast(t('courses.name_required', 'Enter a course name.'), 'error');
+            return;
+          }
+          window.Courses.createCourse({ name });
+          if (input) input.value = '';
+          renderCoursesManagerList();
+          render();
+        });
+      }
+      modal.addEventListener('click', (ev) => {
+        const renameBtn = ev.target.closest('.course-rename-save');
+        if (renameBtn) {
+          const cid = renameBtn.dataset.courseId;
+          const row = renameBtn.closest('.course-manager-row');
+          const input = row ? row.querySelector('.course-rename-input') : null;
+          const nextName = input ? input.value.trim() : '';
+          if (!nextName) {
+            if (window.App && window.App.showToast) window.App.showToast(t('courses.name_required', 'Enter a course name.'), 'error');
+            return;
+          }
+          window.Courses.renameCourse(cid, nextName);
+          renderCoursesManagerList();
+          render();
+          return;
+        }
+        const archBtn = ev.target.closest('.course-archive-toggle');
+        if (archBtn) {
+          const cid = archBtn.dataset.courseId;
+          const isArchived = archBtn.dataset.archived === 'true';
+          if (isArchived && typeof window.Courses.unarchiveCourse === 'function') {
+            window.Courses.unarchiveCourse(cid);
+          } else if (typeof window.Courses.archiveCourse === 'function') {
+            window.Courses.archiveCourse(cid);
+            if (currentCourse === cid) currentCourse = null;
+          }
+          renderCoursesManagerList();
+          render();
+        }
+      });
+    }
+    renderCoursesManagerList();
+    if (window.App && typeof window.App.openModal === 'function') {
+      window.App.openModal('modal-manage-courses');
+    }
+  }
+
   function setFilter(nextFilter) {
     const allowed = ['all', 'pinned', 'archived', 'bin'];
     const normalized = allowed.includes(nextFilter) ? nextFilter : 'all';
@@ -3524,6 +3610,10 @@ window.BrainDump = (function() {
           }, null, pill);
           return;
         }
+        if (e.target.closest('#open-courses-manager-btn')) {
+          openCoursesManager();
+          return;
+        }
         if (e.target.closest('.course-tab-pill')) {
           const coursePill = e.target.closest('.course-tab-pill');
           update(() => {
@@ -5837,9 +5927,9 @@ window.BrainDump = (function() {
       </div>
 
       <!-- Course Bar -->
-      ${courses.length ? `
       <div class="course-bar-container">
         <div class="course-tabs-strip" role="group" aria-label="${window.escapeHTML(t('courses.filter_label', 'Filter by course'))}">
+          ${courses.length ? `
           <button type="button" class="course-tab-pill ${currentCourse === null ? 'active' : ''}" aria-pressed="${currentCourse === null}" data-all-courses>
             <i data-lucide="graduation-cap" aria-hidden="true" style="width: 14px; height: 14px;"></i>
             <span>${window.escapeHTML(t('courses.all_courses', 'All courses'))}</span>
@@ -5854,9 +5944,13 @@ window.BrainDump = (function() {
                 <span class="folder-count">${count}</span>
               </button>`;
           }).join('')}
+          ` : ''}
+          <button type="button" id="open-courses-manager-btn" class="add-folder-pill">
+            <i data-lucide="graduation-cap" aria-hidden="true" style="width: 13px; height: 13px;"></i>
+            <span>${window.escapeHTML(t('courses.manage', 'Courses'))}</span>
+          </button>
         </div>
       </div>
-      ` : ''}
 
       ${!isMobile ? `
       <div class="braindump-keep-wrap">
@@ -6227,14 +6321,21 @@ window.BrainDump = (function() {
     const modalMenu = document.getElementById('view-folder-dropdown-menu');
     const modalHidden = document.getElementById('view-braindump-folder');
     const modalLabel = document.getElementById('view-folder-selected-name');
+    const effectiveInitialFolder = initialFolder === undefined ? currentFolder : initialFolder;
+    let selectedFolder = '';
     if (modalHidden && modalLabel) {
-      const initialChoices = initialFolder && window.Folders ? window.Folders.getFolders() : null;
-      const selectedFolder = initialChoices && initialChoices.includes(initialFolder) ? initialFolder : '';
+      const initialChoices = effectiveInitialFolder && window.Folders ? window.Folders.getFolders() : null;
+      selectedFolder = initialChoices && initialChoices.includes(effectiveInitialFolder) ? effectiveInitialFolder : '';
       modalHidden.value = selectedFolder;
       updateModalFolderLabel(modalLabel, selectedFolder);
       populateFolderDropdownMenu(modalMenu, selectedFolder, initialChoices);
     }
-    populateCourseSelect(document.getElementById('view-braindump-course'), currentCourse || '');
+    let preselectedCourse = currentCourse || '';
+    if (!preselectedCourse && selectedFolder && window.Courses && typeof window.Courses.findByFolderName === 'function') {
+      const linkedCourse = window.Courses.findByFolderName(selectedFolder);
+      if (linkedCourse && linkedCourse.id && !linkedCourse.archived) preselectedCourse = linkedCourse.id;
+    }
+    populateCourseSelect(document.getElementById('view-braindump-course'), preselectedCourse);
 
     applyModalColor(modal, getDefaultNoteColor());
     if (modal.dataset) modal.dataset.dirty = '';

@@ -109,6 +109,12 @@ window.Folders = (function() {
       }
     });
     if (updated) window.MJStorage.setData('mj_braindump', thoughts);
+    try {
+      if (window.Courses && typeof window.Courses.findByFolderName === 'function' && typeof window.Courses.renameCourse === 'function') {
+        const linked = window.Courses.findByFolderName(oldName);
+        if (linked && linked.id) window.Courses.renameCourse(linked.id, trimmed);
+      }
+    } catch (e) {}
   }
 
   function deleteFolder(name) {
@@ -126,6 +132,12 @@ window.Folders = (function() {
       }
     });
     if (updated) window.MJStorage.setData('mj_braindump', thoughts);
+    try {
+      if (window.Courses && typeof window.Courses.findByFolderName === 'function' && typeof window.Courses.archiveCourse === 'function') {
+        const linked = window.Courses.findByFolderName(name);
+        if (linked && linked.id && !linked.archived) window.Courses.archiveCourse(linked.id);
+      }
+    } catch (e) {}
   }
 
   return {

@@ -1955,6 +1955,21 @@
     padding-bottom: 6px;
   }
 
+  #modal-view-braindump .note-course-picker {
+    flex: 1 1 100%;
+    order: -1;
+    width: 100%;
+    min-width: 0;
+    margin-block-end: 4px;
+  }
+
+  #modal-view-braindump .note-course-select {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    min-height: 40px;
+  }
+
   #view-folder-dropdown-container {
     min-width: 0;
     max-width: 100%;

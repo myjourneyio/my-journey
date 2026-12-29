@@ -1976,6 +1976,23 @@
       </div>
     </div>
 
+    <!-- Courses Manager Modal (Create / Rename / Archive) -->
+    <div class="modal-overlay" id="modal-manage-courses" role="dialog" aria-modal="true" aria-labelledby="courses-manager-title" aria-hidden="true">
+      <div class="modal-content" style="max-width: 460px; width: 94%; max-height: calc(100dvh - 32px); display: flex; flex-direction: column;">
+        <div class="modal-header">
+          <h3 id="courses-manager-title" style="margin: 0;" data-i18n="courses.manage">Courses</h3>
+          <button type="button" class="modal-close" data-close-modal="modal-manage-courses" aria-label="Close dialog" data-i18n-aria="common.close_dialog"><i data-lucide="x"></i></button>
+        </div>
+        <div class="modal-body" style="overflow-y: auto; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 0.75rem;">
+          <form id="course-create-form" style="display: flex; gap: 0.5rem;">
+            <input type="text" id="course-new-name" class="input" dir="auto" maxlength="60" placeholder="New course name" data-i18n-placeholder="courses.create_placeholder" style="flex: 1 1 auto; min-width: 0;">
+            <button type="submit" class="btn btn-primary btn-sm" id="course-create-submit" data-i18n="courses.add">Add course</button>
+          </form>
+          <div id="courses-manager-list" style="display: flex; flex-direction: column; gap: 0.5rem;"></div>
+        </div>
+      </div>
+    </div>
+
     <!-- Folder Modal (Create / Rename) -->
     <div class="modal-overlay" id="modal-folder-form" role="dialog" aria-modal="true" aria-labelledby="folder-form-modal-title">
       <div class="modal-content folder-modal-content">
