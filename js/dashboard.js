@@ -597,7 +597,7 @@ window.Dashboard = (function() {
                         <span class="progress-fill" style="display: block; background: var(--accent-primary); height: 100%; width: ${percent}%;"></span>
                       </span>
                       <span style="margin-top: 0.5rem; font-size: 0.75rem; color: var(--text-secondary);">
-                        ${completed} / ${total} ${t('goals.milestones', 'Milestones')}
+                        <bdi dir="ltr">${completed} / ${total}</bdi> ${t('goals.milestones', 'Milestones')}
                       </span>
                     </button>
                   `;}).join('')}
