@@ -28,7 +28,8 @@ test('a new encrypted backup needs a longer password, old files still open', () 
 });
 
 test('a restore with no safety copy is refused instead of destroying the only copy', () => {
-  assert.match(backup, /if \(!createSafetySnapshot\(!!committed\)\)/, 'the snapshot result must be checked');
+  assert.match(backup, /const snapshotOk = createSafetySnapshot\(!!committed\);/, 'the snapshot result must be checked');
+  assert.match(backup, /if \(!snapshotOk && mode === 'overwrite'\)/, 'only an overwrite is blocked, a merge still works');
   assert.match(backup, /backup\.snapshot_failed/, 'the user must be told why nothing happened');
   const snapshot = backup.slice(backup.indexOf('function createSafetySnapshot'), backup.indexOf('function getSafetySnapshot'));
   assert.ok(!/getData\(key\)\) \|\| \[\]/.test(snapshot), 'a snapshot must never record empty collections for an unreadable store');

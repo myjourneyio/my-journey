@@ -1472,9 +1472,11 @@ window.Backup = (function() {
     if (!window.MJStorage.supportsBackupVersion(parsedObj)) return false;
     try { localStorage.setItem('starterSeeded', 'true'); } catch (e) {}
     if (saveSnapshot) {
-      // No recovery point means no overwrite. Refuse rather than destroy the only
-      // copy of someone's notes with nothing to undo to.
-      if (!createSafetySnapshot(!!committed)) {
+      // A snapshot is the only undo an overwrite has, so no snapshot means no
+      // overwrite. A merge adds to what is there and never needs one, so it goes
+      // ahead without a recovery point rather than blocking the user.
+      const snapshotOk = createSafetySnapshot(!!committed);
+      if (!snapshotOk && mode === 'overwrite') {
         if (window.App && window.App.showToast) {
           window.App.showToast(t('backup.snapshot_failed', 'Could not save a safety copy of your workspace, so nothing was restored. Try again.'), 'error');
         }
