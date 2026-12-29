@@ -105,3 +105,12 @@ test('the course strip and chip are styled for both themes and RTL', () => {
   assert.ok(css.includes('.note-course-select'), 'the editor course picker needs styles');
   assert.ok(!/margin-left|margin-right|padding-left|padding-right/.test(css.slice(css.indexOf('.course-bar-container'), css.indexOf('.note-course-select') + 200)), 'course styles must use logical properties for RTL');
 });
+
+test('the quick capture task sheet can assign a course at creation time', () => {
+  const src = read('js/quick-capture.js');
+  assert.ok(src.includes("class=\"qc-course-select\""), 'the quick capture chips row needs a course select');
+  assert.match(src, /courseSelect: q\('\.qc-course-select'\)/, 'the select must be collected with the other refs');
+  assert.match(src, /courseId: \(ctx\.refs && ctx\.refs\.courseSelect\)/, 'the created task must carry the chosen course');
+  assert.match(src, /if \(ctx\.refs\.courseSelect\) ctx\.refs\.courseSelect\.value = ''/, 'the course clears after a task is saved');
+  assert.match(src, /const courseGroupHtml = courseOptions\.length \?/, 'no courses means no course chip');
+});
