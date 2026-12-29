@@ -1447,7 +1447,7 @@
   "settings.account_delete_reauth_prompt": "أدخل كلمة المرور لتأكيد حذف الحساب.",
   "settings.account_delete_reauth_failed": "لم يتم حذف حسابك: كلمة المرور غير مطابقة.",
   "ai.report_response": "إبلاغ",
-  "ai.report_saved": "التقرير جاهز للإرسال. شكرًا لك.",
+  "ai.report_saved": "تم حفظ البلاغ على هذا الجهاز. شكرًا لك.",
   "ai.report_failed": "تعذّر تجهيز التقرير.",
   "settings.account_delete_cleanup_failed": "تم حذف حسابك، لكن تعذّر مسح الملاحظات المحفوظة على هذا الجهاز. امسحها من الإعدادات، البيانات والنسخ الاحتياطي.",
   "settings.account_delete_confirm_title": "حذف حسابك",
