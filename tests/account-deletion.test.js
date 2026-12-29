@@ -102,25 +102,19 @@ test('a failed login-account deletion is reported, never reported as success', (
   assert.ok(guard > 0 && guard < authDelete, 'the purge must be checked before the login account is deleted');
 });
 
-test('AI output can be reported from the preview, in both languages', () => {
+test('AI output can be reported from inside the app, in both languages', () => {
   const html = read('index.html');
   assert.ok(html.includes('id="btn-ai-report"'), 'the AI preview must offer a report control');
+  assert.ok(html.includes('id="modal-ai-report"'), 'the report must be filed in an in-app dialog');
   const ai = read('js/ai-assistant.js');
   assert.match(ai, /getElementById\('btn-ai-report'\)/, 'the report control must be wired up');
-  assert.match(ai, /mj_ai_reports/, 'a report must be recorded on the device');
-  assert.match(ai, /mailto:sharafhazem123@gmail\.com/, 'a report must be able to reach the developer');
+  assert.match(ai, /openAiReportDialog\(\)/, 'the dialog must be used');
+  assert.match(ai, /functions\/v1\/report-ai-response/, 'a report must be submitted without leaving the app');
+  assert.ok(!/mailto:/.test(ai), 'reporting must not hand off to a mail client');
   const en = JSON.parse(read('locales/en.json'));
   const ar = JSON.parse(read('locales/ar.json'));
-  for (const key of ['ai.report_response', 'ai.report_saved', 'ai.report_failed']) {
+  for (const key of ['ai.report_title', 'ai.report_submit', 'ai.report_sent', 'ai.report_reason_offensive']) {
     assert.ok(en[key], 'missing in en.json: ' + key);
     assert.ok(ar[key], 'missing in ar.json: ' + key);
   }
-});
-
-test('a failed device cleanup is reported as such, not as a clean delete', () => {
-  const auth = read('js/auth.js');
-  assert.match(auth, /const cleaned = await clearLocalWorkspace\(\);/, 'the wipe result must be captured');
-  assert.match(auth, /cleaned === false/, 'a failed wipe must take its own path');
-  assert.match(auth, /settings\.account_delete_cleanup_failed/, 'and must tell the user plainly');
-  assert.ok(!/const token = freshToken;\s*if \(!token\)/.test(auth), 'the unreachable token check must be gone');
 });

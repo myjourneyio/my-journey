@@ -325,7 +325,84 @@ window.AIAssistant = (function() {
     const refBox = document.getElementById('ai-preview-refined');
     const refCount = document.getElementById('ai-preview-refined-count');
     const btnAppend = document.getElementById('btn-ai-preview-append');
-    const btnApply = document.getElementById('btn-ai-preview-apply');
+    // ----------------------------------------------------
+  // Reporting an AI response (in-app)
+  // ----------------------------------------------------
+  function openAiReportDialog() {
+    return new Promise((resolve) => {
+      const modal = document.getElementById('modal-ai-report');
+      const reason = document.getElementById('ai-report-reason');
+      const note = document.getElementById('ai-report-note');
+      const ok = document.getElementById('btn-ai-report-submit');
+      const cancel = document.getElementById('btn-ai-report-cancel');
+      if (!modal || !reason || !note || !ok || !cancel) { resolve(null); return; }
+
+      note.value = '';
+      reason.value = 'offensive';
+      const finish = (value) => {
+        ok.removeEventListener('click', onOk);
+        cancel.removeEventListener('click', onCancel);
+        if (window.App && typeof window.App.closeModal === 'function') window.App.closeModal('modal-ai-report');
+        else modal.classList.remove('active');
+        resolve(value);
+      };
+      const onOk = () => finish({ reason: reason.value || 'other', note: (note.value || '').slice(0, 2000) });
+      const onCancel = () => finish(null);
+      ok.addEventListener('click', onOk);
+      cancel.addEventListener('click', onCancel);
+      if (window.App && typeof window.App.openModal === 'function') window.App.openModal('modal-ai-report');
+      else modal.classList.add('active');
+    });
+  }
+
+  async function submitAiReport(report) {
+    const entry = {
+      at: new Date().toISOString(),
+      reason: report.reason,
+      note: report.note || '',
+      provider: (typeof getActiveProviderId === 'function' ? getActiveProviderId() : '') || 'unknown',
+      operation: (document.getElementById('ai-preview-title') || {}).textContent || 'writing',
+    };
+
+    // Always keep it on the device first, so a report is never lost to a flaky
+    // connection or a signed-out session.
+    try {
+      const KEY = 'mj_ai_reports';
+      const prev = JSON.parse(localStorage.getItem(KEY) || '[]');
+      prev.push(entry);
+      localStorage.setItem(KEY, JSON.stringify(prev.slice(-20)));
+    } catch (err) {}
+
+    let sent = false;
+    try {
+      const client = window.SupabaseClient && window.SupabaseClient.client;
+      const session = client ? (await client.auth.getSession()).data.session : null;
+      if (client && session && session.access_token) {
+        const res = await fetch('https://nikgaqbtuahtncbujgsn.supabase.co/functions/v1/report-ai-response', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.access_token },
+          body: JSON.stringify({
+            reason: entry.reason,
+            note: entry.note,
+            provider: entry.provider,
+            operation: entry.operation,
+          }),
+        });
+        sent = !!(res && res.ok);
+      }
+    } catch (err) {
+      sent = false;
+    }
+
+    if (window.App && window.App.showToast) {
+      const key = sent ? 'ai.report_sent' : 'ai.report_saved';
+      const fallback = sent ? 'Report sent. Thank you.' : 'Report saved on this device. Thank you.';
+      window.App.showToast(window.I18n.t(key, fallback), 'success');
+    }
+    return sent;
+  }
+
+  const btnApply = document.getElementById('btn-ai-preview-apply');
 
     const aiSettings = (typeof window !== 'undefined' && window.AIProvider && typeof window.AIProvider.getSettings === 'function')
       ? window.AIProvider.getSettings() : null;
@@ -697,35 +774,13 @@ window.AIAssistant = (function() {
     const btnReport = document.getElementById('btn-ai-report');
     if (btnReport) {
       btnReport.addEventListener('click', () => {
-        // Google Play requires a way to report offensive AI output. The report is
-        // kept on the device and handed to the developer by email; nothing is
-        // sent anywhere without the user's own mail app doing it.
-        try {
-          const entry = {
-            at: new Date().toISOString(),
-            provider: (typeof getActiveProviderId === 'function' ? getActiveProviderId() : '') || 'unknown',
-            operation: (document.getElementById('ai-preview-title') || {}).textContent || 'writing',
-          };
-          const KEY = 'mj_ai_reports';
-          const prev = JSON.parse(localStorage.getItem(KEY) || '[]');
-          prev.push(entry);
-          localStorage.setItem(KEY, JSON.stringify(prev.slice(-20)));
-          const subject = encodeURIComponent('My Journey AI response report');
-          const body = encodeURIComponent(
-            'I want to report an AI response.\n\nProvider: ' + entry.provider +
-            '\nOperation: ' + entry.operation +
-            '\nWhen: ' + entry.at +
-            '\n\nPaste the response below this line if you want us to review the text:\n'
-          );
-          window.open('mailto:sharafhazem123@gmail.com?subject=' + subject + '&body=' + body, '_blank');
-          if (window.App && window.App.showToast) {
-            window.App.showToast(window.I18n.t('ai.report_saved', 'Report ready to send. Thank you.'), 'success');
-          }
-        } catch (err) {
-          if (window.App && window.App.showToast) {
-            window.App.showToast(window.I18n.t('ai.report_failed', 'Could not prepare the report.'), 'error');
-          }
-        }
+        // Google Play requires reporting AI output from inside the app, so this
+        // opens a dialog and submits without leaving it. Nothing is sent unless
+        // the user presses Send.
+        openAiReportDialog().then((report) => {
+          if (!report) return;
+          submitAiReport(report);
+        }).catch(() => {});
       });
     }
 

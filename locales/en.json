@@ -1453,5 +1453,15 @@
   "settings.account_delete_confirm_title": "Delete your account",
   "settings.account_delete_confirm_body": "This removes your account and everything linked to it, and clears the notes saved on this device. It cannot be undone.",
   "settings.account_delete_password_label": "Enter your password to confirm",
-  "settings.account_delete_password_placeholder": "Your password"
+  "settings.account_delete_password_placeholder": "Your password",
+  "ai.report_title": "Report this response",
+  "ai.report_reason_label": "What is wrong with it?",
+  "ai.report_reason_offensive": "Offensive or inappropriate",
+  "ai.report_reason_harmful": "Harmful or unsafe",
+  "ai.report_reason_wrong": "Wrong or misleading",
+  "ai.report_reason_other": "Something else",
+  "ai.report_note_label": "Anything to add? (optional)",
+  "ai.report_note_placeholder": "Optional note for us",
+  "ai.report_submit": "Send report",
+  "ai.report_sent": "Report sent. Thank you."
 }

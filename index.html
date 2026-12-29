@@ -2409,6 +2409,30 @@
       </div>
     </div>
 
+    <!-- Report an AI response (in-app, no email client needed) -->
+    <div class="modal-overlay" id="modal-ai-report" role="dialog" aria-modal="true" aria-labelledby="ai-report-title" aria-hidden="true" tabindex="-1">
+      <div class="modal-content modal-sm" style="max-width: 460px; width: 94%; border-radius: var(--radius-lg); overflow: hidden; padding: 0;">
+        <div class="modal-header" style="padding: 1.25rem 1.5rem; border-bottom: 1px solid var(--border);">
+          <h2 id="ai-report-title" style="font-size: 1.05rem; margin: 0;" data-i18n="ai.report_title">Report this response</h2>
+        </div>
+        <div class="modal-body" style="padding: 1.25rem 1.5rem;">
+          <label for="ai-report-reason" style="display:block; font-size: 0.82rem; margin-bottom: 0.4rem; color: var(--text-secondary);" data-i18n="ai.report_reason_label">What is wrong with it?</label>
+          <select id="ai-report-reason" class="themed-select" style="width: 100%; padding: 0.6rem 0.7rem; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-secondary); color: var(--text-primary); font-size: 0.95rem;">
+            <option value="offensive" data-i18n="ai.report_reason_offensive">Offensive or inappropriate</option>
+            <option value="harmful" data-i18n="ai.report_reason_harmful">Harmful or unsafe</option>
+            <option value="wrong" data-i18n="ai.report_reason_wrong">Wrong or misleading</option>
+            <option value="other" data-i18n="ai.report_reason_other">Something else</option>
+          </select>
+          <label for="ai-report-note" style="display:block; font-size: 0.82rem; margin: 0.9rem 0 0.4rem; color: var(--text-secondary);" data-i18n="ai.report_note_label">Anything to add? (optional)</label>
+          <textarea id="ai-report-note" rows="3" data-i18n-placeholder="ai.report_note_placeholder" placeholder="Optional note for us" style="width: 100%; padding: 0.6rem 0.7rem; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-secondary); color: var(--text-primary); font-size: 0.95rem; resize: vertical;"></textarea>
+        </div>
+        <div class="modal-footer" style="padding: 1rem 1.5rem; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; gap: 0.5rem;">
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-ai-report-cancel" data-i18n="common.cancel">Cancel</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-ai-report-submit" data-i18n="ai.report_submit">Send report</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Account deletion confirmation (masked password) -->
     <div class="modal-overlay" id="modal-account-delete-confirm" role="dialog" aria-modal="true" aria-labelledby="account-delete-title" aria-hidden="true" tabindex="-1">
       <div class="modal-content modal-sm" style="max-width: 460px; width: 94%; border-radius: var(--radius-lg); overflow: hidden; padding: 0;">
