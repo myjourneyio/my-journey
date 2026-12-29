@@ -6,6 +6,7 @@ window.AISearch = (function() {
   let extractor = null;
   let isReady = false;
   let isDownloading = false;
+  let isUnavailable = false;
   let embeddingsCache = [];
 
   function t(key, fallback) {
@@ -17,7 +18,8 @@ window.AISearch = (function() {
   }
 
   async function initModel(progressCallback, statusCallback) {
-    if (isReady || isDownloading) return;
+    if (isReady) return true;
+    if (isDownloading) return false;
     isDownloading = true;
 
     try {
@@ -39,8 +41,9 @@ window.AISearch = (function() {
         console.warn('Local transformers library unavailable; falling back to keyword search.');
         isDownloading = false;
         isReady = false;
+        isUnavailable = true;
         if (statusCallback) statusCallback(t('search.ai_model_unavailable', 'Local AI search unavailable (using keyword search)'));
-        return;
+        return false;
       }
       
       transformers.env.allowLocalModels = false;
@@ -54,13 +57,17 @@ window.AISearch = (function() {
       await updateEmbeddings();
       
       isReady = true;
+      isUnavailable = false;
       isDownloading = false;
       if (statusCallback) statusCallback(t('search.ai_model_ready', 'AI Search Ready (Local & Private)'));
+      return true;
       
     } catch (err) {
       console.error('Failed to init local AI:', err);
       isDownloading = false;
+      isUnavailable = true;
       if (statusCallback) statusCallback(t('search.ai_model_failed', 'Failed to load AI model.'));
+      return false;
     }
   }
 
@@ -160,6 +167,7 @@ window.AISearch = (function() {
     findRelated,
     embedText,
     get isReady() { return isReady; }, 
-    get isDownloading() { return isDownloading; } 
+    get isDownloading() { return isDownloading; },
+    get isUnavailable() { return isUnavailable; }
   };
 })();

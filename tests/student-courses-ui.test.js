@@ -67,7 +67,8 @@ test('the note editor offers a course picker and saves the choice', () => {
   assert.ok(html.includes('id="view-braindump-course"'), 'the note editor must carry a course picker');
   const src = read('js/braindump.js');
   assert.match(src, /populateCourseSelect\(document\.getElementById\('view-braindump-course'\), item\.courseId \|\| ''\)/, 'editing a note preselects its course');
-  assert.match(src, /populateCourseSelect\(document\.getElementById\('view-braindump-course'\), currentCourse \|\| ''\)/, 'a new note inherits the active course filter');
+  assert.match(src, /let preselectedCourse = currentCourse \|\| '';/, 'a new note starts from the active course filter');
+  assert.match(src, /populateCourseSelect\(document\.getElementById\('view-braindump-course'\), preselectedCourse\)/, 'a new note inherits the active course filter or linked folder course');
   assert.match(src, /const courseId = courseEl \? \(courseEl\.value \|\| ''\) : '';/, 'saving reads the picker');
   assert.match(src, /mergeEditor\(modal, currentItem, title, folder, color, courseId\)/, 'an edit writes the course through the merge path');
   assert.match(src, /saveModalChecklist\(id, title, folder, color, \{ silent, courseId \}\)/, 'a checklist save writes the course too');

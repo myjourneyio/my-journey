@@ -295,7 +295,7 @@ window.Search = (function() {
       aiToggle.addEventListener('change', (e) => {
         if (e.target.checked && window.AISearch && !window.AISearch.isReady) {
           if (aiStatus) aiStatus.style.display = 'inline';
-          window.AISearch.initModel(
+          Promise.resolve(window.AISearch.initModel(
             (progress) => {
               if (progress.status === 'progress' && aiStatus) {
                 aiStatus.textContent = t('search.loading_model', 'Loading semantic model: {percent}%...', { percent: Math.round(progress.progress) });
@@ -311,7 +311,19 @@ window.Search = (function() {
                 }
               }
             }
-          );
+          )).then((ready) => {
+            if (ready === false || (window.AISearch && window.AISearch.isUnavailable)) {
+              aiToggle.checked = false;
+              aiToggle.disabled = true;
+              aiToggle.setAttribute('aria-disabled', 'true');
+              if (aiStatus) {
+                aiStatus.style.display = 'inline';
+                if (!aiStatus.textContent) {
+                  aiStatus.textContent = t('search.ai_model_unavailable', 'Local AI search unavailable (using keyword search)');
+                }
+              }
+            }
+          });
         }
         if (searchInput) {
           performSearch(beginSearch(searchInput.value));

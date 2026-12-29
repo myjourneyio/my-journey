@@ -148,6 +148,92 @@ window.BrainDump = (function() {
     currentCourse = courseId;
   }
 
+  let coursesManagerBound = false;
+  function renderCoursesManagerList() {
+    const listEl = typeof document !== 'undefined' ? document.getElementById('courses-manager-list') : null;
+    if (!listEl || !window.Courses) return;
+    const allCourses = window.Courses.getCourses({ includeArchived: true });
+    const allNotes = window.MJStorage ? window.MJStorage.getData('mj_braindump') : [];
+    if (!allCourses.length) {
+      listEl.innerHTML = `<p style="color: var(--text-secondary); margin: 0.5rem 0; text-align: center;">${window.escapeHTML(t('courses.empty', 'No courses yet.'))}</p>`;
+      return;
+    }
+    listEl.innerHTML = allCourses.map(c => {
+      const count = allNotes.filter(n => n && !n.archived && (n.courseId || '') === c.id).length;
+      const safeId = window.escapeHTML(c.id);
+      const safeName = window.escapeHTML(c.name);
+      const safeColor = window.escapeHTML(c.color || '#5B7FFF');
+      return `
+        <div class="course-manager-row" data-course-id="${safeId}" style="display:flex; flex-wrap:wrap; align-items:center; gap:0.5rem; padding:0.5rem; border:1px solid var(--border); border-radius:var(--radius-sm); background:var(--bg-primary); opacity:${c.archived ? '0.68' : '1'};">
+          <span class="course-tab-dot" aria-hidden="true" style="background-color:${safeColor}; flex-shrink:0;"></span>
+          <input type="text" class="input course-rename-input" dir="auto" maxlength="60" value="${safeName}" data-course-id="${safeId}" aria-label="${safeName}" style="flex:1 1 160px; min-width:0; padding:6px 8px; min-height:36px;">
+          <span class="folder-count" style="flex-shrink:0;">${count}</span>
+          ${c.archived ? `<span class="tag" style="font-size:0.7rem; flex-shrink:0;">${window.escapeHTML(t('courses.archived_badge', 'Archived'))}</span>` : ''}
+          <button type="button" class="btn btn-secondary btn-sm course-rename-save" data-course-id="${safeId}" style="flex-shrink:0;">${window.escapeHTML(t('courses.rename', 'Rename'))}</button>
+          <button type="button" class="btn btn-secondary btn-sm course-archive-toggle" data-course-id="${safeId}" data-archived="${c.archived ? 'true' : 'false'}" style="flex-shrink:0;">${window.escapeHTML(c.archived ? t('courses.restore', 'Restore') : t('courses.archive', 'Archive'))}</button>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function openCoursesManager() {
+    const modal = typeof document !== 'undefined' ? document.getElementById('modal-manage-courses') : null;
+    if (!modal || !window.Courses) return;
+    if (!coursesManagerBound) {
+      coursesManagerBound = true;
+      const form = modal.querySelector('#course-create-form');
+      if (form) {
+        form.addEventListener('submit', (ev) => {
+          ev.preventDefault();
+          const input = modal.querySelector('#course-new-name');
+          const name = input ? input.value.trim() : '';
+          if (!name) {
+            if (window.App && window.App.showToast) window.App.showToast(t('courses.name_required', 'Enter a course name.'), 'error');
+            return;
+          }
+          window.Courses.createCourse({ name });
+          if (input) input.value = '';
+          renderCoursesManagerList();
+          render();
+        });
+      }
+      modal.addEventListener('click', (ev) => {
+        const renameBtn = ev.target.closest('.course-rename-save');
+        if (renameBtn) {
+          const cid = renameBtn.dataset.courseId;
+          const row = renameBtn.closest('.course-manager-row');
+          const input = row ? row.querySelector('.course-rename-input') : null;
+          const nextName = input ? input.value.trim() : '';
+          if (!nextName) {
+            if (window.App && window.App.showToast) window.App.showToast(t('courses.name_required', 'Enter a course name.'), 'error');
+            return;
+          }
+          window.Courses.renameCourse(cid, nextName);
+          renderCoursesManagerList();
+          render();
+          return;
+        }
+        const archBtn = ev.target.closest('.course-archive-toggle');
+        if (archBtn) {
+          const cid = archBtn.dataset.courseId;
+          const isArchived = archBtn.dataset.archived === 'true';
+          if (isArchived && typeof window.Courses.unarchiveCourse === 'function') {
+            window.Courses.unarchiveCourse(cid);
+          } else if (typeof window.Courses.archiveCourse === 'function') {
+            window.Courses.archiveCourse(cid);
+            if (currentCourse === cid) currentCourse = null;
+          }
+          renderCoursesManagerList();
+          render();
+        }
+      });
+    }
+    renderCoursesManagerList();
+    if (window.App && typeof window.App.openModal === 'function') {
+      window.App.openModal('modal-manage-courses');
+    }
+  }
+
   function setFilter(nextFilter) {
     const allowed = ['all', 'pinned', 'archived', 'bin'];
     const normalized = allowed.includes(nextFilter) ? nextFilter : 'all';
@@ -717,6 +803,7 @@ window.BrainDump = (function() {
       }
     }
 
+    try { if (typeof localStorage !== 'undefined' && localStorage) localStorage.removeItem('mj_note_draft'); } catch (e) {}
     syncNoteSaveStatus(modal, 'clean');
     if (container) render();
     if (typeof window !== 'undefined' && window.Dashboard && typeof window.Dashboard.render === 'function') {
@@ -2010,29 +2097,15 @@ window.BrainDump = (function() {
     const chkContainer = typeof document !== 'undefined' ? document.getElementById('view-braindump-checklist-container') : null;
     if (!chkContainer) return;
 
-    const unticked = items.filter((it) => !it.completed);
-    const ticked = items.filter((it) => it.completed);
     const addLabel = window.escapeHTML(t('braindump.list_item', 'List item'));
-    const headerLabel = window.escapeHTML(t('braindump.ticked_items_header', '{count} ticked items', { count: ticked.length }));
     let html = '<div class="braindump-checklist-items-list">';
-    unticked.forEach((it) => { html += checklistRowHtml(it); });
+    items.forEach((it) => { html += checklistRowHtml(it); });
     html += `
       <button type="button" id="modal-add-checklist-item" class="checklist-add-item">
         <i data-lucide="plus" aria-hidden="true"></i>
         <span>${addLabel}</span>
       </button>
     `;
-    if (ticked.length) {
-      html += `
-        <button type="button" class="checklist-ticked-toggle" aria-expanded="${tickedSectionCollapsed ? 'false' : 'true'}">
-          <i data-lucide="chevron-down" class="checklist-ticked-chevron" aria-hidden="true"></i>
-          <span>${headerLabel}</span>
-        </button>
-      `;
-      if (!tickedSectionCollapsed) {
-        ticked.forEach((it) => { html += checklistRowHtml(it); });
-      }
-    }
     html += '</div>';
     pauseChecklistAnchoring(modal, focus);
     chkContainer.innerHTML = html;
@@ -2319,6 +2392,16 @@ window.BrainDump = (function() {
     }
 
     if (modal.dataset) modal.dataset.dirty = '';
+    if (!silent) {
+      try { if (typeof localStorage !== 'undefined' && localStorage) localStorage.removeItem('mj_note_draft'); } catch (e) {}
+    } else if (window.MJStorage && typeof window.MJStorage.pendingWrite === 'function') {
+      const pw = window.MJStorage.pendingWrite();
+      if (pw && typeof pw.then === 'function') {
+        pw.then(ok => {
+          if (ok) try { if (typeof localStorage !== 'undefined' && localStorage) localStorage.removeItem('mj_note_draft'); } catch (e) {}
+        });
+      }
+    }
     syncNoteSaveStatus(modal, 'clean');
     if (container) render();
     if (typeof window !== 'undefined' && window.Dashboard && typeof window.Dashboard.render === 'function') {
@@ -3121,11 +3204,94 @@ window.BrainDump = (function() {
 
     if (!lifecycleListenersAttached) {
       lifecycleListenersAttached = true;
+      const NOTE_DRAFT_KEY = 'mj_note_draft';
+      const saveNoteDraftSync = () => {
+        const modal = typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('modal-view-braindump')
+          : null;
+        if (!modal || !modal.classList || !modal.classList.contains('active') || !modal.dataset || modal.dataset.dirty !== 'true') {
+          return;
+        }
+        try {
+          if (typeof localStorage === 'undefined' || !localStorage) return;
+          const id = modal.dataset.id || '';
+          const isNew = modal.dataset.isNew === 'true' || !id;
+          const type = modal.dataset.type === 'checklist' ? 'checklist' : 'note';
+          const titleEl = modal.querySelector('#view-braindump-title');
+          const folderEl = modal.querySelector('#view-braindump-folder');
+          const courseEl = modal.querySelector('#view-braindump-course');
+          const title = titleEl ? String(titleEl.value || '') : '';
+          const text = type === 'note' ? getModalNoteHtml(modal) : '';
+          const plain = type === 'note' ? getModalNotePlainText(modal) : '';
+          const items = type === 'checklist' ? getModalChecklistItems(modal, id, true) : null;
+          const hasBody = type === 'checklist'
+            ? (Array.isArray(items) && items.some(it => it && it.text && it.text.trim()))
+            : Boolean(plain && plain.trim());
+          if (!title.trim() && !hasBody) {
+            localStorage.removeItem(NOTE_DRAFT_KEY);
+            return;
+          }
+          localStorage.setItem(NOTE_DRAFT_KEY, JSON.stringify({
+            id,
+            isNew,
+            type,
+            title,
+            text,
+            plain,
+            items,
+            folder: folderEl ? (folderEl.value || '') : '',
+            courseId: courseEl ? (courseEl.value || '') : '',
+            color: modal.dataset.color || getDefaultNoteColor(),
+            updatedAt: Date.now()
+          }));
+        } catch (e) {}
+      };
+      const restoreNoteDraftIfNeeded = () => {
+        try {
+          if (typeof localStorage === 'undefined' || !localStorage) return;
+          const raw = localStorage.getItem(NOTE_DRAFT_KEY);
+          if (!raw) return;
+          localStorage.removeItem(NOTE_DRAFT_KEY);
+          const draft = JSON.parse(raw);
+          if (!draft || typeof draft !== 'object') return;
+          const existing = window.MJStorage ? window.MJStorage.getData('mj_braindump') : [];
+          if (draft.isNew) {
+            const alreadySaved = existing.some(n => n && (n.title || '') === (draft.title || '').trim() &&
+              ((draft.type === 'checklist' && Array.isArray(n.items) && JSON.stringify(n.items.map(i => i.text)) === JSON.stringify((draft.items || []).map(i => i.text))) ||
+               (draft.type !== 'checklist' && (n.text || '') === (draft.text || ''))));
+            if (alreadySaved) return;
+            openNewThoughtModal(draft.type === 'checklist' ? 'checklist' : 'note', draft.folder || undefined);
+          } else if (draft.id && window.MJStorage && window.MJStorage.getItem('mj_braindump', draft.id)) {
+            const stored = window.MJStorage.getItem('mj_braindump', draft.id);
+            if (stored && (stored.title || '') === (draft.title || '').trim() && (stored.text || '') === (draft.text || '')) return;
+            openThoughtModal(draft.id);
+          } else {
+            return;
+          }
+          const modal = document.getElementById('modal-view-braindump');
+          if (!modal) return;
+          const titleEl = modal.querySelector('#view-braindump-title');
+          if (titleEl) titleEl.value = draft.title || '';
+          if (draft.type === 'checklist' && Array.isArray(draft.items)) {
+            modalNewChecklistItems = draft.items;
+            renderModalChecklist(draft.isNew ? '' : draft.id);
+          } else if (window.modalQuillInstance && window.modalQuillInstance.clipboard) {
+            window.modalQuillInstance.clipboard.dangerouslyPasteHTML(window.sanitizeHTML ? window.sanitizeHTML(draft.text || '') : (draft.text || ''), 'silent');
+          } else {
+            const ed = document.getElementById('view-braindump-editor');
+            if (ed) ed.innerHTML = window.sanitizeHTML ? window.sanitizeHTML(draft.text || '') : (draft.text || '');
+          }
+          if (draft.color) applyModalColor(modal, draft.color);
+          if (draft.courseId) populateCourseSelect(document.getElementById('view-braindump-course'), draft.courseId);
+          markModalDirty(modal);
+        } catch (e) {}
+      };
       const handlePageLeave = () => {
         const modal = typeof document !== 'undefined' && typeof document.getElementById === 'function'
           ? document.getElementById('modal-view-braindump')
           : null;
         if (modal && modal.classList && modal.classList.contains('active') && modal.dataset && modal.dataset.dirty === 'true') {
+          saveNoteDraftSync();
           commitModalIfDirty();
         }
         const isMobile = typeof window !== 'undefined' && window.innerWidth <= 768;
@@ -3143,11 +3309,16 @@ window.BrainDump = (function() {
       }
       if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
         window.addEventListener('pagehide', handlePageLeave);
+        window.addEventListener('beforeunload', saveNoteDraftSync);
         window.addEventListener('storage:ready', function() {
           if (container && container.classList && container.classList.contains('active')) {
             render();
           }
+          restoreNoteDraftIfNeeded();
         });
+        if (window.MJStorage && typeof window.MJStorage.isReady === 'function' && window.MJStorage.isReady()) {
+          setTimeout(restoreNoteDraftIfNeeded, 0);
+        }
         window.addEventListener('mj:data-changed', function(e) {
           const detail = e && e.detail;
           if (detail && detail.action === 'peer' && (detail.key === 'mj_braindump' || detail.key === '*')) {
@@ -3423,6 +3594,10 @@ window.BrainDump = (function() {
           update(() => {
             selectFolder(pill.hasAttribute('data-all-folders') ? null : pill.dataset.folder);
           }, null, pill);
+          return;
+        }
+        if (e.target.closest('#open-courses-manager-btn')) {
+          openCoursesManager();
           return;
         }
         if (e.target.closest('.course-tab-pill')) {
@@ -3959,10 +4134,9 @@ window.BrainDump = (function() {
           const itemId = check.dataset.itemId;
           const keyboardToggle = e.detail === 0 && document.activeElement === check;
           markModalDirty(viewModal);
-          const next = reorderOnToggle(state.items, itemId);
+          const next = state.items.map(it => it && it.id === itemId ? { ...it, completed: !it.completed } : it);
           commitModalChecklist(viewModal, next, { immediate: true });
-          const focus = keyboardToggle ? { itemId: itemId, which: 'after-check',
-            hiddenByCollapse: tickedSectionCollapsed && next.some(it => it.id === itemId && it.completed) }
+          const focus = keyboardToggle ? { itemId: itemId, which: 'after-check', hiddenByCollapse: false }
             : { itemId: itemId, which: 'input' };
           renderModalChecklist(state.isNew ? '' : state.id, focus);
           refreshOpenChecklistSurfaces();
@@ -5738,9 +5912,9 @@ window.BrainDump = (function() {
       </div>
 
       <!-- Course Bar -->
-      ${courses.length ? `
       <div class="course-bar-container">
         <div class="course-tabs-strip" role="group" aria-label="${window.escapeHTML(t('courses.filter_label', 'Filter by course'))}">
+          ${courses.length ? `
           <button type="button" class="course-tab-pill ${currentCourse === null ? 'active' : ''}" aria-pressed="${currentCourse === null}" data-all-courses>
             <i data-lucide="graduation-cap" aria-hidden="true" style="width: 14px; height: 14px;"></i>
             <span>${window.escapeHTML(t('courses.all_courses', 'All courses'))}</span>
@@ -5755,9 +5929,13 @@ window.BrainDump = (function() {
                 <span class="folder-count">${count}</span>
               </button>`;
           }).join('')}
+          ` : ''}
+          <button type="button" id="open-courses-manager-btn" class="add-folder-pill">
+            <i data-lucide="graduation-cap" aria-hidden="true" style="width: 13px; height: 13px;"></i>
+            <span>${window.escapeHTML(t('courses.manage', 'Courses'))}</span>
+          </button>
         </div>
       </div>
-      ` : ''}
 
       ${!isMobile ? `
       <div class="braindump-keep-wrap">
@@ -6128,14 +6306,21 @@ window.BrainDump = (function() {
     const modalMenu = document.getElementById('view-folder-dropdown-menu');
     const modalHidden = document.getElementById('view-braindump-folder');
     const modalLabel = document.getElementById('view-folder-selected-name');
+    const effectiveInitialFolder = initialFolder === undefined ? currentFolder : initialFolder;
+    let selectedFolder = '';
     if (modalHidden && modalLabel) {
-      const initialChoices = initialFolder && window.Folders ? window.Folders.getFolders() : null;
-      const selectedFolder = initialChoices && initialChoices.includes(initialFolder) ? initialFolder : '';
+      const initialChoices = effectiveInitialFolder && window.Folders ? window.Folders.getFolders() : null;
+      selectedFolder = initialChoices && initialChoices.includes(effectiveInitialFolder) ? effectiveInitialFolder : '';
       modalHidden.value = selectedFolder;
       updateModalFolderLabel(modalLabel, selectedFolder);
       populateFolderDropdownMenu(modalMenu, selectedFolder, initialChoices);
     }
-    populateCourseSelect(document.getElementById('view-braindump-course'), currentCourse || '');
+    let preselectedCourse = currentCourse || '';
+    if (!preselectedCourse && selectedFolder && window.Courses && typeof window.Courses.findByFolderName === 'function') {
+      const linkedCourse = window.Courses.findByFolderName(selectedFolder);
+      if (linkedCourse && linkedCourse.id && !linkedCourse.archived) preselectedCourse = linkedCourse.id;
+    }
+    populateCourseSelect(document.getElementById('view-braindump-course'), preselectedCourse);
 
     applyModalColor(modal, getDefaultNoteColor());
     if (modal.dataset) modal.dataset.dirty = '';

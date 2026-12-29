@@ -618,9 +618,9 @@ test('keyboard debug readout stays off unless mj_debug_kb is 1 and then shows nu
   assert.equal(/[A-Za-z]/.test(rest.replace(/px/g, '')), false);
 });
 
-test('sw.js CACHE_NAME is my-journey-v606', () => {
+test('sw.js CACHE_NAME is my-journey-v607', () => {
   const sw = readRel('sw.js');
   const match = sw.match(/const\s+CACHE_NAME\s*=\s*['"]([^'"]+)['"]/);
   assert.ok(match);
-  assert.equal(match[1], 'my-journey-v606');
+  assert.equal(match[1], 'my-journey-v607');
 });

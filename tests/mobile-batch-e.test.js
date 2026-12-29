@@ -1057,7 +1057,7 @@ function createBatchEHarness(options = {}) {
 test('Batch E SW & Fonts: sw.js v89 precaches Noto Naskh Arabic woff2 files with valid wOF2 bytes and expected size', () => {
   const swSrc = readRel('sw.js');
   const cacheMatch = swSrc.match(/const\s+CACHE_NAME\s*=\s*['"]([^'"]+)['"]/);
-  assert.ok(cacheMatch && cacheMatch[1] === 'my-journey-v606', 'sw.js CACHE_NAME must be my-journey-v606');
+  assert.ok(cacheMatch && cacheMatch[1] === 'my-journey-v607', 'sw.js CACHE_NAME must be my-journey-v607');
 
   const fontFiles = [
     './fonts/noto-naskh-arabic-400.woff2',

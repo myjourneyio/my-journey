@@ -328,6 +328,14 @@ window.Calendar = (function() {
       if (monthButton) {
         const previous = monthButton.classList.contains('prev-month');
         currentDate.setMonth(currentDate.getMonth() + (previous ? -1 : 1), 1);
+        const y = currentDate.getFullYear();
+        const m = currentDate.getMonth();
+        if (selectedDate.getFullYear() !== y || selectedDate.getMonth() !== m) {
+          const today = new Date();
+          selectedDate = (today.getFullYear() === y && today.getMonth() === m)
+            ? today
+            : new Date(y, m, 1);
+        }
         if (e.detail === 0 && document.activeElement === monthButton) {
           // Restore focus before native Tab navigation can move to another node.
           render({ preserveOpenEventForm: true });

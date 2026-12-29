@@ -480,18 +480,16 @@
     z-index: 2100 !important;
   }
 
-  /* Full-screen modals have their own footer bar; keep toasts above it. */
+  /* When a modal or bottom sheet is open, keep toasts at the top safe area so they never cover footer actions. */
   body:has(.modal-overlay.active) .toast-container,
-  body:has(.modal-overlay.active) .toast-container.toast-inline-start {
-    bottom: calc(80px + env(safe-area-inset-bottom, 0px)) !important;
-  }
-
-  /* Keep Undo/status toasts above an open Quick Capture sheet so they never cover the input. */
+  body:has(.modal-overlay.active) .toast-container.toast-inline-start,
   body:has(#quick-capture-sheet.active) .toast-container,
   body:has(#quick-capture-sheet.active) .toast-container.toast-inline-start,
   body.qc-sheet-open .toast-container,
   body.qc-sheet-open .toast-container.toast-inline-start {
-    bottom: calc(var(--kb-inset, 0px) + min(calc(var(--qc-sheet-h, 240px) + 12px), calc(var(--vvh, 100dvh) - 120px - env(safe-area-inset-top, 0px)))) !important;
+    top: calc(env(safe-area-inset-top, 0px) + 12px) !important;
+    bottom: auto !important;
+    z-index: 10000 !important;
   }
 
   html.kb-open body.qc-sheet-open #toast-container.qc-undo-above-sheet {
@@ -1955,6 +1953,21 @@
     padding-bottom: 6px;
   }
 
+  #modal-view-braindump .note-course-picker {
+    flex: 1 1 100%;
+    order: -1;
+    width: 100%;
+    min-width: 0;
+    margin-block-end: 4px;
+  }
+
+  #modal-view-braindump .note-course-select {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    min-height: 40px;
+  }
+
   #view-folder-dropdown-container {
     min-width: 0;
     max-width: 100%;
@@ -2641,7 +2654,10 @@
     max-width: 100%;
     max-height: calc(var(--vvh, 100dvh) - 24px);
     padding: 8px 16px calc(14px + env(safe-area-inset-bottom, 0px));
-    overflow: visible;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    max-height: calc(var(--vvh, 100dvh) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 8px);
   }
 
   .kb-open .quick-capture-sheet {

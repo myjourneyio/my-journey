@@ -34,10 +34,91 @@ window.Journal = (function() {
     return `${year}-${month}-${day}`;
   }
 
+  const DRAFT_KEY = 'mj_journal_draft';
+  let draftTimer = null;
   let editingId = null;
   let activeForm = null;
   let pendingDraft = null;
   let generation = 0;
+
+  function clearPersistedDraft() {
+    if (draftTimer !== null) {
+      clearTimeout(draftTimer);
+      draftTimer = null;
+    }
+    try {
+      if (typeof localStorage !== 'undefined' && localStorage) {
+        localStorage.removeItem(DRAFT_KEY);
+      }
+    } catch (e) {}
+  }
+
+  function persistDraftNow() {
+    if (draftTimer !== null) {
+      clearTimeout(draftTimer);
+      draftTimer = null;
+    }
+    const form = activeForm;
+    if (!form || form.invalid || form.saved || form.entryId !== editingId || !matchesBase(form) ||
+        !container || !form.button || !form.button.isConnected || container.querySelector('#save-entry') !== form.button) {
+      return;
+    }
+    try {
+      if (typeof localStorage === 'undefined' || !localStorage) return;
+      const values = readDraft();
+      const dirty = Object.keys(values).some(key => values[key] !== form.initial[key]);
+      if (!dirty) {
+        localStorage.removeItem(DRAFT_KEY);
+        return;
+      }
+      localStorage.setItem(DRAFT_KEY, JSON.stringify({
+        entryId: form.entryId,
+        owner: form.owner,
+        base: form.base,
+        initial: form.initial,
+        values,
+        updatedAt: Date.now()
+      }));
+    } catch (e) {}
+  }
+
+  function scheduleDraftPersist() {
+    if (draftTimer !== null) clearTimeout(draftTimer);
+    draftTimer = setTimeout(() => {
+      draftTimer = null;
+      persistDraftNow();
+    }, 200);
+  }
+
+  function loadPersistedDraft() {
+    try {
+      if (typeof localStorage === 'undefined' || !localStorage) return null;
+      const raw = localStorage.getItem(DRAFT_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || !parsed.values || !parsed.initial) {
+        localStorage.removeItem(DRAFT_KEY);
+        return null;
+      }
+      const entryId = parsed.entryId === undefined ? null : parsed.entryId;
+      const draft = {
+        entryId,
+        owner: parsed.owner === undefined ? null : parsed.owner,
+        base: parsed.base === undefined ? null : parsed.base,
+        initial: parsed.initial,
+        values: parsed.values,
+        updatedAt: parsed.updatedAt || 0
+      };
+      if (!matchesBase(draft)) {
+        localStorage.removeItem(DRAFT_KEY);
+        return null;
+      }
+      return draft;
+    } catch (e) {
+      try { localStorage.removeItem(DRAFT_KEY); } catch (e2) {}
+      return null;
+    }
+  }
 
   function matchesBase(form) {
     if (form.owner !== accountId()) return false;
@@ -63,6 +144,7 @@ window.Journal = (function() {
     pendingDraft = null;
     activeForm = null;
     editingId = null;
+    clearPersistedDraft();
     if (container && container.querySelector('#save-entry')) {
       if (container.classList.contains('active')) render();
       else container.textContent = '';
@@ -80,14 +162,24 @@ window.Journal = (function() {
     if (Object.keys(values).some(key => values[key] !== form.initial[key])) {
       const { entryId, owner, base, initial } = form;
       pendingDraft = { entryId, owner, base, initial, values };
+      try {
+        if (typeof localStorage !== 'undefined' && localStorage) {
+          localStorage.setItem(DRAFT_KEY, JSON.stringify({
+            entryId, owner, base, initial, values, updatedAt: Date.now()
+          }));
+        }
+      } catch (e) {}
       container.textContent = '';
+    } else {
+      clearPersistedDraft();
     }
   }
 
   function enterSection() {
-    const draft = pendingDraft;
+    const draft = pendingDraft || loadPersistedDraft();
     pendingDraft = null;
-    if (!draft || draft.entryId !== editingId || !matchesBase(draft)) return render();
+    if (!draft || !matchesBase(draft)) return render();
+    editingId = draft.entryId;
     renderForm(draft);
   }
 
@@ -145,9 +237,21 @@ window.Journal = (function() {
   function init() {
     if (!container) return;
 
+    container.addEventListener('input', () => { if (activeForm) scheduleDraftPersist(); });
+    container.addEventListener('change', () => { if (activeForm) scheduleDraftPersist(); });
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('pagehide', persistDraftNow);
+      window.addEventListener('beforeunload', persistDraftNow);
+    }
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') persistDraftNow();
+      });
+    }
+
     window.addEventListener('mj:data-changed', event => {
       if (!event.detail || event.detail.key !== 'mj_journal') return;
-      if (pendingDraft && !matchesBase(pendingDraft)) pendingDraft = null;
+      if (pendingDraft && !matchesBase(pendingDraft)) { pendingDraft = null; clearPersistedDraft(); }
       if (activeForm && !matchesBase(activeForm)) activeForm.invalid = true;
     });
 
@@ -313,6 +417,7 @@ window.Journal = (function() {
         const ownsFocus = keyboardFocus(e, cancelEntry);
         const newEntryOrigin = form && form.entryId === null && form.newEntryOrigin;
         activeForm = null;
+        clearPersistedDraft();
         withTransition(() => {
           if (newEntryOrigin && activeForm) return;
           const restore = form && !form.invalid && form.entryId === editingId &&
@@ -357,7 +462,10 @@ window.Journal = (function() {
       }
       // Native buttons also dispatch click for Space and Enter.
       const moodButton = e.target.closest('.mood-select-btn');
-      if (moodButton) selectMood(moodButton);
+      if (moodButton) {
+        selectMood(moodButton);
+        scheduleDraftPersist();
+      }
       const saveBtn = e.target.closest('#save-entry');
       if (saveBtn) {
         const form = activeForm;
@@ -458,6 +566,7 @@ window.Journal = (function() {
             return;
           }
           form.saved = true;
+          clearPersistedDraft();
           withTransition(() => {
             if (!isCurrent()) return;
             const restore = ownsFocus(lostFocusOnDisable);
@@ -848,7 +957,13 @@ window.Journal = (function() {
           </div>
 
           <div class="ai-assistant-toolbar" id="journal-ai-toolbar" style="margin-top: 0.5rem;">
-            <span class="ai-toolbar-label"><i data-lucide="sparkles"></i> ${t('braindump.ai_assistant', 'AI Assistant:')}</span>
+            <span class="ai-toolbar-label"><i data-lucide="sparkles"></i> ${(() => {
+              const s = window.AIProvider && typeof window.AIProvider.getSettings === 'function' ? window.AIProvider.getSettings() : null;
+              const signedIn = Boolean(window.Auth && typeof window.Auth.getUser === 'function' && window.Auth.getUser());
+              const hasKey = Boolean(s && s.mode === 'byok' && s.apiKey);
+              const isLocal = !hasKey && (!signedIn || (s && (s.allowRemote === false || s.mode === 'local')));
+              return isLocal ? window.escapeHTML(t('ai.local_fixes_badge', 'Local fixes, no AI connected')) : t('braindump.ai_assistant', 'AI Assistant:');
+            })()}</span>
             <button type="button" class="ai-toolbar-btn" data-ai-action="grammar" data-target="journal" title="${window.escapeHTML(t('braindump.fix_grammar', 'Fix Grammar'))}">
               <i data-lucide="check-check"></i> ${t('braindump.fix_grammar', 'Fix Grammar')}
             </button>
@@ -945,7 +1060,18 @@ window.Journal = (function() {
     listObserver.disconnect();
   }
 
+  let restoredDraftChecked = false;
+
   function render() {
+    if (!activeForm && !pendingDraft && !restoredDraftChecked && container && container.classList && container.classList.contains('active')) {
+      restoredDraftChecked = true;
+      const draft = loadPersistedDraft();
+      if (draft) {
+        editingId = draft.entryId;
+        renderForm(draft);
+        return;
+      }
+    }
     activeForm = null;
     const entries = orderEntries(window.MJStorage.getData('mj_journal'));
 

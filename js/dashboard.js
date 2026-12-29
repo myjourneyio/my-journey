@@ -391,12 +391,15 @@ window.Dashboard = (function() {
     const today = getLocalDateStr();
     if (realHabits.length > 0) {
        streak = realHabits.reduce((max, h) => {
-         let current = 0;
-         let d = new Date();
-         while(h.entries && h.entries[getLocalDateStr(d)]) {
-           current++;
-           d.setDate(d.getDate() - 1);
-         }
+         const current = (window.MJStorage && typeof window.MJStorage.calculateHabitStreak === 'function')
+           ? window.MJStorage.calculateHabitStreak(h, new Date())
+           : (() => {
+               let c = 0;
+               const d = new Date();
+               if (!(h.entries && h.entries[getLocalDateStr(d)])) d.setDate(d.getDate() - 1);
+               while (h.entries && h.entries[getLocalDateStr(d)]) { c++; d.setDate(d.getDate() - 1); }
+               return c;
+             })();
          return Math.max(max, current);
        }, 0);
     }
@@ -597,7 +600,7 @@ window.Dashboard = (function() {
                         <span class="progress-fill" style="display: block; background: var(--accent-primary); height: 100%; width: ${percent}%;"></span>
                       </span>
                       <span style="margin-top: 0.5rem; font-size: 0.75rem; color: var(--text-secondary);">
-                        ${completed} / ${total} ${t('goals.milestones', 'Milestones')}
+                        <bdi dir="ltr">${completed} / ${total}</bdi> ${t('goals.milestones', 'Milestones')}
                       </span>
                     </button>
                   `;}).join('')}

@@ -1131,9 +1131,9 @@ describe('U06: Search in touch layout and physical keyboard navigation', () => {
     }
   });
 
-  test('Service worker CACHE_NAME is bumped to my-journey-v606', () => {
+  test('Service worker CACHE_NAME is bumped to my-journey-v607', () => {
     const sw = readRel('sw.js');
-    assert.ok(sw.includes("const CACHE_NAME = 'my-journey-v606';"));
+    assert.ok(sw.includes("const CACHE_NAME = 'my-journey-v607';"));
   });
 });
 

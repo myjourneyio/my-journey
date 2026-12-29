@@ -399,12 +399,9 @@ window.Progress = (function() {
         let bestStreak = 0;
         habits.forEach(h => {
           if (!h.entries) h.entries = {};
-          let streak = 0;
-          let d = new Date(todayObj);
-          while (h.entries[getLocalDateString(d)]) {
-            streak++;
-            d.setDate(d.getDate() - 1);
-          }
+          const streak = (window.MJStorage && typeof window.MJStorage.calculateHabitStreak === 'function')
+            ? window.MJStorage.calculateHabitStreak(h, todayObj)
+            : 0;
           if (streak > bestStreak) bestStreak = streak;
         });
 
@@ -587,12 +584,9 @@ window.Progress = (function() {
       // Ensure entries exists to prevent crashes from imported data
       if (!h.entries) h.entries = {};
       
-      let streak = 0;
-      let d = new Date(todayObj);
-      while (h.entries[getLocalDateString(d)]) {
-        streak++;
-        d.setDate(d.getDate() - 1);
-      }
+      const streak = (window.MJStorage && typeof window.MJStorage.calculateHabitStreak === 'function')
+        ? window.MJStorage.calculateHabitStreak(h, todayObj)
+        : 0;
       if (streak > bestStreak) bestStreak = streak;
     });
 
@@ -700,12 +694,9 @@ window.Progress = (function() {
           </div>
         ` : habits.map(h => {
           if (!h.entries) h.entries = {};
-          let streak = 0;
-          let d = new Date(todayObj);
-          while (h.entries[getLocalDateString(d)]) {
-            streak++;
-            d.setDate(d.getDate() - 1);
-          }
+          const streak = (window.MJStorage && typeof window.MJStorage.calculateHabitStreak === 'function')
+            ? window.MJStorage.calculateHabitStreak(h, todayObj)
+            : 0;
           
           // Map to vibrant color if legacy pastel
           const rawColor = h.color || vividColors[0];

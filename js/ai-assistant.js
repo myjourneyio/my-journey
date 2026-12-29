@@ -327,14 +327,29 @@ window.AIAssistant = (function() {
     const btnAppend = document.getElementById('btn-ai-preview-append');
     const btnApply = document.getElementById('btn-ai-preview-apply');
 
-    if (titleEl) titleEl.textContent = 'Review AI changes';
+    const aiSettings = (typeof window !== 'undefined' && window.AIProvider && typeof window.AIProvider.getSettings === 'function')
+      ? window.AIProvider.getSettings() : null;
+    const hasSignedInUser = Boolean(typeof window !== 'undefined' && window.Auth && typeof window.Auth.getUser === 'function' && window.Auth.getUser());
+    const hasByokKey = Boolean(aiSettings && aiSettings.mode === 'byok' && aiSettings.apiKey);
+    const isLocalFallback = opts.localFallback === true || (!hasByokKey && (!hasSignedInUser || (aiSettings && (aiSettings.allowRemote === false || aiSettings.mode === 'local'))));
+
+    if (titleEl) {
+      titleEl.textContent = isLocalFallback && !opts.goalPlanConfirmation
+        ? writingStatusText('ai.writing_preview_title_local', 'Review local text fixes')
+        : writingStatusText('ai.writing_preview_title', 'Review AI changes');
+    }
     if (subEl) {
-      const subtitleKey = opts.subtitleKey || (opts.subtitle ? '' : 'ai.writing_preview_subtitle');
-      const fallback = opts.subtitle || 'Compare before and after. Nothing changes until you choose Apply.';
-      // Opening the modal translates its data-i18n nodes again. Keep caller text out of that pass.
-      if (subtitleKey) subEl.setAttribute('data-i18n', subtitleKey);
-      else subEl.removeAttribute('data-i18n');
-      subEl.textContent = subtitleKey ? writingStatusText(subtitleKey, fallback) : fallback;
+      if (isLocalFallback && !opts.goalPlanConfirmation && (opts.action === 'grammar' || opts.action === 'refine')) {
+        subEl.setAttribute('data-i18n', 'ai.writing_preview_local_subtitle');
+        subEl.textContent = writingStatusText('ai.writing_preview_local_subtitle', 'Local basic fixes only (no AI provider connected). Connect an AI provider in Settings for full AI editing.');
+      } else {
+        const subtitleKey = opts.subtitleKey || (opts.subtitle ? '' : 'ai.writing_preview_subtitle');
+        const fallback = opts.subtitle || 'Compare before and after. Nothing changes until you choose Apply.';
+        // Opening the modal translates its data-i18n nodes again. Keep caller text out of that pass.
+        if (subtitleKey) subEl.setAttribute('data-i18n', subtitleKey);
+        else subEl.removeAttribute('data-i18n');
+        subEl.textContent = subtitleKey ? writingStatusText(subtitleKey, fallback) : fallback;
+      }
     }
     if (origBox) origBox.textContent = before;
     if (origCount) origCount.textContent = reviewCounts(before);

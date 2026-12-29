@@ -187,3 +187,20 @@ html[dir="ltr"], body[dir="ltr"] {
   direction: ltr;
   text-align: left;
 }
+
+/* Mirror calendar prev/next chevrons in RTL so each arrow points toward its own direction. */
+[dir="rtl"] .prev-month svg,
+[dir="rtl"] .next-month svg,
+[dir="rtl"] .prev-month i,
+[dir="rtl"] .next-month i {
+  transform: scaleX(-1);
+}
+
+/* Ensure text inputs without an explicit dir follow RTL context; keep technical inputs LTR. */
+[dir="rtl"] input:not([type="date"]):not([type="number"]):not([type="url"]):not([type="email"]):not([type="tel"]):not([dir]),
+[dir="rtl"] textarea:not([dir]),
+[dir="rtl"] input[dir="auto"]:not([type="date"]):not([type="number"]):not([type="url"]):not([type="email"]):not([type="tel"]):placeholder-shown,
+[dir="rtl"] textarea[dir="auto"]:placeholder-shown {
+  direction: rtl;
+  text-align: right;
+}
