@@ -295,7 +295,7 @@ window.Search = (function() {
       aiToggle.addEventListener('change', (e) => {
         if (e.target.checked && window.AISearch && !window.AISearch.isReady) {
           if (aiStatus) aiStatus.style.display = 'inline';
-          window.AISearch.initModel(
+          Promise.resolve(window.AISearch.initModel(
             (progress) => {
               if (progress.status === 'progress' && aiStatus) {
                 aiStatus.textContent = t('search.loading_model', 'Loading semantic model: {percent}%...', { percent: Math.round(progress.progress) });
@@ -305,13 +305,24 @@ window.Search = (function() {
               if (aiStatus) {
                 aiStatus.textContent = statusMsg;
                 const readyMsg = t('search.ai_model_ready', 'AI Search Ready (Local & Private)');
-                const failedMsg = t('search.ai_model_failed', 'Failed to load AI model.');
-                if (statusMsg === readyMsg || statusMsg === failedMsg || statusMsg.includes('Ready') || statusMsg.includes('Failed')) {
+                if (statusMsg === readyMsg || statusMsg.includes('Ready')) {
                   setTimeout(() => { aiStatus.style.display = 'none'; }, 3000);
                 }
               }
             }
-          );
+          )).then((ready) => {
+            if (ready === false || (window.AISearch && window.AISearch.isUnavailable)) {
+              aiToggle.checked = false;
+              aiToggle.disabled = true;
+              aiToggle.setAttribute('aria-disabled', 'true');
+              if (aiStatus) {
+                aiStatus.style.display = 'inline';
+                if (!aiStatus.textContent) {
+                  aiStatus.textContent = t('search.ai_model_unavailable', 'Local AI search unavailable (using keyword search)');
+                }
+              }
+            }
+          });
         }
         if (searchInput) {
           performSearch(beginSearch(searchInput.value));

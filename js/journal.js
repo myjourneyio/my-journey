@@ -957,7 +957,13 @@ window.Journal = (function() {
           </div>
 
           <div class="ai-assistant-toolbar" id="journal-ai-toolbar" style="margin-top: 0.5rem;">
-            <span class="ai-toolbar-label"><i data-lucide="sparkles"></i> ${t('braindump.ai_assistant', 'AI Assistant:')}</span>
+            <span class="ai-toolbar-label"><i data-lucide="sparkles"></i> ${(() => {
+              const s = window.AIProvider && typeof window.AIProvider.getSettings === 'function' ? window.AIProvider.getSettings() : null;
+              const signedIn = Boolean(window.Auth && typeof window.Auth.getUser === 'function' && window.Auth.getUser());
+              const hasKey = Boolean(s && s.mode === 'byok' && s.apiKey);
+              const isLocal = !hasKey && (!signedIn || (s && (s.allowRemote === false || s.mode === 'local')));
+              return isLocal ? window.escapeHTML(t('ai.local_fixes_badge', 'Local fixes, no AI connected')) : t('braindump.ai_assistant', 'AI Assistant:');
+            })()}</span>
             <button type="button" class="ai-toolbar-btn" data-ai-action="grammar" data-target="journal" title="${window.escapeHTML(t('braindump.fix_grammar', 'Fix Grammar'))}">
               <i data-lucide="check-check"></i> ${t('braindump.fix_grammar', 'Fix Grammar')}
             </button>
