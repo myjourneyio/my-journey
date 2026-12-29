@@ -1195,14 +1195,18 @@ window.Backup = (function() {
   // ----------------------------------------------------
   function createSafetySnapshot(committed = false) {
     try {
+      // A snapshot taken from an unreadable store would record empty collections,
+      // and undoing a restore would then wipe the workspace it was meant to save.
+      if (!window.MJStorage || typeof window.MJStorage.getData !== 'function') return false;
       const snapshot = {
         timestamp: new Date().toISOString(),
         keys: {}
       };
-      KEYS.forEach(key => {
-        snapshot.keys[key] = (window.MJStorage && window.MJStorage.getData(key)) || [];
-      });
-      snapshot.keys[BIN_KEY] = (window.MJStorage && window.MJStorage.getData(BIN_KEY)) || [];
+      for (const key of KEYS.concat([BIN_KEY])) {
+        const value = window.MJStorage.getData(key);
+        if (!Array.isArray(value)) return false;
+        snapshot.keys[key] = value;
+      }
       const safeSettings = collectAllowedSettings();
       Object.keys(safeSettings).forEach(sKey => {
         snapshot.keys[sKey] = safeSettings[sKey];
@@ -1468,7 +1472,14 @@ window.Backup = (function() {
     if (!window.MJStorage.supportsBackupVersion(parsedObj)) return false;
     try { localStorage.setItem('starterSeeded', 'true'); } catch (e) {}
     if (saveSnapshot) {
-      createSafetySnapshot(!!committed);
+      // No recovery point means no overwrite. Refuse rather than destroy the only
+      // copy of someone's notes with nothing to undo to.
+      if (!createSafetySnapshot(!!committed)) {
+        if (window.App && window.App.showToast) {
+          window.App.showToast(t('backup.snapshot_failed', 'Could not save a safety copy of your workspace, so nothing was restored. Try again.'), 'error');
+        }
+        return false;
+      }
     }
 
     if (mode === 'overwrite' && window.Journal && window.Journal.discardDraft) window.Journal.discardDraft();

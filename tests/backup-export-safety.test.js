@@ -26,3 +26,11 @@ test('a new encrypted backup needs a longer password, old files still open', () 
   assert.ok(!/password\.length < 8/.test(decrypt.slice(0, 900)), 'decryption must not reject a shorter legacy password');
   assert.ok(!/password\.length < 6/.test(decrypt.slice(0, 900)), 'and must not impose the old floor either');
 });
+
+test('a restore with no safety copy is refused instead of destroying the only copy', () => {
+  assert.match(backup, /if \(!createSafetySnapshot\(!!committed\)\)/, 'the snapshot result must be checked');
+  assert.match(backup, /backup\.snapshot_failed/, 'the user must be told why nothing happened');
+  const snapshot = backup.slice(backup.indexOf('function createSafetySnapshot'), backup.indexOf('function getSafetySnapshot'));
+  assert.ok(!/getData\(key\)\) \|\| \[\]/.test(snapshot), 'a snapshot must never record empty collections for an unreadable store');
+  assert.match(snapshot, /if \(!Array\.isArray\(value\)\) return false;/, 'an unreadable collection must fail the snapshot');
+});
