@@ -1952,6 +1952,10 @@
           <button type="button" id="modal-discard-braindump" class="create-menu-item note-action-item" role="menuitem"><i data-lucide="x-circle"></i> <span data-i18n="braindump.discard_changes">Discard changes</span></button>
         </div>
         <div class="note-sheet-footer">
+          <div class="note-course-picker" id="view-course-picker" style="display: none;">
+            <label class="sr-only" for="view-braindump-course" data-i18n="courses.select_course">Course</label>
+            <select id="view-braindump-course" class="note-course-select" aria-label="Course" data-i18n-aria="courses.select_course"></select>
+          </div>
           <div class="custom-folder-dropdown" id="view-folder-dropdown-container">
             <button type="button" class="custom-folder-trigger" id="view-folder-dropdown-trigger" aria-labelledby="view-folder-action-label view-folder-selected-name" aria-expanded="false" aria-controls="view-folder-dropdown-menu" title="Assign Folder" data-i18n-title="braindump.select_folder">
               <i data-lucide="folder"></i>

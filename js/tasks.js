@@ -72,6 +72,35 @@ window.Tasks = (function() {
     return '<span class="tag starter-badge" data-starter-badge="true">' + window.escapeHTML(t('starter.sample_badge', 'Sample')) + '</span>';
   }
 
+  // A task can belong to one course. The chip is read-only here; the course itself
+  // is picked in the task form and stored as courseId on the task record.
+  function taskCourse(taskItem) {
+    const id = taskItem && taskItem.courseId;
+    if (!id || !window.Courses || typeof window.Courses.getCourse !== 'function') return null;
+    try {
+      return window.Courses.getCourse(id) || null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function courseChipHtml(taskItem) {
+    const course = taskCourse(taskItem);
+    if (!course || !course.name) return '';
+    return '<span class="tag course-chip task-course-chip" dir="auto" style="background: var(--bg-tertiary); padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.8rem;" title="' + window.escapeHTML(course.name) + '">' +
+      '<i data-lucide="graduation-cap" aria-hidden="true" style="width:12px;height:12px;color:' + window.escapeHTML(course.color || '#5B7FFF') + ';"></i> ' +
+      window.escapeHTML(course.name) + '</span>';
+  }
+
+  function courseSelectOptions(selectedId) {
+    const courses = (window.Courses && typeof window.Courses.getCourses === 'function')
+      ? (window.Courses.getCourses() || [])
+      : [];
+    const active = selectedId || '';
+    return '<option value="">' + window.escapeHTML(t('courses.no_course', 'No course')) + '</option>' +
+      courses.map(c => '<option value="' + window.escapeHTML(c.id) + '"' + (c.id === active ? ' selected' : '') + '>' + window.escapeHTML(c.name) + '</option>').join('');
+  }
+
   function getLocalDateStr(d = new Date()) {
     if (typeof window !== 'undefined' && typeof window.getLocalDateStr === 'function') {
       return window.getLocalDateStr(d);
@@ -447,6 +476,8 @@ window.Tasks = (function() {
     const dueDate = dueEl ? dueEl.value : '';
     const priorityEl = container.querySelector('#task-priority');
     const priority = priorityEl ? priorityEl.value : 'medium';
+    const courseEl = container.querySelector('#task-course');
+    const courseId = courseEl ? courseEl.value : '';
 
     if (!title) {
       window.App.showToast(t('tasks.title_required'), 'error');
@@ -470,10 +501,11 @@ window.Tasks = (function() {
       if (taskValueChanged(catEl)) updates.category = category;
       if (taskValueChanged(priorityEl)) updates.priority = priority;
       if (taskValueChanged(dueEl)) updates.dueDate = dueDate;
+      if (taskValueChanged(courseEl)) updates.courseId = courseId;
       window.MJStorage.updateItem('mj_tasks', editingId, updates);
       window.App.showToast(t('tasks.task_updated'), 'success');
     } else {
-      const created = window.MJStorage.addItem('mj_tasks', { title, description, category, dueDate, priority, status: 'todo', tags: [] });
+      const created = window.MJStorage.addItem('mj_tasks', { title, description, category, dueDate, priority, courseId, status: 'todo', tags: [] });
       if (created && created.id) markRecentlyAdded(created.id);
       window.App.showToast(t('tasks.task_created'), 'success');
     }
@@ -752,6 +784,9 @@ window.Tasks = (function() {
               <option value="medium" ${task.priority === 'medium' ? 'selected' : ''}>${t('tasks.priority_medium')}</option>
               <option value="high" ${task.priority === 'high' ? 'selected' : ''}>${t('tasks.priority_high')}</option>
             </select>
+            <select id="task-course" class="select" aria-label="${window.escapeHTML(t('courses.select_course', 'Course'))}">
+              ${courseSelectOptions(task.courseId)}
+            </select>
           </div>
           <div style="display: flex; gap: 1rem; justify-content: flex-end; margin-top: 1rem;">
             <button id="cancel-task" class="btn btn-secondary">${t('common.cancel')}</button>
@@ -815,11 +850,13 @@ window.Tasks = (function() {
     }
     const dueInput = container.querySelector('#task-due');
     if (dueInput) dueInput.value = editorDueDay;
+    const courseInput = container.querySelector('#task-course');
+    if (courseInput) courseInput.value = task.courseId || '';
 
     enhanceSelects();
     if (edit) {
       const priority = container.querySelector('#task-priority');
-      edit.controls = [titleInput, descInput, catInput, dueInput, priority];
+      edit.controls = [titleInput, descInput, catInput, dueInput, priority, courseInput];
       recordInitialTaskValues(edit.controls);
       if (values) {
         edit.controls.forEach((control, i) => { control.value = values[i]; });
@@ -956,6 +993,7 @@ window.Tasks = (function() {
                   <span data-task-title style="font-weight: 500; font-size: 1.1rem; ${taskItem.status === 'done' ? 'text-decoration: line-through; opacity: 0.6;' : ''}" dir="auto">${window.escapeHTML(taskItem.title)}</span>
                   ${sampleBadgeHtml(taskItem)}
                   ${categoryLabel ? `<span class="tag task-category-tag" style="background: var(--bg-tertiary); padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.8rem;" dir="auto">${window.escapeHTML(categoryLabel)}</span>` : ''}
+                  ${courseChipHtml(taskItem)}
                   ${taskItem.dueDate ? `<span${dueAttr} class="tag ${isOverdue ? 'text-danger' : ''}" style="background: var(--bg-tertiary); padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.8rem; ${isOverdue ? 'color: var(--priority-high); font-weight: bold;' : ''}"><i data-lucide="calendar" style="width:12px;height:12px;"></i> <bdi dir="auto">${window.escapeHTML(getDueDateLabel(taskItem.dueDate))}</bdi></span>` : ''}
                   <button type="button" aria-label="${statusAriaLabel}" class="status-badge ${window.escapeHTML(taskItem.status)}" style="line-height: inherit; background: var(--bg-tertiary); padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.8rem; text-transform: capitalize; cursor: pointer; user-select: none;">${window.escapeHTML(statusLabel)}</button>
                 </div>
