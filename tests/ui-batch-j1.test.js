@@ -353,7 +353,7 @@ test('sw.js CACHE_NAME is my-journey-v608 and cache regexes accept three digits'
   const sw = readRel('sw.js');
   const match = sw.match(/const\s+CACHE_NAME\s*=\s*'my-journey-v(\d+)'/);
   assert.ok(match, 'sw.js must define CACHE_NAME');
-  assert.equal(match[1], "607");
+  assert.equal(match[1], "608");
   assert.equal(match[0].includes('my-journey-v608'), true);
 
   const twoDigitClass = 'v9' + '[0-9]';
