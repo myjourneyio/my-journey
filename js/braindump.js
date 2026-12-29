@@ -717,6 +717,7 @@ window.BrainDump = (function() {
       }
     }
 
+    try { if (typeof localStorage !== 'undefined' && localStorage) localStorage.removeItem('mj_note_draft'); } catch (e) {}
     syncNoteSaveStatus(modal, 'clean');
     if (container) render();
     if (typeof window !== 'undefined' && window.Dashboard && typeof window.Dashboard.render === 'function') {
@@ -2319,6 +2320,16 @@ window.BrainDump = (function() {
     }
 
     if (modal.dataset) modal.dataset.dirty = '';
+    if (!silent) {
+      try { if (typeof localStorage !== 'undefined' && localStorage) localStorage.removeItem('mj_note_draft'); } catch (e) {}
+    } else if (window.MJStorage && typeof window.MJStorage.pendingWrite === 'function') {
+      const pw = window.MJStorage.pendingWrite();
+      if (pw && typeof pw.then === 'function') {
+        pw.then(ok => {
+          if (ok) try { if (typeof localStorage !== 'undefined' && localStorage) localStorage.removeItem('mj_note_draft'); } catch (e) {}
+        });
+      }
+    }
     syncNoteSaveStatus(modal, 'clean');
     if (container) render();
     if (typeof window !== 'undefined' && window.Dashboard && typeof window.Dashboard.render === 'function') {
@@ -3121,11 +3132,94 @@ window.BrainDump = (function() {
 
     if (!lifecycleListenersAttached) {
       lifecycleListenersAttached = true;
+      const NOTE_DRAFT_KEY = 'mj_note_draft';
+      const saveNoteDraftSync = () => {
+        const modal = typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('modal-view-braindump')
+          : null;
+        if (!modal || !modal.classList || !modal.classList.contains('active') || !modal.dataset || modal.dataset.dirty !== 'true') {
+          return;
+        }
+        try {
+          if (typeof localStorage === 'undefined' || !localStorage) return;
+          const id = modal.dataset.id || '';
+          const isNew = modal.dataset.isNew === 'true' || !id;
+          const type = modal.dataset.type === 'checklist' ? 'checklist' : 'note';
+          const titleEl = modal.querySelector('#view-braindump-title');
+          const folderEl = modal.querySelector('#view-braindump-folder');
+          const courseEl = modal.querySelector('#view-braindump-course');
+          const title = titleEl ? String(titleEl.value || '') : '';
+          const text = type === 'note' ? getModalNoteHtml(modal) : '';
+          const plain = type === 'note' ? getModalNotePlainText(modal) : '';
+          const items = type === 'checklist' ? getModalChecklistItems(modal, id, true) : null;
+          const hasBody = type === 'checklist'
+            ? (Array.isArray(items) && items.some(it => it && it.text && it.text.trim()))
+            : Boolean(plain && plain.trim());
+          if (!title.trim() && !hasBody) {
+            localStorage.removeItem(NOTE_DRAFT_KEY);
+            return;
+          }
+          localStorage.setItem(NOTE_DRAFT_KEY, JSON.stringify({
+            id,
+            isNew,
+            type,
+            title,
+            text,
+            plain,
+            items,
+            folder: folderEl ? (folderEl.value || '') : '',
+            courseId: courseEl ? (courseEl.value || '') : '',
+            color: modal.dataset.color || getDefaultNoteColor(),
+            updatedAt: Date.now()
+          }));
+        } catch (e) {}
+      };
+      const restoreNoteDraftIfNeeded = () => {
+        try {
+          if (typeof localStorage === 'undefined' || !localStorage) return;
+          const raw = localStorage.getItem(NOTE_DRAFT_KEY);
+          if (!raw) return;
+          localStorage.removeItem(NOTE_DRAFT_KEY);
+          const draft = JSON.parse(raw);
+          if (!draft || typeof draft !== 'object') return;
+          const existing = window.MJStorage ? window.MJStorage.getData('mj_braindump') : [];
+          if (draft.isNew) {
+            const alreadySaved = existing.some(n => n && (n.title || '') === (draft.title || '').trim() &&
+              ((draft.type === 'checklist' && Array.isArray(n.items) && JSON.stringify(n.items.map(i => i.text)) === JSON.stringify((draft.items || []).map(i => i.text))) ||
+               (draft.type !== 'checklist' && (n.text || '') === (draft.text || ''))));
+            if (alreadySaved) return;
+            openNewThoughtModal(draft.type === 'checklist' ? 'checklist' : 'note', draft.folder || undefined);
+          } else if (draft.id && window.MJStorage && window.MJStorage.getItem('mj_braindump', draft.id)) {
+            const stored = window.MJStorage.getItem('mj_braindump', draft.id);
+            if (stored && (stored.title || '') === (draft.title || '').trim() && (stored.text || '') === (draft.text || '')) return;
+            openThoughtModal(draft.id);
+          } else {
+            return;
+          }
+          const modal = document.getElementById('modal-view-braindump');
+          if (!modal) return;
+          const titleEl = modal.querySelector('#view-braindump-title');
+          if (titleEl) titleEl.value = draft.title || '';
+          if (draft.type === 'checklist' && Array.isArray(draft.items)) {
+            modalNewChecklistItems = draft.items;
+            renderModalChecklist(draft.isNew ? '' : draft.id);
+          } else if (window.modalQuillInstance && window.modalQuillInstance.clipboard) {
+            window.modalQuillInstance.clipboard.dangerouslyPasteHTML(window.sanitizeHTML ? window.sanitizeHTML(draft.text || '') : (draft.text || ''), 'silent');
+          } else {
+            const ed = document.getElementById('view-braindump-editor');
+            if (ed) ed.innerHTML = window.sanitizeHTML ? window.sanitizeHTML(draft.text || '') : (draft.text || '');
+          }
+          if (draft.color) applyModalColor(modal, draft.color);
+          if (draft.courseId) populateCourseSelect(document.getElementById('view-braindump-course'), draft.courseId);
+          markModalDirty(modal);
+        } catch (e) {}
+      };
       const handlePageLeave = () => {
         const modal = typeof document !== 'undefined' && typeof document.getElementById === 'function'
           ? document.getElementById('modal-view-braindump')
           : null;
         if (modal && modal.classList && modal.classList.contains('active') && modal.dataset && modal.dataset.dirty === 'true') {
+          saveNoteDraftSync();
           commitModalIfDirty();
         }
         const isMobile = typeof window !== 'undefined' && window.innerWidth <= 768;
@@ -3143,11 +3237,16 @@ window.BrainDump = (function() {
       }
       if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
         window.addEventListener('pagehide', handlePageLeave);
+        window.addEventListener('beforeunload', saveNoteDraftSync);
         window.addEventListener('storage:ready', function() {
           if (container && container.classList && container.classList.contains('active')) {
             render();
           }
+          restoreNoteDraftIfNeeded();
         });
+        if (window.MJStorage && typeof window.MJStorage.isReady === 'function' && window.MJStorage.isReady()) {
+          setTimeout(restoreNoteDraftIfNeeded, 0);
+        }
         window.addEventListener('mj:data-changed', function(e) {
           const detail = e && e.detail;
           if (detail && detail.action === 'peer' && (detail.key === 'mj_braindump' || detail.key === '*')) {
