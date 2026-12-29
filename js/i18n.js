@@ -2721,7 +2721,7 @@
     "ai.report_note_placeholder": "ملاحظة اختيارية لنا",
     "ai.report_submit": "إرسال البلاغ",
     "ai.report_sent": "تم إرسال البلاغ. شكرًا لك.",
-    "ai.report_failed": "تعذّر تجهيز التقرير.",
+    "ai.report_failed": "تعذّر تجهيز البلاغ.",
     "ai.append_to_note": "إلحاق بالملاحظة",
     "ai.apply": "تطبيق",
     "ai.tasks_title": "المهام القابلة للتنفيذ المستخرجة",

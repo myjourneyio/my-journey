@@ -5669,3 +5669,9 @@ html[lang="ar"][dir="rtl"] .braindump-keep-composer[data-composer-type="checklis
   .secondary-options-page .secondary-options-panel { top: 100%; left: 0; right: auto; }
   [dir="rtl"] .secondary-options-page .secondary-options-panel { left: auto; right: 0; }
 }
+
+/* A mixed-direction report note: dir="auto" follows what the user types,
+   but an empty field must still show its Arabic placeholder right-aligned. */
+html[dir="rtl"] #ai-report-note:placeholder-shown {
+  direction: rtl;
+}
