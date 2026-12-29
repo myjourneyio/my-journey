@@ -422,6 +422,8 @@ window.Journal = (function() {
           const current = readDraft();
           if (Object.keys(draft).some(key => draft[key] !== current[key])) return;
 
+          const storageBefore = typeof window.MJStorage.writeState === 'function'
+            ? window.MJStorage.writeState() : null;
           let savedId = entryId;
           if (entryId) {
               const patch = {};
@@ -437,6 +439,23 @@ window.Journal = (function() {
               if (!newItem || !newItem.id) return;
               savedId = newItem.id;
               window.App.showToast(t('journal.entry_saved'), 'success');
+          }
+
+          // A refused write is undone in storage. Keep the editor and everything typed
+          // in it, so the entry is not thrown away with the failed save.
+          const storageAfter = typeof window.MJStorage.writeState === 'function'
+            ? window.MJStorage.writeState() : null;
+          let writeOk = true;
+          if (storageBefore && storageAfter && storageAfter.count > storageBefore.count) {
+            writeOk = false;
+          } else {
+            const pendingWrite = typeof window.MJStorage.pendingWrite === 'function'
+              ? window.MJStorage.pendingWrite() : null;
+            if (pendingWrite && typeof pendingWrite.then === 'function') writeOk = await pendingWrite;
+          }
+          if (!writeOk) {
+            if (saveBtn.isConnected && !saveBtn.disabled) saveBtn.disabled = false;
+            return;
           }
           form.saved = true;
           withTransition(() => {
