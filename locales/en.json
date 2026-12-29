@@ -1438,5 +1438,7 @@
   "common.page_options": "Options",
   "common.export_spreadsheet": "Export spreadsheet (CSV)",
   "common.export_settings_hint": "Also in Settings: Data & Backup.",
-  "tasks.page_options": "Task options"
+  "tasks.page_options": "Task options",
+  "backup.storage_unavailable": "Your workspace is still loading. Try the backup again in a moment.",
+  "backup.password_too_short": "Use a password of at least 8 characters for the encrypted backup."
 }

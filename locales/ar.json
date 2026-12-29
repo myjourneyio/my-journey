@@ -1438,5 +1438,7 @@
   "common.page_options": "خيارات",
   "common.export_spreadsheet": "تصدير كجدول بيانات (CSV)",
   "common.export_settings_hint": "متاح أيضًا في الإعدادات: البيانات والنسخ الاحتياطي.",
-  "tasks.page_options": "خيارات المهام"
+  "tasks.page_options": "خيارات المهام",
+  "backup.storage_unavailable": "مساحة عملك قيد التحميل. أعد المحاولة بعد لحظات.",
+  "backup.password_too_short": "استخدم كلمة مرور من 8 أحرف على الأقل للنسخة المشفرة."
 }

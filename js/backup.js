@@ -351,11 +351,20 @@ window.Backup = (function() {
   }
 
   function getBackupData() {
+    // Never build a backup out of a workspace we cannot read. An unreadable
+    // store used to export as empty collections, which produced a valid file
+    // with no notes in it and a user who believed they were backed up.
+    if (!window.MJStorage || typeof window.MJStorage.getData !== 'function') {
+      throw new Error(t('backup.storage_unavailable', 'Your workspace is still loading. Try the backup again in a moment.'));
+    }
     const data = {};
-    KEYS.forEach(key => {
-      data[key] = (window.MJStorage && window.MJStorage.getData(key)) || [];
-    });
-    data[BIN_KEY] = (window.MJStorage && window.MJStorage.getData(BIN_KEY)) || [];
+    for (const key of KEYS.concat([BIN_KEY])) {
+      const value = window.MJStorage.getData(key);
+      if (!Array.isArray(value)) {
+        throw new Error(t('backup.storage_unavailable', 'Your workspace is still loading. Try the backup again in a moment.'));
+      }
+      data[key] = value;
+    }
 
     const settings = collectAllowedSettings();
 
@@ -392,7 +401,13 @@ window.Backup = (function() {
   }
 
   function exportJSON() {
-    const backupObj = getBackupData();
+    let backupObj;
+    try {
+      backupObj = getBackupData();
+    } catch (err) {
+      if (window.App && window.App.showToast) window.App.showToast(err.message, 'error');
+      return false;
+    }
     const jsonStr = JSON.stringify(backupObj, null, 2);
     const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
     const filename = `my-journey-backup-${getTodayDateStr()}.json`;
@@ -412,8 +427,10 @@ window.Backup = (function() {
     if (!window.crypto || !window.crypto.subtle) {
       throw new Error('Web Crypto API is not supported in this browser environment.');
     }
-    if (!password || password.length < 6) {
-      throw new Error('Password must be at least 6 characters long.');
+    // A journal backup deserves better than six characters. Restores accept
+    // shorter passwords so older files still open.
+    if (!password || password.length < 8) {
+      throw new Error(t('backup.password_too_short', 'Use a password of at least 8 characters for the encrypted backup.'));
     }
 
     const backupObj = getBackupData();
