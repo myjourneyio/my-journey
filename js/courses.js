@@ -207,11 +207,49 @@ window.Courses = (function() {
     return false;
   }
 
+  // A course created from a folder name gets an id both devices can compute, so the
+  // same folder does not become two courses on two devices. The owner id is part of
+  // the hash because public.courses.id is a global primary key: a name-only hash would
+  // collide between two students who both have "Physics". Without an owner (a local
+  // profile that never signed in) we keep the random id, which cannot collide across
+  // owners; reconcileDuplicates() collapses the result once a second device appears.
+  function hash64(text) {
+    let a = 0x811c9dc5;
+    let b = 5381;
+    for (let i = 0; i < text.length; i += 1) {
+      const c = text.charCodeAt(i);
+      a = Math.imul(a ^ c, 0x01000193) >>> 0;
+      b = (Math.imul(b, 33) + c) >>> 0;
+    }
+    return a.toString(16).padStart(8, '0') + b.toString(16).padStart(8, '0');
+  }
+
+  function normalizeName(name) {
+    return String(name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  }
+
+  function deterministicId(ownerId, name) {
+    const owner = String(ownerId || '').trim();
+    if (!owner) return null;
+    return 'crs_' + hash64(owner + '|' + normalizeName(name));
+  }
+
+  function ownerId() {
+    try {
+      if (typeof window === 'undefined' || !window.Auth || typeof window.Auth.getUser !== 'function') return '';
+      const user = window.Auth.getUser();
+      return (user && user.id) ? String(user.id) : '';
+    } catch (e) {
+      return '';
+    }
+  }
+
   // One course per folder name, generated once and kept stable on later runs.
   // Notes that carry a folder but no courseId adopt the matching course.
   function migrateFromFolders(folderNames) {
     const names = Array.isArray(folderNames) ? folderNames : [];
     const list = readRaw().map(normalizeCourse);
+    const owner = ownerId();
     const created = [];
     names.forEach(function(rawName) {
       const name = String(rawName || '').trim();
@@ -220,7 +258,10 @@ window.Courses = (function() {
         return c.name.toLowerCase() === name.toLowerCase();
       })[0];
       if (exists) return;
+      const sharedId = deterministicId(owner, name);
+      if (sharedId && list.filter(function(c) { return c.id === sharedId; })[0]) return;
       const course = normalizeCourse({
+        ...(sharedId ? { id: sharedId } : {}),
         name: name,
         color: nextColor(list),
         createdAt: Date.now(),
@@ -245,7 +286,93 @@ window.Courses = (function() {
     });
     if (relinked) writeNotes(nextNotes);
 
-    return { courses: list, created: created, relinked: relinked };
+    const merged = reconcileDuplicates();
+    return {
+      courses: readRaw().map(normalizeCourse),
+      created: created,
+      relinked: relinked,
+      merged: merged.merged,
+      mergedNotes: merged.relinked
+    };
+  }
+
+  // Two devices that each migrated the same folder end up with two courses of the same
+  // name. Collapse them to one: the lowest id wins, because every device sees the same
+  // set once it syncs and so every device picks the same winner. The loser is archived
+  // rather than deleted, so no device has to be trusted to have seen the delete and no
+  // row disappears from the cloud; its notes move to the winner.
+  // Name alone is not the key: two hand-made courses may share a name across terms.
+  function reconcileDuplicates() {
+    const list = readRaw().map(normalizeCourse);
+    const keyOf = function(c) {
+      return normalizeName(c.name) + '|' + (c.term || '') + '|' + (c.year || '');
+    };
+    const groups = {};
+    list.forEach(function(c) {
+      if (c.archived) return; // already collapsed on an earlier boot
+      const key = keyOf(c);
+      if (!groups[key]) groups[key] = [];
+      groups[key].push(c);
+    });
+
+    const repoint = {};
+    const archivedIds = new Set();
+    const byId = {};
+    let merged = 0;
+
+    Object.keys(groups).forEach(function(key) {
+      const group = groups[key].slice().sort(function(a, b) {
+        return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+      });
+      let survivor = group[0];
+      const rest = group.slice(1);
+      if (rest.length) {
+        const patch = {};
+        ['code', 'term', 'color'].forEach(function(field) {
+          if (survivor[field]) return;
+          const donor = rest.filter(function(c) { return c[field]; })[0];
+          if (donor) patch[field] = donor[field];
+        });
+        if (!survivor.year) {
+          const donor = rest.filter(function(c) { return c.year; })[0];
+          if (donor) patch.year = donor.year;
+        }
+        if (Object.keys(patch).length) {
+          survivor = Object.assign({}, survivor, patch, { updatedAt: Date.now() });
+        }
+        rest.forEach(function(dup) {
+          repoint[dup.id] = survivor.id;
+          archivedIds.add(dup.id);
+          merged += 1;
+        });
+      }
+      byId[survivor.id] = survivor;
+    });
+
+    // A note can arrive from another device still pointing at a collapsed course.
+    list.forEach(function(c) {
+      if (!c.archived || repoint[c.id]) return;
+      const live = byId[c.id] ? null : Object.keys(byId).map(function(id) { return byId[id]; })
+        .filter(function(s) { return keyOf(s) === keyOf(c); })[0];
+      if (live) repoint[c.id] = live.id;
+    });
+
+    const next = list.map(function(c) {
+      if (!archivedIds.has(c.id)) return byId[c.id] || c;
+      return Object.assign({}, c, { archived: true, updatedAt: Date.now() });
+    });
+
+    let relinked = 0;
+    const nextNotes = notes().map(function(note) {
+      if (!note || !note.courseId || !repoint[note.courseId]) return note;
+      relinked += 1;
+      return Object.assign({}, note, { courseId: repoint[note.courseId] });
+    });
+
+    if (!merged && !relinked) return { merged: 0, relinked: 0 };
+    if (merged) writeRaw(next);
+    if (relinked) writeNotes(nextNotes);
+    return { merged: merged, relinked: relinked };
   }
 
   function clear() {
@@ -260,6 +387,8 @@ window.Courses = (function() {
     getCourses: getCourses,
     getCourse: getCourse,
     findByFolderName: findByFolderName,
+    deterministicId: deterministicId,
+    reconcileDuplicates: reconcileDuplicates,
     createCourse: createCourse,
     updateCourse: updateCourse,
     renameCourse: renameCourse,
