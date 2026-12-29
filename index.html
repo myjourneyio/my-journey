@@ -1372,8 +1372,13 @@
                         <i data-lucide="trash-2" style="width: 13px; height: 13px;"></i>
                         <span data-i18n="settings.backup_delete_cloud_btn">Delete Cloud Copy</span>
                       </button>
+                      <button type="button" class="btn btn-secondary btn-sm" id="btn-delete-account" title="Delete your account" style="color: var(--accent-danger); border-color: rgba(239, 68, 68, 0.35); display: flex; align-items: center; gap: 5px;">
+                        <i data-lucide="user-x" style="width: 13px; height: 13px;"></i>
+                        <span data-i18n="settings.account_delete_btn">Delete account</span>
+                      </button>
                     </div>
                   </div>
+                  <div dir="auto" style="margin-top: 0.65rem; padding-top: 0.65rem; border-top: 1px solid var(--border); font-size: 0.725rem; color: var(--accent-danger);" data-i18n="settings.account_delete_explanation">Deletes your My Journey account and everything linked to it: your synced workspace, subscription state, referral links and AI usage records. The workspace saved on this device is cleared too. This cannot be undone.</div>
                   <div dir="auto" style="margin-top: 0.65rem; padding-top: 0.65rem; border-top: 1px solid var(--border); font-size: 0.725rem; color: var(--text-tertiary);" data-i18n="settings.backup_cloud_explanation">
                     Cloud sync is protected in transit (TLS) and encrypted at rest on server. For client-side zero-knowledge encryption where only you possess the private key, use an Encrypted Backup (.mjenc) below.
                   </div>

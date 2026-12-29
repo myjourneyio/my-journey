@@ -139,6 +139,19 @@ window.SettingsAccount = (function() {
         }
       });
     }
+
+    // Deletes the login account itself. Separate from the cloud-copy action above
+    // so the destructive one is always clearly labelled and always confirmed.
+    const deleteAccountBtn = document.getElementById('btn-delete-account');
+    if (deleteAccountBtn) {
+      deleteAccountBtn.addEventListener('click', () => {
+        const message = window.I18n
+          ? window.I18n.t('settings.account_delete_confirm')
+          : 'Delete your account? This removes your account and everything linked to it, and clears this device. This cannot be undone.';
+        if (!window.confirm(message)) return;
+        if (window.Auth && window.Auth.deleteAccount) window.Auth.deleteAccount();
+      });
+    }
   }
 
   const module = {

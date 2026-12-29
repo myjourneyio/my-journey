@@ -2449,6 +2449,77 @@ window.Auth = (function() {
     }
   }
 
+  const ACCOUNT_DELETE_URL = 'https://nikgaqbtuahtncbujgsn.supabase.co/functions/v1/delete-account';
+
+  // Deletes the login account itself, not just the synced rows. The privileged
+  // work happens in the delete-account edge function; the client only sends its
+  // own access token. Local workspace data is cleared afterwards so no orphaned
+  // copy of a deleted account stays on the device.
+  async function deleteAccount() {
+    if (!currentUser || !(window.SupabaseClient && window.SupabaseClient.client)) {
+      if (window.App && window.App.showToast) window.App.showToast(t('auth.not_signed_in_cloud', 'You are not signed in to a cloud account.'), 'info');
+      return { deleted: false, reason: 'not_signed_in' };
+    }
+
+    try {
+      const client = window.SupabaseClient.client;
+      const sessionResult = await client.auth.getSession();
+      const session = sessionResult && sessionResult.data ? sessionResult.data.session : null;
+      const token = session && session.access_token;
+      if (!token) {
+        if (window.App && window.App.showToast) window.App.showToast(t('settings.account_delete_failed', 'Could not delete your account. Please try again.'), 'error');
+        return { deleted: false, reason: 'no_session' };
+      }
+
+      const response = await fetch(ACCOUNT_DELETE_URL, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer ' + token
+        },
+        body: '{}'
+      });
+
+      if (!response || !response.ok) {
+        if (window.App && window.App.showToast) window.App.showToast(t('settings.account_delete_failed', 'Could not delete your account. Please try again.'), 'error');
+        return { deleted: false, reason: 'server_error' };
+      }
+
+      await clearLocalWorkspace();
+      await client.auth.signOut();
+      setCurrentUser(null);
+      applyGuestEntitlements();
+      updateAccountChrome();
+      updateSyncStatus('local');
+      notifyAuthChanged();
+
+      if (window.App && window.App.showToast) {
+        window.App.showToast(t('settings.account_delete_done', 'Your account has been deleted.'), 'success');
+      }
+      return { deleted: true };
+    } catch (err) {
+      console.error('Error deleting account:', err && err.message ? err.message : err);
+      if (window.App && window.App.showToast) window.App.showToast(t('settings.account_delete_failed', 'Could not delete your account. Please try again.'), 'error');
+      return { deleted: false, reason: 'exception' };
+    }
+  }
+
+  // Removes the workspace this device holds, for account deletion. The storage
+  // layer owns which keys exist (including the local bin), so it does the wipe.
+  async function clearLocalWorkspace() {
+    try {
+      if (window.MJStorage && typeof window.MJStorage.wipeDeviceData === 'function') {
+        await window.MJStorage.wipeDeviceData();
+      }
+      if (typeof localStorage !== 'undefined' && localStorage) {
+        localStorage.removeItem('mj_search_cache');
+        localStorage.removeItem('mj_ai_cache');
+      }
+    } catch (err) {
+      console.error('Local workspace clear failed:', err && err.message ? err.message : err);
+    }
+  }
+
   function getUser() { return currentUser; }
 
   // Check the current user's account password without touching the session
@@ -2482,6 +2553,7 @@ window.Auth = (function() {
     openSignIn,
     openSignUp,
     deleteCloudAccountAndData,
+    deleteAccount,
     getUser,
     reauthenticateWithPassword,
     getDisplayName,
