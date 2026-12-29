@@ -317,9 +317,20 @@ window.Reminders = (function() {
     if (settings.streakReminders !== false && nowTimeStr >= '18:00') {
       habits.forEach(h => {
         // Progress stores daily entries. Count the live run ending yesterday.
-        let currentStreak = (window.MJStorage && typeof window.MJStorage.calculateHabitStreak === 'function' && (h.entries || h.history))
-          ? window.MJStorage.calculateHabitStreak(h, new Date())
-          : (h.streak || 0);
+        let currentStreak = h.streak || 0;
+        if (h.entries || h.history) {
+          if (window.MJStorage && typeof window.MJStorage.calculateHabitStreak === 'function') {
+            currentStreak = window.MJStorage.calculateHabitStreak(h, new Date());
+          } else {
+            currentStreak = 0;
+            const day = new Date();
+            day.setDate(day.getDate() - 1);
+            while (isHabitCompletedToday(h, formatLocalDate(day))) {
+              currentStreak++;
+              day.setDate(day.getDate() - 1);
+            }
+          }
+        }
         if (currentStreak >= 2) {
           const completedToday = isHabitCompletedToday(h, todayStr);
           if (!completedToday) {

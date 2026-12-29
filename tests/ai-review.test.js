@@ -160,7 +160,8 @@ it('Quill assist does not replace text outside the review callback', () => {
 it('Grammar, refine, summarize, expand, and goal plans use the review dialog', () => {
   const assistant = fs.readFileSync('js/ai-assistant.js', 'utf8');
   const goals = fs.readFileSync('js/goals.js', 'utf8').replace(/\r\n/g, '\n');
-  assert.ok(assistant.includes("titleEl.textContent = 'Review AI changes'"));
+  assert.ok(assistant.includes("writingStatusText('ai.writing_preview_title_local', 'Review local text fixes')"));
+  assert.ok(assistant.includes("writingStatusText('ai.writing_preview_title', 'Review AI changes')"));
   assert.ok(assistant.includes('reviewTextChange'));
   assert.ok(goals.includes('reviewTextChange'), 'goal plan writes go through review');
   assert.match(goals, /onApply\(\)\s*\{\s*if \(commitGoalPlan\(\) === false\) return false;/, 'goal review Apply invokes the guarded commit and rejects stale writes');
@@ -177,7 +178,7 @@ it('Review dialog does not apply until Apply, and Discard leaves text alone', ()
     onApply(text) { applied = text; }
   });
   assert.strictEqual(opened, true);
-  assert.strictEqual(els['ai-preview-title'].textContent, 'Review AI changes');
+  assert.strictEqual(els['ai-preview-title'].textContent, 'Review local text fixes');
   assert.strictEqual(els['ai-preview-subtitle'].getAttribute('data-i18n'), 'ai.writing_preview_subtitle');
   assert.strictEqual(els['ai-preview-original'].textContent, 'teh note');
   assert.strictEqual(els['ai-preview-refined'].value, 'the note');

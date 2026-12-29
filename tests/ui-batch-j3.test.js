@@ -346,7 +346,7 @@ function loadChecklistApp() {
   };
 }
 
-test('renderModalChecklist uses growing textareas, unticked first, and no reorder controls', () => {
+test('renderModalChecklist uses growing textareas, stored order, and no reorder controls', () => {
   const ui = loadChecklistApp();
   ui.notes.push({
     id: 'c1',
@@ -365,9 +365,9 @@ test('renderModalChecklist uses growing textareas, unticked first, and no reorde
   const textareas = ui.chk.querySelectorAll('.checklist-item-input');
   assert.equal(textareas.length, 3);
   textareas.forEach((node) => assert.equal(node.tagName, 'TEXTAREA'));
-  assert.ok(html.indexOf('data-item-id="a"') < html.indexOf('data-item-id="b"'));
+  assert.ok(html.indexOf('data-item-id="b"') < html.indexOf('data-item-id="a"'));
   assert.ok(html.indexOf('data-item-id="a"') < html.indexOf('data-item-id="c"'));
-  assert.match(html, /2 ticked items/);
+  assert.equal(html.includes('checklist-ticked-toggle'), false);
   const handles = ui.chk.querySelectorAll('.checklist-drag-handle');
   assert.equal(handles.length, 3);
   handles.forEach((handle) => {

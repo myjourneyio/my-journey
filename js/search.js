@@ -305,7 +305,8 @@ window.Search = (function() {
               if (aiStatus) {
                 aiStatus.textContent = statusMsg;
                 const readyMsg = t('search.ai_model_ready', 'AI Search Ready (Local & Private)');
-                if (statusMsg === readyMsg || statusMsg.includes('Ready')) {
+                const failedMsg = t('search.ai_model_failed', 'Failed to load AI model.');
+                if (statusMsg === readyMsg || statusMsg === failedMsg || statusMsg.includes('Ready') || statusMsg.includes('Failed')) {
                   setTimeout(() => { aiStatus.style.display = 'none'; }, 3000);
                 }
               }
