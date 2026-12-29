@@ -17,6 +17,7 @@ window.BrainDump = (function() {
   }
   let currentFilter = 'all'; // all, pinned, archived, bin
   let currentFolder = null; // null for All Notes, otherwise the exact folder name
+  let currentCourse = null; // null for every course, otherwise a course id
   let selectedColor = '#FFF9C4';
   let isFormVisible = false;
   let desktopEmptyCreateOrigin = null;
@@ -37,6 +38,75 @@ window.BrainDump = (function() {
     }
     if (!item || (item.isStarter !== true && item.is_starter !== true)) return '';
     return '<span class="tag starter-badge" data-starter-badge="true">' + window.escapeHTML(t('starter.sample_badge', 'Sample')) + '</span>';
+  }
+
+  /* Courses: a note belongs to at most one course, and a course is a record with
+   * an id rather than a folder name. Everything here reads the Courses module and
+   * never writes to it, so a missing or failing course store can only hide a chip. */
+  function coursesApi() {
+    return (typeof window !== 'undefined' && window.Courses) ? window.Courses : null;
+  }
+
+  function courseList(includeArchived) {
+    const api = coursesApi();
+    if (!api || typeof api.getCourses !== 'function') return [];
+    try {
+      return api.getCourses(includeArchived ? { includeArchived: true } : undefined) || [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function courseById(id) {
+    const api = coursesApi();
+    if (!api || !id || typeof api.getCourse !== 'function') return null;
+    try {
+      return api.getCourse(id) || null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function courseName(course) {
+    if (!course) return '';
+    return String(course.name || course.code || '').trim();
+  }
+
+  // The chip carries the course colour on its icon only, so a pastel note card
+  // keeps its own colour and the label stays readable in both themes.
+  function courseChipHtml(course, extraClass) {
+    if (!course) return '';
+    const name = courseName(course);
+    if (!name) return '';
+    const color = course.color || '#5B7FFF';
+    const title = course.code ? name + ' (' + course.code + ')' : name;
+    return '<span class="course-chip' + (extraClass ? ' ' + extraClass : '') + '" dir="auto" title="' + window.escapeHTML(title) + '">' +
+      '<i data-lucide="graduation-cap" aria-hidden="true" style="width: 11px; height: 11px; color: ' + window.escapeHTML(color) + ';"></i>' +
+      ' <span class="course-chip-name">' + window.escapeHTML(name) + '</span></span>';
+  }
+
+  function filterNotesByCourse(list, courseId) {
+    const items = Array.isArray(list) ? list : [];
+    if (!courseId) return items.slice();
+    return items.filter(t => t && (t.courseId || '') === courseId);
+  }
+
+  function populateCourseSelect(selectEl, selectedId) {
+    if (!selectEl) return;
+    const courses = courseList();
+    const active = selectedId || '';
+    const known = courses.some(c => c.id === active);
+    selectEl.innerHTML = '<option value="">' + window.escapeHTML(t('courses.no_course', 'No course')) + '</option>' +
+      courses.map(c => '<option value="' + window.escapeHTML(c.id) + '">' + window.escapeHTML(courseName(c)) + '</option>').join('');
+    selectEl.value = known ? active : '';
+    selectEl.disabled = courses.length === 0;
+    // ThemedSelect wraps the select, so the host is the picker around the wrapper.
+    const host = (typeof selectEl.closest === 'function' && selectEl.closest('.note-course-picker'))
+      || selectEl.parentElement;
+    if (host && host.style) host.style.display = courses.length ? '' : 'none';
+    if (window.ThemedSelect && typeof window.ThemedSelect.sync === 'function') {
+      window.ThemedSelect.sync(selectEl);
+    }
   }
 
   function switchFromBinToAll() {
@@ -71,6 +141,11 @@ window.BrainDump = (function() {
   function selectFolder(folder) {
     if (currentFolder !== folder) clearEmptyCreateOrigins();
     currentFolder = folder;
+  }
+
+  function selectCourse(courseId) {
+    if (currentCourse !== courseId) clearEmptyCreateOrigins();
+    currentCourse = courseId;
   }
 
   function setFilter(nextFilter) {
@@ -2023,15 +2098,17 @@ window.BrainDump = (function() {
   function rememberDisplay(modal) {
     const title = modal.querySelector('#view-braindump-title');
     const folder = modal.querySelector('#view-braindump-folder');
+    const courseSelect = modal.querySelector('#view-braindump-course');
     openedModalSnapshot.display = {
       title: title ? (title.value || '').trim() : '', folder: (folder && folder.value) || '',
+      courseId: courseSelect ? (courseSelect.value || '') : '',
       color: modal.dataset.color,
       text: bodyValue(getModalNoteHtml(modal)),
       items: JSON.stringify(checklistDraft(modal))
     };
   }
 
-  function mergeEditor(modal, latest, title, folder, color) {
+  function mergeEditor(modal, latest, title, folder, color, courseId) {
     const session = openedModalSnapshot;
     const conflict = () => saveError(modal, t('braindump.save_conflict', 'Conflicting edits. Copy your changes before discarding.'));
     if (!editorRevision(latest)) return saveError(modal, t('braindump.note_unavailable', 'Note no longer available'));
@@ -2042,9 +2119,10 @@ window.BrainDump = (function() {
         (modal.dataset.type || 'note') !== type) return conflict();
 
     const patch = {};
-    const local = { title, folder, color };
+    const local = { title, folder, color, courseId: courseId || '' };
     const fields = item => ({
-      title: (item.title || '').trim(), folder: item.folder || '', color: item.color || '#FFF9C4'
+      title: (item.title || '').trim(), folder: item.folder || '', color: item.color || '#FFF9C4',
+      courseId: item.courseId || ''
     });
     const before = fields(base);
     const now = fields(latest);
@@ -2087,10 +2165,11 @@ window.BrainDump = (function() {
 
   function saveModalChecklist(id, title, folder, color, options = {}) {
     const silent = options && options.silent === true;
+    const courseId = options && options.courseId ? options.courseId : '';
     const modal = typeof document !== 'undefined' ? document.getElementById('modal-view-braindump') : null;
     const isNew = modal && (modal.dataset.isNew === 'true' || !id);
     let item = id ? window.MJStorage.getItem('mj_braindump', id) : null;
-    if (!isNew) return mergeEditor(modal, item, title, folder, color);
+    if (!isNew) return mergeEditor(modal, item, title, folder, color, courseId);
 
     const items = getModalChecklistItems(modal, id, isNew, item);
     const validItems = items.filter(it => it.text && it.text.trim().length > 0);
@@ -2117,6 +2196,7 @@ window.BrainDump = (function() {
       const created = window.MJStorage.addItem('mj_braindump', {
         title: title || '',
         folder: folder || '',
+        courseId: courseId || '',
         type: 'checklist',
         items: validItems,
         text: text,
@@ -2165,10 +2245,12 @@ window.BrainDump = (function() {
     const title = titleEl ? String(titleEl.value || '').trim() : '';
     const folderEl = typeof modal.querySelector === 'function' ? modal.querySelector('#view-braindump-folder') : null;
     const folder = folderEl ? (folderEl.value || '') : '';
+    const courseEl = typeof modal.querySelector === 'function' ? modal.querySelector('#view-braindump-course') : null;
+    const courseId = courseEl ? (courseEl.value || '') : '';
     const color = (modal.dataset && modal.dataset.color) || getDefaultNoteColor();
 
     if (isChecklist) {
-      const saved = saveModalChecklist(id, title, folder, color, { silent });
+      const saved = saveModalChecklist(id, title, folder, color, { silent, courseId });
       if (saved) {
         if (modal.dataset) modal.dataset.dirty = '';
         const savedId = modal.dataset ? modal.dataset.id : '';
@@ -2212,6 +2294,7 @@ window.BrainDump = (function() {
         title: title || '',
         text: text,
         folder: folder || '',
+        courseId: courseId || '',
         type: 'note',
         ...(openedModalSnapshot && openedModalSnapshot.convertedChecklistItems ? { keepAsNote: true } : {}),
         color: color,
@@ -2231,7 +2314,7 @@ window.BrainDump = (function() {
       } else return saveError(modal);
       captureModalSnapshot(created, false);
       rememberDisplay(modal);
-    } else if (!mergeEditor(modal, currentItem, title, folder, color)) {
+    } else if (!mergeEditor(modal, currentItem, title, folder, color, courseId)) {
       return false;
     }
 
@@ -2896,6 +2979,7 @@ window.BrainDump = (function() {
           pinned: false,
           archived: false,
           folder: folder,
+          courseId: currentCourse || '',
           tags: []
         });
         const savedId = created && created.id ? created.id : null;
@@ -2929,6 +3013,7 @@ window.BrainDump = (function() {
         pinned: false,
         archived: false,
         folder: folder,
+        courseId: currentCourse || '',
         tags: []
       });
       const savedId = created && created.id ? created.id : null;
@@ -3338,6 +3423,13 @@ window.BrainDump = (function() {
           update(() => {
             selectFolder(pill.hasAttribute('data-all-folders') ? null : pill.dataset.folder);
           }, null, pill);
+          return;
+        }
+        if (e.target.closest('.course-tab-pill')) {
+          const coursePill = e.target.closest('.course-tab-pill');
+          update(() => {
+            selectCourse(coursePill.hasAttribute('data-all-courses') ? null : coursePill.dataset.courseId);
+          }, null, coursePill);
           return;
         }
         if (e.target.closest('.filter-btn')) {
@@ -4823,6 +4915,7 @@ window.BrainDump = (function() {
       updateModalFolderLabel(modalLabel, item.folder);
       populateFolderDropdownMenu(modalMenu, item.folder || '');
     }
+    populateCourseSelect(document.getElementById('view-braindump-course'), item.courseId || '');
 
     applyModalColor(modal, item.color || '#FFF9C4');
     rememberDisplay(modal);
@@ -5026,6 +5119,7 @@ window.BrainDump = (function() {
     const archiveLabel = window.escapeHTML(thought.archived ? t('braindump.unarchive', 'Unarchive') : t('braindump.archive', 'Archive'));
     const deleteLabel = window.escapeHTML(t('common.delete', 'Delete'));
     const folderLabel = thought.folder ? translateFolderName(thought.folder) : '';
+    const courseChip = courseChipHtml(courseById(thought.courseId));
     const menuId = (isBin ? 'bin-card-menu-' : 'card-menu-') + window.escapeHTML(thought.id);
     const displayDate = thought.createdAt || thought.binnedAt;
     const formattedDate = (showTimestamps && displayDate)
@@ -5058,7 +5152,7 @@ window.BrainDump = (function() {
               </div>
               <div class="list-item-right">
                 ${sampleBadgeHtml(thought)}
-                ${folderLabel ? `<span class="thought-folder-tag" dir="auto"><i data-lucide="folder" style="width: 11px; height: 11px;"></i> ${window.escapeHTML(folderLabel)}</span>` : ''}
+                ${courseChip || (folderLabel ? `<span class="thought-folder-tag" dir="auto"><i data-lucide="folder" style="width: 11px; height: 11px;"></i> ${window.escapeHTML(folderLabel)}</span>` : '')}
                 ${showTimestamps ? `<span class="list-item-date">${window.escapeHTML(formattedDate)}</span>` : ''}
                 ${actionsMarkup}
               </div>
@@ -5121,7 +5215,7 @@ window.BrainDump = (function() {
               ${showTimestamps ? `<span style="opacity: 0.7;">${window.escapeHTML(formattedDate)}</span>` : '<span></span>'}
               <div style="display: inline-flex; align-items: center; gap: 0.35rem; flex-wrap: wrap;">
                 ${sampleBadgeHtml(thought)}
-                ${folderLabel ? `<span class="thought-folder-tag" dir="auto"><i data-lucide="folder" style="width: 11px; height: 11px;"></i> ${isBin ? window.escapeHTML(folderLabel) : `<span class="thought-folder-label">${window.escapeHTML(folderLabel)}</span>`}</span>` : ''}
+                ${courseChip || (folderLabel ? `<span class="thought-folder-tag" dir="auto"><i data-lucide="folder" style="width: 11px; height: 11px;"></i> ${isBin ? window.escapeHTML(folderLabel) : `<span class="thought-folder-label">${window.escapeHTML(folderLabel)}</span>`}</span>` : '')}
               </div>
             </div>
           </div>
@@ -5497,6 +5591,9 @@ window.BrainDump = (function() {
     if (!container) return;
     const isMobile = notesSurfaceIsMobile();
     const folders = window.Folders ? window.Folders.getFolders() : ['Ideas', 'Work', 'Personal'];
+    const courses = courseList();
+    // An archived or deleted course must not leave the list stuck on an empty filter.
+    if (currentCourse !== null && !courses.some(c => c.id === currentCourse)) currentCourse = null;
     const activeRename = rename && currentFolder !== null && rename.renamedFrom === currentFolder &&
       typeof rename.renamedTo === 'string' && !folders.includes(currentFolder) && folders.includes(rename.renamedTo);
     const renameTrigger = activeRename ? document.activeElement : null;
@@ -5549,6 +5646,7 @@ window.BrainDump = (function() {
       if (currentFolder !== null) {
         filtered = filtered.filter(t => (t.folder || '') === currentFolder);
       }
+      filtered = filterNotesByCourse(filtered, currentCourse);
 
       if (currentFilter === 'all') filtered = filtered.filter(t => !t.archived);
       if (currentFilter === 'pinned') filtered = filtered.filter(t => t.pinned && !t.archived);
@@ -5638,6 +5736,28 @@ window.BrainDump = (function() {
           </button>
         </div>
       </div>
+
+      <!-- Course Bar -->
+      ${courses.length ? `
+      <div class="course-bar-container">
+        <div class="course-tabs-strip" role="group" aria-label="${window.escapeHTML(t('courses.filter_label', 'Filter by course'))}">
+          <button type="button" class="course-tab-pill ${currentCourse === null ? 'active' : ''}" aria-pressed="${currentCourse === null}" data-all-courses>
+            <i data-lucide="graduation-cap" aria-hidden="true" style="width: 14px; height: 14px;"></i>
+            <span>${window.escapeHTML(t('courses.all_courses', 'All courses'))}</span>
+          </button>
+          ${courses.map(c => {
+            const count = activeThoughts.filter(n => (n.courseId || '') === c.id).length;
+            const isActive = currentCourse === c.id;
+            return `
+              <button type="button" class="course-tab-pill ${isActive ? 'active' : ''}" aria-pressed="${isActive}" data-course-id="${window.escapeHTML(c.id)}">
+                <span class="course-tab-dot" aria-hidden="true" style="background-color: ${window.escapeHTML(c.color || '#5B7FFF')};"></span>
+                <span dir="auto">${window.escapeHTML(courseName(c))}</span>
+                <span class="folder-count">${count}</span>
+              </button>`;
+          }).join('')}
+        </div>
+      </div>
+      ` : ''}
 
       ${!isMobile ? `
       <div class="braindump-keep-wrap">
@@ -6015,6 +6135,7 @@ window.BrainDump = (function() {
       updateModalFolderLabel(modalLabel, selectedFolder);
       populateFolderDropdownMenu(modalMenu, selectedFolder, initialChoices);
     }
+    populateCourseSelect(document.getElementById('view-braindump-course'), currentCourse || '');
 
     applyModalColor(modal, getDefaultNoteColor());
     if (modal.dataset) modal.dataset.dirty = '';
@@ -6049,6 +6170,9 @@ window.BrainDump = (function() {
     openForm,
     getFilter: () => currentFilter,
     getFolderLabel: translateFolderName,
+    getCourse: () => currentCourse,
+    selectCourse,
+    filterNotesByCourse,
     setFilter,
     getQuillInstance: () => quillInstance,
     itemsToPlainText,

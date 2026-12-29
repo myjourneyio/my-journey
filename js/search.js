@@ -769,6 +769,12 @@ window.Search = (function() {
     const journal = allData.journal || [];
     const events = allData.events || [];
 
+    // Course records, so a note can be found by the course it belongs to.
+    const courseById = {};
+    if (window.Courses && typeof window.Courses.getCourses === 'function') {
+      window.Courses.getCourses({ includeArchived: true }).forEach(course => { courseById[course.id] = course; });
+    }
+
     // 1. BrainDump Notes
     const noteMatches = braindump.filter(item => {
       const t = keywordText(item.title || '');
@@ -776,8 +782,11 @@ window.Search = (function() {
       const folder = keywordText(item.folder || '');
       const tags = keywordText((item.tags || []).join(' '));
       const itemTexts = (Array.isArray(item.items) ? item.items.map(it => keywordText(it.text || '')).join(' ') : '');
+      const course = item.courseId ? courseById[item.courseId] : null;
+      const courseText = keywordText(course ? [course.name, course.code].filter(Boolean).join(' ') : '');
       return t.includes(lowerQuery) || txt.includes(lowerQuery) || folder.includes(lowerQuery) ||
-        keywordText(noteFolderLabel(item.folder)).includes(lowerQuery) || tags.includes(lowerQuery) || itemTexts.includes(lowerQuery);
+        keywordText(noteFolderLabel(item.folder)).includes(lowerQuery) || tags.includes(lowerQuery) ||
+        itemTexts.includes(lowerQuery) || (courseText && courseText.includes(lowerQuery));
     });
 
     // 2. Habits
@@ -1118,7 +1127,11 @@ window.Search = (function() {
         if (group.key === 'braindump') {
           titleRaw = item.title || t('search.untitled_note', 'Untitled Note');
           snippetRaw = checklistSnippet(item, lowerQuery, item.text || '');
-          if (item.folder) metaBadge = `<span class="search-meta-pill search-wrap-pill" dir="auto"><i data-lucide="folder" style="width:11px;height:11px;"></i> <span class="search-wrap-label">${escapeHTML(noteFolderLabel(item.folder))}</span></span>`;
+          const noteCourse = item.courseId && window.Courses && typeof window.Courses.getCourse === 'function'
+            ? window.Courses.getCourse(item.courseId)
+            : null;
+          if (noteCourse) metaBadge = `<span class="search-meta-pill search-wrap-pill" dir="auto"><i data-lucide="graduation-cap" style="width:11px;height:11px;"></i> <span class="search-wrap-label">${escapeHTML(noteCourse.name)}</span></span>`;
+          else if (item.folder) metaBadge = `<span class="search-meta-pill search-wrap-pill" dir="auto"><i data-lucide="folder" style="width:11px;height:11px;"></i> <span class="search-wrap-label">${escapeHTML(noteFolderLabel(item.folder))}</span></span>`;
         } else if (group.key === 'habits') {
           titleRaw = item.name || t('search.habit', 'Habit');
           snippetRaw = item.streak ? t('search.streak_snippet', 'Current streak: {count} days', { count: item.streak }) : t('search.habit_snippet', 'Daily habit tracking');

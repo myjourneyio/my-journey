@@ -894,6 +894,7 @@ window.QuickCapture = (function() {
         category,
         dueDate: finalDueDate,
         priority: finalPriority,
+        courseId: (ctx.refs && ctx.refs.courseSelect) ? (ctx.refs.courseSelect.value || '') : '',
         status: 'todo',
         tags: []
       }
@@ -958,6 +959,8 @@ window.QuickCapture = (function() {
       ctx.parsedPriorityMatch = null;
       ctx.noteOpen = false;
       if (ctx.refs.descInput) ctx.refs.descInput.value = '';
+      // The course clears with the task: the next quick task is a different assignment.
+      if (ctx.refs.courseSelect) ctx.refs.courseSelect.value = '';
       // Category stays intentionally for batch entry!
       if (ctx.isSheet) ctx.batchCategory = ctx.category;
     } else {
@@ -1732,6 +1735,17 @@ window.QuickCapture = (function() {
     }
 
     const selectId = `${prefix}-priority`;
+    const courseOptions = (typeof window !== 'undefined' && window.Courses && typeof window.Courses.getCourses === 'function')
+      ? (window.Courses.getCourses() || [])
+      : [];
+    // No courses yet means no course chip: a picker with one option is noise.
+    const courseGroupHtml = courseOptions.length ? `
+        <span class="qc-chip-group qc-course-group">
+          <select class="qc-course-select" style="width: auto;" aria-label="${escapeHtml(t('courses.select_course', 'Course'))}">
+            <option value="">${escapeHtml(t('courses.no_course', 'No course'))}</option>
+            ${courseOptions.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('')}
+          </select>
+        </span>` : '';
     return `
       <div class="qc-chips-row">
         <span class="qc-chip-group qc-due-group">
@@ -1764,6 +1778,7 @@ window.QuickCapture = (function() {
           <i data-lucide="file-text" aria-hidden="true"></i>
           <span class="qc-chip-label">${escapeHtml(t('quick_capture.note', 'Note'))}</span>
         </button>
+        ${courseGroupHtml}
       </div>
     `;
   }
@@ -1817,6 +1832,7 @@ window.QuickCapture = (function() {
       dueChipBtn: q('.qc-chip-due'),
       dueRemoveBtn: q('.qc-due-remove'),
       prioritySelect: q('.qc-priority-select'),
+      courseSelect: q('.qc-course-select'),
       priorityFallbackBtn: q('.qc-priority-fallback'),
       priorityChipBtn: q('.qc-priority-fallback'),
       priorityRemoveBtn: q('.qc-priority-remove'),

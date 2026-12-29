@@ -20,7 +20,7 @@ window.Backup = (function() {
     return key;
   }
 
-  const KEYS = ['mj_braindump', 'mj_goals', 'mj_tasks', 'mj_events', 'mj_journal', 'mj_habits', 'mj_folders'];
+  const KEYS = ['mj_braindump', 'mj_goals', 'mj_tasks', 'mj_events', 'mj_journal', 'mj_habits', 'mj_folders', 'mj_courses'];
   const BIN_KEY = 'mj_braindump_bin';
   const FALLBACK_SETTINGS_KEYS = Object.freeze([
     'mj_theme',
@@ -1474,6 +1474,17 @@ window.Backup = (function() {
     if (window.Settings && window.Settings.loadSettings) {
       window.Settings.loadSettings();
       window.Settings.applySettings();
+    }
+
+    // Backups written before the course model carry folders only. Converting them
+    // here keeps a restored workspace on one model instead of half-migrated.
+    if (window.Courses && typeof window.Courses.migrateFromFolders === 'function') {
+      try {
+        const restoredFolders = window.MJStorage.getData('mj_folders') || [];
+        window.Courses.migrateFromFolders(restoredFolders);
+      } catch (err) {
+        console.warn('Course migration after restore failed:', err && err.message ? err.message : err);
+      }
     }
 
     refreshActiveSection(refreshSection);
