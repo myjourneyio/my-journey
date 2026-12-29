@@ -463,6 +463,20 @@ window.Tasks = (function() {
       return;
     }
 
+    const formValues = [title, description, category, dueDate, priority];
+    const storageBefore = typeof window.MJStorage.writeState === 'function' ? window.MJStorage.writeState() : null;
+    const reopenForm = () => {
+      if (!container) return;
+      if (editingId && window.MJStorage.getItem('mj_tasks', editingId)) beginEdit(editingId);
+      else edit = null;
+      withTransition(() => renderForm(formValues));
+      const reopened = container.querySelector('#task-title');
+      if (reopened && typeof reopened.focus === 'function') {
+        try { reopened.focus({ preventScroll: true }); }
+        catch (err) { reopened.focus(); }
+      }
+    };
+
     if (editingId) {
       const updates = {};
       if (taskValueChanged(titleEl)) updates.title = title;
@@ -476,6 +490,17 @@ window.Tasks = (function() {
       const created = window.MJStorage.addItem('mj_tasks', { title, description, category, dueDate, priority, status: 'todo', tags: [] });
       if (created && created.id) markRecentlyAdded(created.id);
       window.App.showToast(t('tasks.task_created'), 'success');
+    }
+
+    // A rejected write is undone in storage. Reopen the form instead of pretending it saved.
+    const storageAfter = typeof window.MJStorage.writeState === 'function' ? window.MJStorage.writeState() : null;
+    if (storageBefore && storageAfter && storageAfter.count > storageBefore.count) {
+      reopenForm();
+      return;
+    }
+    const pendingWrite = typeof window.MJStorage.pendingWrite === 'function' ? window.MJStorage.pendingWrite() : null;
+    if (pendingWrite && typeof pendingWrite.then === 'function') {
+      pendingWrite.then(function (ok) { if (!ok) reopenForm(); });
     }
     const cancel = keyboardSave && container.querySelector('#cancel-task');
     const returnId = editingId && cancel && cancel._returnToTask === editingId ? editingId : null;
@@ -728,8 +753,16 @@ window.Tasks = (function() {
     pendingCheckboxFocus = null;
     const editingId = edit && edit.id;
     const task = edit ? currentEditTarget() : { title: '', description: '', category: '', dueDate: '', priority: 'medium' };
-    
+
     if (!task) return discardTaskEdit();
+    // A rejected save reopens the add form with what the user typed.
+    if (!edit && Array.isArray(values)) {
+      task.title = values[0] || '';
+      task.description = values[1] || '';
+      task.category = values[2] || '';
+      task.dueDate = values[3] || '';
+      task.priority = values[4] || 'medium';
+    }
     const safeTitle = window.escapeHTML(task.title || '');
     const safeDesc = window.escapeHTML(task.description || '');
     const safeCat = window.escapeHTML(task.category || '');

@@ -349,12 +349,12 @@ test('Theme.setMode syncs native system bar style and ignores the web', async ()
   assert.doesNotThrow(() => missing.Theme.setMode('light'));
 });
 
-test('sw.js CACHE_NAME is my-journey-v602 and cache regexes accept three digits', () => {
+test('sw.js CACHE_NAME is my-journey-v603 and cache regexes accept three digits', () => {
   const sw = readRel('sw.js');
   const match = sw.match(/const\s+CACHE_NAME\s*=\s*'my-journey-v(\d+)'/);
   assert.ok(match, 'sw.js must define CACHE_NAME');
-  assert.equal(match[1], "602");
-  assert.equal(match[0].includes('my-journey-v602'), true);
+  assert.equal(match[1], "603");
+  assert.equal(match[0].includes('my-journey-v603'), true);
 
   const twoDigitClass = 'v9' + '[0-9]';
   const twoDigitQuantifier = /my-journey-v\\d\{2\}/;

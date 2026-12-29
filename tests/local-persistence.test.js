@@ -94,8 +94,12 @@ for (const mode of ['quota', 'request', 'abort', 'commit']) {
         row.data.length, toasts];
     });
     console.log(mode, result);
-    assert.deepEqual(result, mode === 'commit' ? [1, 1, 1, ['Entry saved']] :
-      [1, 1, 0, ['Could not save. Try again.']]);
+    // A rejected write is undone everywhere: cache, mirror and IndexedDB stay at 0.
+    const failureToast = mode === 'quota'
+      ? 'Storage is full. Free up space, then try again.'
+      : 'Could not save. Try again.';
+    assert.deepEqual(result, mode === 'commit' ? [1, 1, 1, ['Entry saved']] : [0, 0, 0, [failureToast]]);
+    assert.equal(await p.evaluate(() => document.getElementById('storage-warning').hidden), mode === 'commit');
   });
 }
 
@@ -195,7 +199,7 @@ test('CSV downloads and encrypted confirmation', { skip }, async t => {
   assert.deepEqual(await p.evaluate(() => toasts), ['Encrypted backup (.mjenc) downloaded successfully']);
 });
 
-test('Failed CRUD, bin and tombstone transactions never confirm their writes', { skip }, async t => {
+test('A rejected write is rolled back and never confirmed', { skip }, async t => {
   const p = await fixture(t);
   await p.evaluate(() => {
     const put = IDBObjectStore.prototype.put;
@@ -206,19 +210,53 @@ test('Failed CRUD, bin and tombstone transactions never confirm their writes', {
     };
   });
   for (const key of ['mj_tasks', 'mj_goals', 'mj_habits', 'mj_journal', 'mj_events', 'mj_braindump']) {
-    for (const action of ['add', 'update', 'delete']) {
-      await p.evaluate(({ key, action }) => {
-        toasts.length = 0;
-        window.failKey = key;
-        const row = { title: 'QA-row', name: 'QA-row' };
-        if (action === 'add') window.qaId = MJStorage.addItem(key, row).id;
-        if (action === 'update') MJStorage.updateItem(key, qaId, { title: 'QA-edit' });
-        if (action === 'delete') MJStorage.deleteItem(key, qaId);
-        if (action !== 'delete') App.showToast('QA-success', 'success');
-      }, { key, action });
-      await p.waitForFunction(() => toasts.includes('Could not save. Try again.'));
-      assert.deepEqual(await p.evaluate(() => toasts), ['Could not save. Try again.']);
-    }
+    // A rejected add leaves nothing behind, in the cache or in the list.
+    await p.evaluate(key => {
+      toasts.length = 0;
+      window.failKey = key;
+      window.qaId = MJStorage.addItem(key, { title: 'QA-row', name: 'QA-row' }).id;
+      App.showToast('QA-success', 'success');
+    }, key);
+    await p.waitForFunction(() => toasts.includes('Could not save. Try again.'));
+    assert.deepEqual(await p.evaluate(() => toasts), ['Could not save. Try again.']);
+    assert.equal(await p.evaluate(k => MJStorage.getData(k).some(row => row.id === qaId), key), false,
+      key + ' kept a row whose write was rejected');
+
+    // Store a row for real, then fail an update and a delete on it.
+    await p.evaluate(async key => {
+      window.failKey = null;
+      window.qaId = MJStorage.addItem(key, { title: 'QA-row', name: 'QA-row' }).id;
+      window.qaStored = await MJStorage.pendingWrite();
+    }, key);
+    assert.equal(await p.evaluate(() => window.qaStored), true, key + ' setup write failed');
+
+    await p.evaluate(key => {
+      toasts.length = 0;
+      window.failKey = key;
+      MJStorage.updateItem(key, qaId, { title: 'QA-edit' });
+      App.showToast('QA-success', 'success');
+    }, key);
+    await p.waitForFunction(() => toasts.includes('Could not save. Try again.'));
+    assert.deepEqual(await p.evaluate(() => toasts), ['Could not save. Try again.']);
+    assert.equal(await p.evaluate(k => MJStorage.getItem(k, qaId).title, key), 'QA-row',
+      key + ' kept the rejected edit');
+
+    await p.evaluate(key => {
+      toasts.length = 0;
+      window.failKey = key;
+      MJStorage.deleteItem(key, qaId);
+      App.showToast('QA-deleted', 'info');
+    }, key);
+    await p.waitForFunction(() => toasts.includes('Could not save. Try again.'));
+    assert.equal(await p.evaluate(k => Boolean(MJStorage.getItem(k, qaId)), key), true,
+      key + ' lost a row whose delete was rejected');
+
+    await p.evaluate(async key => {
+      window.failKey = null;
+      MJStorage.deleteItem(key, qaId);
+      window.qaCleaned = await MJStorage.pendingWrite();
+    }, key);
+    assert.equal(await p.evaluate(() => window.qaCleaned), true, key + ' cleanup write failed');
   }
   for (const key of ['tombstones', 'mj_braindump_bin']) {
     await p.evaluate(key => {
@@ -232,6 +270,9 @@ test('Failed CRUD, bin and tombstone transactions never confirm their writes', {
     await p.waitForFunction(msg => toasts.includes(msg), error);
     assert.deepEqual(await p.evaluate(() => toasts), [error]);
   }
+  // A rejected bin move puts the note back instead of losing it between the two lists.
+  assert.equal(await p.evaluate(() => MJStorage.getData('mj_braindump').some(row => row.id === 'QA-N')), true);
+  assert.equal(await p.evaluate(() => MJStorage.getData('mj_braindump_bin').some(row => row.id === 'QA-N')), false);
 });
 
 test('A missing declared section or aborted restore preserves the workspace and Undo', { skip }, async t => {

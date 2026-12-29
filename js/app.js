@@ -109,6 +109,7 @@ window.App = (function() {
   }
 
   async function init() {
+    initStorageWarning();
     bindSecondaryOptions();
     // Theme.init() is called by Auth before App.init(), so skip it here
     if (window.StarterContent && typeof window.StarterContent.init === 'function') {
@@ -1320,6 +1321,36 @@ window.App = (function() {
       const stackHeight = hasToasts ? ((Number(container.offsetHeight) || 0) + 12) + 'px' : '0px';
       rootStyle.setProperty('--toast-stack-h', stackHeight);
     }
+  }
+
+  // A failed write keeps a warning on screen until a later write lands, so a save that
+  // did not happen is not just a three second toast the user can miss.
+  function updateStorageWarning(detail) {
+    const banner = typeof document !== 'undefined' ? document.getElementById('storage-warning') : null;
+    if (!banner) return;
+    const failed = Boolean(detail) && detail.ok === false;
+    if (!failed) {
+      banner.hidden = true;
+      banner.textContent = '';
+      banner.removeAttribute('data-storage-state');
+      return;
+    }
+    const state = detail.quota ? 'quota' : 'error';
+    banner.textContent = state === 'quota'
+      ? tSafe('storage.full_banner', 'Storage is full. Changes are not being saved. Free up space on this device, then try again.')
+      : tSafe('storage.write_failed_banner', 'Changes are not being saved right now. Try again in a moment.');
+    banner.setAttribute('data-storage-state', state);
+    banner.hidden = false;
+  }
+
+  function initStorageWarning() {
+    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+    window.addEventListener('mj:storage-write', (event) => updateStorageWarning(event && event.detail));
+    window.addEventListener('myjourney:locale-changed', () => {
+      const banner = typeof document !== 'undefined' ? document.getElementById('storage-warning') : null;
+      const state = banner && banner.getAttribute ? banner.getAttribute('data-storage-state') : null;
+      if (state) updateStorageWarning({ ok: false, quota: state === 'quota' });
+    });
   }
 
   function showToast(message, type = 'info', options) {
