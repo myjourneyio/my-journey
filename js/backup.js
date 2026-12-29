@@ -66,6 +66,35 @@ window.Backup = (function() {
     return /(?:^|_)(?:pin|salt|lockout|secret|token|password|credential|api_?key)(?:$|_)/i.test(key);
   }
 
+  // A settings value can be a JSON object that carries a credential (a plugin
+  // config with an API key, for instance). Nothing secret travels in a backup,
+  // so those fields are removed before the value is written out.
+  const SECRET_FIELD = /(api_?key|^key$|token|secret|password|credential)/i;
+
+  function stripSecretsDeep(value) {
+    if (Array.isArray(value)) return value.map(stripSecretsDeep);
+    if (value && typeof value === 'object') {
+      const out = {};
+      Object.keys(value).forEach((k) => {
+        if (SECRET_FIELD.test(k)) return;
+        out[k] = stripSecretsDeep(value[k]);
+      });
+      return out;
+    }
+    return value;
+  }
+
+  function stripSecretsFromSetting(raw) {
+    if (typeof raw !== 'string') return raw;
+    const trimmed = raw.trim();
+    if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return raw;
+    try {
+      return JSON.stringify(stripSecretsDeep(JSON.parse(trimmed)));
+    } catch (err) {
+      return raw;
+    }
+  }
+
   function collectAllowedSettings() {
     if (typeof window !== 'undefined' && window.MJStorage && typeof window.MJStorage.collectSafeBackupSettings === 'function') {
       return window.MJStorage.collectSafeBackupSettings(localStorage);
@@ -74,7 +103,7 @@ window.Backup = (function() {
     SETTINGS_KEYS.forEach(sKey => {
       if (isBackupDeniedKey(sKey)) return;
       const val = localStorage.getItem(sKey);
-      if (val !== null && val !== undefined) collected[sKey] = val;
+      if (val !== null && val !== undefined) collected[sKey] = stripSecretsFromSetting(val);
     });
     return collected;
   }

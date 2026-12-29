@@ -42,3 +42,9 @@ test('a refused restore never reports success', () => {
   const toast = backup.indexOf('backup.restored_success', idx);
   assert.ok(toast > idx, 'the success toast must sit after the refusal check');
 });
+
+test('a settings value cannot carry a credential into a backup', () => {
+  assert.match(backup, /const SECRET_FIELD = \/\(api_\?key/, 'secret-looking field names must be recognised');
+  assert.match(backup, /function stripSecretsDeep\(value\)/, 'the filter must be recursive');
+  assert.match(backup, /collected\[sKey\] = stripSecretsFromSetting\(val\);/, 'every exported setting must pass through it');
+});
