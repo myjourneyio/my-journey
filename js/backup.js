@@ -1386,6 +1386,7 @@ window.Backup = (function() {
           if (item && item.id) existingMap.set(item.id, idx);
         });
 
+        let applied = 0;
         incomingList.forEach(incomingItem => {
           if (!incomingItem || !incomingItem.id) return;
           if (existingMap.has(incomingItem.id)) {
@@ -1396,14 +1397,17 @@ window.Backup = (function() {
             const exTime = existingItem.updatedAt || existingItem.createdAt || 0;
             if (inTime >= exTime) {
               existingList[existingIdx] = { ...incomingItem, updatedAt: nowIso };
+              applied++;
             }
           } else {
             existingList.push({ ...incomingItem, updatedAt: nowIso });
+            applied++;
           }
         });
 
         changes[key] = existingList;
-        totalRestored += incomingList.length;
+        // Count what the merge actually applied, not every row the file carried.
+        totalRestored += applied;
       }
     });
 
@@ -1419,6 +1423,7 @@ window.Backup = (function() {
         existingBin.forEach((item, idx) => {
           if (item && item.id != null) mergedMap.set(String(item.id), idx);
         });
+        let binApplied = 0;
         incomingBin.forEach(incomingItem => {
           if (!incomingItem || typeof incomingItem !== 'object' || incomingItem.id == null) return;
           const idStr = String(incomingItem.id);
@@ -1429,13 +1434,15 @@ window.Backup = (function() {
             const exTime = existingItem.binnedAt || existingItem.updatedAt || existingItem.createdAt || 0;
             if (inTime >= exTime) {
               existingBin[existingIdx] = { ...incomingItem };
+              binApplied++;
             }
           } else {
             existingBin.push({ ...incomingItem });
+            binApplied++;
           }
         });
         changes[BIN_KEY] = sanitizeBinList(existingBin, changes.mj_braindump);
-        totalRestored += incomingBin.length;
+        totalRestored += binApplied;
       } else {
         const prunedBin = sanitizeBinList(existingBin, changes.mj_braindump);
         if (prunedBin.length !== existingBin.length) {
@@ -1580,7 +1587,7 @@ window.Backup = (function() {
       const dueDate = dueIdx !== -1 ? (row[dueIdx] || '').trim() : '';
       const category = catIdx !== -1 ? (row[catIdx] || '').trim() : '';
 
-      window.MJStorage.addItem('mj_tasks', {
+      const created = window.MJStorage.addItem('mj_tasks', {
         title,
         description,
         status,
@@ -1589,7 +1596,8 @@ window.Backup = (function() {
         category,
         tags: []
       });
-      count++;
+      // Only a stored row is imported; a refused write is not counted.
+      if (created && created.id) count++;
     }
 
     if (window.App && window.App.showToast) {
