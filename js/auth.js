@@ -1540,16 +1540,43 @@ window.Auth = (function() {
     }
   }
 
+  /**
+   * Queues a write that could not reach the server.
+   *
+   * An operation for the same record replaces the one already waiting, but the
+   * replacement has to be careful: a queued add carries the whole record while a
+   * queued update carries only the changed fields. Replacing an add with a patch
+   * used to drop every field the patch did not mention, so a note created
+   * offline and then edited offline was replayed missing its title and body. The
+   * patches are merged into the waiting operation instead, and only a delete
+   * replaces what is there.
+   *
+   * The match is scoped to the account too, so a write from one account can
+   * never replace or absorb another account's pending write on the same device.
+   */
   function queueOfflineOperation(action, localKey, id, data) {
     if (data && excludeStarter(data).length === 0) return;
     const queue = getPendingOfflineQueue();
-    const filtered = queue.filter(op => !(op.key === localKey && op.id === id));
+    const owner = currentUser ? currentUser.id : null;
+    const sameOperation = (op) => op.key === localKey && op.id === id &&
+      (op.userId || null) === owner;
+    const existing = queue.find(sameOperation);
+    const filtered = queue.filter(op => !sameOperation(op));
+
+    let nextData = data;
+    if (existing && action !== 'delete' && existing.action !== 'delete') {
+      const canMerge = existing.data && data &&
+        typeof existing.data === 'object' && typeof data === 'object' &&
+        !Array.isArray(existing.data) && !Array.isArray(data);
+      if (canMerge) nextData = Object.assign({}, existing.data, data);
+    }
+
     filtered.push({
       action,
       key: localKey,
       id,
-      userId: currentUser ? currentUser.id : null,
-      data,
+      userId: owner,
+      data: nextData,
       timestamp: Date.now()
     });
     localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(filtered));
