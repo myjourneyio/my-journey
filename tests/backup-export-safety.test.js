@@ -48,3 +48,12 @@ test('a settings value cannot carry a credential into a backup', () => {
   assert.match(backup, /function stripSecretsDeep\(value\)/, 'the filter must be recursive');
   assert.match(backup, /collected\[sKey\] = stripSecretsFromSetting\(val\);/, 'every exported setting must pass through it');
 });
+
+test('settings are prepared before any of them is written', () => {
+  const apply = backup.slice(backup.indexOf('function applyAllowedSettings'), backup.indexOf('// ----------------------------------------------------\n  // Utility Helpers'));
+  assert.match(apply, /const prepared = \{\};/, 'values must be prepared first');
+  const preparedIdx = apply.indexOf('const prepared');
+  const writeIdx = apply.indexOf('localStorage.setItem(sKey, prepared[sKey])');
+  assert.ok(preparedIdx > 0 && writeIdx > preparedIdx, 'no write may happen before preparation');
+  assert.match(apply, /catch \(err\) \{\s*\/\/ A quota failure skips this key only/, 'a failed write must not abort the rest');
+});

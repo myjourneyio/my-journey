@@ -112,15 +112,29 @@ window.Backup = (function() {
     if (typeof window !== 'undefined' && window.MJStorage && typeof window.MJStorage.applySafeBackupSettings === 'function') {
       return window.MJStorage.applySafeBackupSettings(nestedSettings, topLevelObj);
     }
-    const applied = {};
+    // Two passes: prepare every value before writing any of them. A value that
+    // cannot be serialised used to throw halfway and leave the settings partly
+    // restored, which is worse than restoring none of them.
+    const prepared = {};
     SETTINGS_KEYS.forEach(sKey => {
       if (isBackupDeniedKey(sKey)) return;
       const hasNested = nestedSettings && Object.prototype.hasOwnProperty.call(nestedSettings, sKey);
       const hasTop = topLevelObj && Object.prototype.hasOwnProperty.call(topLevelObj, sKey);
       const val = hasNested ? nestedSettings[sKey] : (hasTop ? topLevelObj[sKey] : undefined);
-      if (val !== undefined && val !== null) {
-        localStorage.setItem(sKey, typeof val === 'object' ? JSON.stringify(val) : String(val));
-        applied[sKey] = val;
+      if (val === undefined || val === null) return;
+      try {
+        prepared[sKey] = typeof val === 'object' ? JSON.stringify(val) : String(val);
+      } catch (err) {
+        // A value we cannot serialise is left out rather than aborting the rest.
+      }
+    });
+    const applied = {};
+    Object.keys(prepared).forEach(sKey => {
+      try {
+        localStorage.setItem(sKey, prepared[sKey]);
+        applied[sKey] = prepared[sKey];
+      } catch (err) {
+        // A quota failure skips this key only; the others still apply.
       }
     });
     return applied;
