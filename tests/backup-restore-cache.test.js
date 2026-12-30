@@ -1193,3 +1193,26 @@ test('Zero emojis across storage.js, backup.js, and backup-restore-cache.test.js
     assert.equal(emojiRegex.test(content), false, `${rel} must contain zero emojis`);
   }
 });
+
+test('a backup that holds only courses is recognised as a workspace', () => {
+  const { Backup } = setupTestEnvironment();
+  const payload = JSON.stringify({
+    version: 2,
+    data: { mj_courses: [{ id: 'c1', title: 'Algebra' }] }
+  });
+
+  const inspected = Backup.inspectFile(payload, 'courses-only.json');
+
+  assert.equal(inspected.valid, true, 'a courses-only backup is restorable');
+  assert.equal(inspected.counts.courses, 1, 'and the count is reported');
+});
+
+test('exported stats count courses', async () => {
+  const { Storage, Backup } = setupTestEnvironment();
+  await Storage.ready();
+  Storage.setData('mj_courses', [{ id: 'c1', title: 'Algebra' }]);
+
+  const backup = Backup.getBackupData();
+
+  assert.equal(backup.stats.courses, 1, 'courses appear in the exported statistics');
+});

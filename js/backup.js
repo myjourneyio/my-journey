@@ -371,7 +371,8 @@ window.Backup = (function() {
         tasks: (data.mj_tasks || []).length,
         events: (data.mj_events || []).length,
         habits: (data.mj_habits || []).length,
-        folders: (data.mj_folders || []).length
+        folders: (data.mj_folders || []).length,
+        courses: (data.mj_courses || []).length
       },
       data: data,
       settings: settings
@@ -1298,7 +1299,8 @@ window.Backup = (function() {
           goals: Array.isArray(data.mj_goals) ? data.mj_goals.length : 0,
           habits: Array.isArray(data.mj_habits) ? data.mj_habits.length : 0,
           events: Array.isArray(data.mj_events) ? data.mj_events.length : 0,
-          folders: Array.isArray(data.mj_folders) ? data.mj_folders.length : 0
+          folders: Array.isArray(data.mj_folders) ? data.mj_folders.length : 0,
+          courses: Array.isArray(data.mj_courses) ? data.mj_courses.length : 0
         };
 
         const totalItems = Object.values(counts).reduce((acc, n) => acc + n, 0);
