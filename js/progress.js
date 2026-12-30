@@ -457,8 +457,17 @@ window.Progress = (function() {
 
         window.AIProvider.generateInsights(summaryText, { metrics })
           .then(res => {
-            if (contentEl) contentEl.textContent = res;
-            localStorage.setItem('mj_progress_insights', res);
+            const text = typeof res === 'string' ? res.trim() : '';
+            if (!text) {
+              // An empty answer is not an insight: use the offline heuristics and say so.
+              const fallback = window.AIProvider.generateInsightsLocal(metrics);
+              if (contentEl) contentEl.textContent = fallback;
+              localStorage.setItem('mj_progress_insights', fallback);
+              window.App.showToast(t('progress.insights_fallback', 'Falling back to offline heuristics.'), 'warning');
+              return;
+            }
+            if (contentEl) contentEl.textContent = text;
+            localStorage.setItem('mj_progress_insights', text);
             window.App.showToast(t('progress.insights_generated', 'Trend insights generated.'), 'success');
           })
           .catch(err => {

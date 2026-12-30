@@ -348,24 +348,30 @@ window.AINotes = (function() {
         modal.removeEventListener('click', onBackdrop);
         document.removeEventListener('keydown', onKeyDown);
 
+        let confirmed = false;
         if (applied) {
+          // Only an entry that exists and a write that landed may be reported as applied.
+          let stored = false;
           if (window.MJStorage && typeof window.MJStorage.getItem === 'function') {
             const current = window.MJStorage.getItem(collection, id);
             if (current) {
               const updates = {};
               if (title) updates.title = title;
               if (tags && tags.length > 0) updates.tags = tags;
-              window.MJStorage.updateItem(collection, id, updates);
+              stored = Boolean(window.MJStorage.updateItem(collection, id, updates));
             }
           }
-          if (typeof onApply === 'function') {
-            onApply();
-          }
-          if (window.App && typeof window.App.showToast === 'function') {
-            const msg = (window.I18n && typeof window.I18n.t === 'function')
-              ? window.I18n.t('ai.metadata_applied_toast')
-              : 'Applied suggestions to entry.';
-            window.App.showToast(msg, 'success');
+          if (stored) {
+            confirmed = true;
+            if (typeof onApply === 'function') {
+              onApply();
+            }
+            if (window.App && typeof window.App.showToast === 'function') {
+              const msg = (window.I18n && typeof window.I18n.t === 'function')
+                ? window.I18n.t('ai.metadata_applied_toast')
+                : 'Applied suggestions to entry.';
+              window.App.showToast(msg, 'success');
+            }
           }
         }
 
@@ -376,7 +382,7 @@ window.AINotes = (function() {
           modal.setAttribute('aria-hidden', 'true');
         }
 
-        resolve(Boolean(applied));
+        resolve(confirmed);
       }
 
       function onApplyClick(e) {
