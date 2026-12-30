@@ -116,6 +116,21 @@ test("a retry keeps writes that were already waiting", async () => {
   assert.ok(queue.some((entry) => entry.id === "j1"));
 });
 
+test("a retry does not let an older set-aside write overwrite a newer queued one", async () => {
+  const older = { action: "update", key: "mj_journal", id: "j1", userId: "u1", data: { id: "j1", title: "old" }, timestamp: 1000, retryCount: 3 };
+  const newer = { action: "update", key: "mj_journal", id: "j1", userId: "u1", data: { id: "j1", title: "new" }, timestamp: 2000 };
+  const { Auth, store } = await setup({
+    [FAILED_KEY]: JSON.stringify([older]),
+    [QUEUE_KEY]: JSON.stringify([newer]),
+  }, { failingClient: true });
+
+  await Auth.retryFailedSync();
+
+  const queue = JSON.parse(store[QUEUE_KEY]);
+  assert.equal(queue.length, 1, "one operation for the record, not two");
+  assert.equal(queue[0].data.title, "new", "the newer value is kept");
+});
+
 test("the replay sets a write aside instead of dropping it", () => {
   const auth = fs.readFileSync(path.join(ROOT, "js", "auth.js"), "utf8");
   const giveUps = auth.match(/setAsideFailedOperation\(op\)/g) || [];

@@ -120,3 +120,30 @@ test("replay stops instead of rewriting a queue it could not read", () => {
   const cleanupGuard = cleanup.slice(0, 1800);
   assert.match(cleanupGuard, /return;/, "cleanup leaves an unreadable queue untouched");
 });
+
+test('replay also stops when the deleted-note record cannot be read', () => {
+  const auth = fs.readFileSync(path.join(__dirname, '..', 'js', 'auth.js'), 'utf8');
+  const replayStart = auth.indexOf('async function processPendingOfflineQueue()');
+  assert.ok(replayStart !== -1);
+  const nextFn = auth.indexOf('\n  function ', replayStart);
+  const replay = auth.slice(replayStart, nextFn === -1 ? auth.length : nextFn);
+  assert.match(replay, /getTombstones/, 'the replay checks the deleted-note record');
+  assert.match(replay, /tombstones_unreadable/, 'and stops with its own reason');
+  const guardAt = replay.indexOf('getTombstones');
+  const writeAt = replay.indexOf('client.from');
+  assert.ok(guardAt !== -1 && writeAt !== -1 && guardAt < writeAt, 'the check comes before any write');
+});
+
+test('an unreadable queue is not reported as nothing pending', async () => {
+  const { Auth } = await setup({ [QUEUE_KEY]: corrupt });
+  assert.equal(Auth.hasUnreadablePendingQueue(), true, 'the caller can tell it could not be read');
+});
+
+test('a readable or absent queue is not flagged as unreadable', async () => {
+  const empty = await setup({});
+  assert.equal(empty.Auth.hasUnreadablePendingQueue(), false, 'no queue means nothing pending');
+
+  const healthy = JSON.stringify([{ action: 'add', key: 'mj_journal', id: 'j0', userId: 'u1', data: { id: 'j0' } }]);
+  const full = await setup({ [QUEUE_KEY]: healthy });
+  assert.equal(full.Auth.hasUnreadablePendingQueue(), false);
+});
