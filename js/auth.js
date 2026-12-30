@@ -171,6 +171,11 @@ window.Auth = (function() {
   // ---- Table Mapping ----
   const OFFLINE_QUEUE_KEY = 'mj_pending_offline_sync';
   const OFFLINE_QUEUE_CORRUPT_KEY = 'mj_pending_offline_sync_corrupt';
+  // When the queue itself cannot be written (a full device), the waiting
+  // operations are kept here so this session can still flush them. Throwing out
+  // of the queue write made the caller treat a record that WAS saved locally as a
+  // failed capture, and the retry created a second record.
+  let offlineQueueMemory = null;
   const OFFLINE_FAILED_KEY = 'mj_pending_offline_sync_failed';
   const KEY_TO_TABLE = {
     mj_braindump: 'braindump',
@@ -1573,6 +1578,7 @@ window.Auth = (function() {
    * now throws, so the callers can preserve it instead of overwriting it.
    */
   function getPendingOfflineQueue() {
+    if (offlineQueueMemory) return offlineQueueMemory.slice();
     let raw = null;
     try {
       raw = localStorage.getItem(OFFLINE_QUEUE_KEY);
@@ -1722,6 +1728,24 @@ window.Auth = (function() {
    * The match is scoped to the account too, so a write from one account can
    * never replace or absorb another account's pending write on the same device.
    */
+  /**
+   * Writes the pending queue, and keeps it in memory when the device will not take
+   * it. The record itself is already saved locally at this point, so a throw here
+   * would make the caller report a failed capture and the user's retry would
+   * create a second record.
+   */
+  function persistOfflineQueue(queue) {
+    try {
+      localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(queue));
+      offlineQueueMemory = null;
+      return true;
+    } catch (e) {
+      offlineQueueMemory = queue.slice();
+      console.error('Offline queue could not be stored; kept for this session', e);
+      return false;
+    }
+  }
+
   function queueOfflineOperation(action, localKey, id, data) {
     if (data && excludeStarter(data).length === 0) return;
     let queue;
@@ -1743,7 +1767,7 @@ window.Auth = (function() {
       data,
       timestamp: Date.now()
     }, owner);
-    localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(merged));
+    persistOfflineQueue(merged);
     updateSyncStatus('offline');
   }
 
