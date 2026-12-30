@@ -407,7 +407,7 @@ describe('server-authoritative Plus gating', { concurrency: false }, () => {
 
   test('an existing valid server snapshot survives a later offline revalidation', async () => {
     installEntitlementServer(
-      { plan: 'plus', status: 'grace_period', expires_at: new Date(Date.now() - 60 * 1000).toISOString() },
+      { plan: 'plus', status: 'grace_period', expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString() },
       null
     );
     await Entitlements.refresh();
@@ -421,5 +421,24 @@ describe('server-authoritative Plus gating', { concurrency: false }, () => {
     assert.strictEqual(Entitlements.isPlus(), true);
     assert.strictEqual(Entitlements.hasFeature('notes'), true);
     assert.strictEqual(Entitlements.hasFeature('local_backup'), true);
+  });
+
+  test('a grace period ends at its expiry like every other status', async () => {
+    installEntitlementServer(
+      { plan: 'plus', status: 'grace_period', expires_at: new Date(Date.now() - 60 * 1000).toISOString() },
+      null
+    );
+    await Entitlements.refresh();
+    assert.strictEqual(Entitlements.isPlus(), false, 'grace used to be exempt from the expiry test');
+    assert.strictEqual(Entitlements.hasFeature('advanced_themes'), false);
+  });
+
+  test('a live referral credit keeps Plus even when the Play row has lapsed', async () => {
+    installEntitlementServer(
+      { plan: 'plus', status: 'cancelled', expires_at: new Date(Date.now() - 60 * 1000).toISOString() },
+      { credit_until: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString(), total_days: 30 }
+    );
+    await Entitlements.refresh();
+    assert.strictEqual(Entitlements.isPlus(), true, 'referral time outlives the subscription');
   });
 });

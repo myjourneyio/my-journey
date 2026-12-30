@@ -95,22 +95,33 @@ window.Entitlements = (function() {
     return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1, 0, 0, 0, 0));
   }
 
+  // One predicate, and every branch of it ends at a real expiry date.
+  // Grace used to be exempt from the expiry test, so a lapsed grace row granted
+  // Plus for as long as the row said grace; a referral grant used to be ignored
+  // whenever a Play row was present; and a row with no status or no expiry used
+  // to pass. The server is the authority, so this must not be more generous
+  // than the server's own check.
   function snapshotGrantsPlus(snapshot) {
     if (!snapshot || snapshot.source !== 'server' || !snapshot.isAuthenticated) return false;
+
+    const now = Date.now();
+
+    // A referral grant stands on its own, whatever the Play row says.
+    const creditMs = snapshot.creditUntil ? Date.parse(snapshot.creditUntil) : NaN;
+    if (Number.isFinite(creditMs) && creditMs > now) return true;
+
     if (snapshot.plan !== PLANS.PLUS) return false;
-    if (snapshot.status === 'cancelled') {
-      // Auto-renew was turned off, but the paid period runs until expiry.
-      const cancelledExpiry = Date.parse(snapshot.expiresAt || '');
-      return !Number.isNaN(cancelledExpiry) && Date.now() < cancelledExpiry;
+    if (snapshot.status !== 'active' && snapshot.status !== 'grace_period' && snapshot.status !== 'cancelled') {
+      return false;
     }
-    if (snapshot.status !== 'active' && snapshot.status !== 'grace_period') return false;
-    if (snapshot.expiresAt) {
-      const expiresAt = Date.parse(snapshot.expiresAt);
-      if (!Number.isNaN(expiresAt) && Date.now() >= expiresAt && snapshot.status !== 'grace_period') {
-        return false;
-      }
-    }
-    return true;
+
+    // cancelled: auto-renew was turned off, but the paid period runs to expiry.
+    // grace_period: Play limits grace in time, so it ends at expiry like the rest.
+    // active: an active row written before expires_at was recorded still counts,
+    // because tightening that would strip Plus from a paying user.
+    const expiryMs = snapshot.expiresAt ? Date.parse(snapshot.expiresAt) : NaN;
+    if (snapshot.status === 'active' && !snapshot.expiresAt) return true;
+    return Number.isFinite(expiryMs) && expiryMs > now;
   }
 
   function nonNegativeNumber(value, fallback) {
@@ -239,18 +250,22 @@ window.Entitlements = (function() {
     return getState();
   }
 
-  function rememberServerSnapshot(entData, periodData, refData) {
+  function rememberServerSnapshot(entData, periodData, refData, userId) {
     suppressLocalCache = false;
     const now = Date.now();
 
-    // Play active check
+    // Play active check. Every accepted status ends at a real expiry date:
+    // a grace period is time-limited by Play too, and a row without a usable
+    // expiry is malformed rather than unlimited.
+    const playExpiryMs = entData && entData.expires_at ? Date.parse(entData.expires_at) : NaN;
+    const playExpiryOk = Number.isFinite(playExpiryMs)
+      ? playExpiryMs > now
+      : (entData && entData.status === 'active' && !entData.expires_at);
     const isPlayActive = !!(
       entData &&
       entData.plan === PLANS.PLUS &&
       (entData.status === 'active' || entData.status === 'grace_period' || entData.status === 'cancelled') &&
-      (entData.status === 'cancelled'
-        ? (!!entData.expires_at && Date.parse(entData.expires_at) > now)
-        : (!entData.expires_at || Date.parse(entData.expires_at) > now || entData.status === 'grace_period'))
+      playExpiryOk
     );
 
     // Referral credit active check (credit_until > now)
@@ -278,6 +293,7 @@ window.Entitlements = (function() {
     serverSnapshot = {
       source: 'server',
       isAuthenticated: true,
+      userId: userId || null,
       plan: plan,
       status: status,
       expiresAt: expiresAt,
@@ -381,7 +397,13 @@ window.Entitlements = (function() {
       if (generation !== fetchGeneration) return getState();
       if (!periodErr && periodRow) periodData = periodRow;
 
-      rememberServerSnapshot(entData, periodData, refData);
+      // A snapshot belongs to one account. Without this, switching accounts can
+      // show the previous account's Plus until the next successful refresh.
+      if (serverSnapshot && serverSnapshot.userId && serverSnapshot.userId !== user.id) {
+        clearServerSnapshot();
+      }
+
+      rememberServerSnapshot(entData, periodData, refData, user.id);
     } catch (err) {
       console.warn('Error fetching server entitlements');
     }
