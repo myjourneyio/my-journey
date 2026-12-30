@@ -1236,3 +1236,41 @@ test('a restore that lands clears the snapshot and says so', () => {
   assert.equal(localStorage.getItem('mj_pre_restore_snapshot'), null, 'the snapshot is cleared');
   assert.ok(toasts.some(t => t.kind === 'success'));
 });
+
+test('a merge restore counts only the rows it actually applied', async () => {
+  const { Storage, Backup } = setupTestEnvironment();
+  await Storage.ready();
+  Storage.setData('mj_braindump', [
+    { id: 'n1', title: 'Local wins', content: 'kept', updatedAt: '2027-05-01T00:00:00.000Z' }
+  ]);
+
+  const parsed = {
+    version: 2,
+    data: {
+      mj_braindump: [
+        { id: 'n1', title: 'Stale backup row', content: 'loses', updatedAt: '2026-01-01T00:00:00.000Z' },
+        { title: 'Row without an id' },
+        { id: 'n2', title: 'New row', content: 'applied', updatedAt: '2027-06-01T00:00:00.000Z' }
+      ]
+    }
+  };
+
+  const res = Backup.restoreFromJSON(parsed, 'merge', false);
+
+  assert.equal(res.count, 1, 'only the new row was applied');
+  const stored = Storage.getData('mj_braindump');
+  assert.equal(stored.length, 2);
+  assert.equal(stored.find(n => n.id === 'n1').content, 'kept', 'the newer local row is untouched');
+});
+
+test('a CSV import counts only the tasks that were stored', async () => {
+  const { Storage, Backup } = setupTestEnvironment();
+  await Storage.ready();
+  const before = (Storage.getData('mj_tasks') || []).length;
+
+  const csv = 'title,status\nReal task,todo\n,todo\nAnother real one,done\n';
+  const count = Backup.importTasksFromCSV(csv);
+
+  assert.equal(count, 2, 'the row without a title is not counted');
+  assert.equal((Storage.getData('mj_tasks') || []).length, before + 2);
+});
