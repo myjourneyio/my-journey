@@ -1596,6 +1596,20 @@ window.Auth = (function() {
     const failed = readFailedOfflineQueue();
     if (failed.length === 0) return { success: true, retried: 0, remaining: 0 };
 
+    // Retrying while offline would report success for work that never left the
+    // device. Say it plainly instead.
+    if (!currentUser) return { success: false, reason: 'signed_out', retried: 0, remaining: failed.length };
+    if (!isDeviceOnline()) return { success: false, reason: 'offline', retried: 0, remaining: failed.length };
+
+    // A set-aside write is older than whatever happened since. If the record was
+    // deleted after it was set aside, reviving it would bring the note back.
+    let tombstones;
+    try {
+      tombstones = window.MJStorage && window.MJStorage.getTombstones ? window.MJStorage.getTombstones() : {};
+    } catch (e) {
+      return { success: false, reason: 'tombstones_unreadable', retried: 0, remaining: failed.length };
+    }
+
     let queue;
     try {
       queue = getPendingOfflineQueue();
@@ -1604,19 +1618,35 @@ window.Auth = (function() {
       queue = [];
     }
 
-    const revived = failed.map((op) => Object.assign({}, op, { retryCount: 0 }));
+    const owner = currentUser.id;
+    let revived = 0;
+    const superseded = [];
+    for (const op of failed) {
+      // Another account's set-aside writes are not ours to send.
+      if (op.userId && op.userId !== owner) { superseded.push(op); continue; }
+      const deletedAt = (tombstones[op.key] || {})[op.id];
+      if (deletedAt && op.action !== 'delete') { continue; }
+      queue = mergeOperationIntoQueue(queue, Object.assign({}, op, { retryCount: 0 }), owner);
+      revived += 1;
+    }
+
     try {
-      localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(queue.concat(revived)));
-      localStorage.removeItem(OFFLINE_FAILED_KEY);
+      if (queue.length > 0) localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(queue));
+      if (superseded.length > 0) localStorage.setItem(OFFLINE_FAILED_KEY, JSON.stringify(superseded));
+      else localStorage.removeItem(OFFLINE_FAILED_KEY);
     } catch (e) {
       console.error('Could not requeue the set-aside sync operations');
       return { success: false, retried: 0, remaining: failed.length };
     }
 
+    if (revived === 0) {
+      return { success: true, retried: 0, remaining: getFailedSyncCount() };
+    }
+
     const replay = await processPendingOfflineQueue();
     return {
       success: !(replay && replay.success === false),
-      retried: revived.length,
+      retried: revived,
       remaining: getFailedSyncCount(),
     };
   }
@@ -1661,27 +1691,44 @@ window.Auth = (function() {
     const owner = currentUser ? currentUser.id : null;
     const sameOperation = (op) => op.key === localKey && op.id === id &&
       (op.userId || null) === owner;
-    const existing = queue.find(sameOperation);
-    const filtered = queue.filter(op => !sameOperation(op));
-
-    let nextData = data;
-    if (existing && action !== 'delete' && existing.action !== 'delete') {
-      const canMerge = existing.data && data &&
-        typeof existing.data === 'object' && typeof data === 'object' &&
-        !Array.isArray(existing.data) && !Array.isArray(data);
-      if (canMerge) nextData = Object.assign({}, existing.data, data);
-    }
-
-    filtered.push({
+    const merged = mergeOperationIntoQueue(queue, {
       action,
       key: localKey,
       id,
       userId: owner,
-      data: nextData,
+      data,
       timestamp: Date.now()
-    });
-    localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(filtered));
+    }, owner);
+    localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(merged));
     updateSyncStatus('offline');
+  }
+
+  /**
+   * Puts one operation into a queue, merging it with the operation already
+   * waiting for the same record and account. An add carries the whole record and
+   * an update carries only the changed fields, so the fields are combined rather
+   * than one replacing the other; a delete replaces what is there.
+   */
+  function mergeOperationIntoQueue(queue, incoming, owner) {
+    const sameOperation = (op) => op.key === incoming.key && op.id === incoming.id &&
+      (op.userId || null) === (owner || null);
+    const existing = queue.find(sameOperation);
+    const filtered = queue.filter(op => !sameOperation(op));
+
+    let nextData = incoming.data;
+    if (existing && incoming.action !== 'delete' && existing.action !== 'delete') {
+      const canMerge = existing.data && incoming.data &&
+        typeof existing.data === 'object' && typeof incoming.data === 'object' &&
+        !Array.isArray(existing.data) && !Array.isArray(incoming.data);
+      if (canMerge) nextData = Object.assign({}, existing.data, incoming.data);
+    }
+
+    const nextAction = existing && existing.action === 'add' && incoming.action !== 'delete'
+      ? 'add'
+      : incoming.action;
+
+    filtered.push(Object.assign({}, incoming, { action: nextAction, data: nextData, userId: owner || null }));
+    return filtered;
   }
 
   function parseTimestamp(val) {

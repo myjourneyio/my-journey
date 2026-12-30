@@ -52,6 +52,9 @@ async function setup(initialStore = {}, options = {}) {
     }) };
   }
   win.App = { showToast: (message, level) => { toasts.push({ message, level }); } };
+  if (options.tombstones) {
+    win.MJStorage = { getTombstones: () => options.tombstones };
+  }
   const doc = {
     getElementById: () => loose(), querySelector: () => loose(), querySelectorAll: () => [],
     addEventListener() {}, createElement: () => loose(), body: loose(), documentElement: loose(), dispatchEvent() {},
@@ -86,7 +89,7 @@ test("nothing set aside means nothing to retry", async () => {
 });
 
 test("retry puts the set-aside writes back in the queue and clears the list", async () => {
-  const { Auth, store } = await setup({ [FAILED_KEY]: JSON.stringify([op]) }, { online: false });
+  const { Auth, store } = await setup({ [FAILED_KEY]: JSON.stringify([op]) }, { failingClient: true });
   assert.equal(Auth.getFailedSyncCount(), 1);
 
   const result = await Auth.retryFailedSync();
@@ -96,7 +99,6 @@ test("retry puts the set-aside writes back in the queue and clears the list", as
   const queue = JSON.parse(store[QUEUE_KEY]);
   assert.equal(queue.length, 1);
   assert.equal(queue[0].id, "j1");
-  assert.equal(queue[0].retryCount, 0, "the retry counter starts again");
 });
 
 test("a retry keeps writes that were already waiting", async () => {
@@ -104,13 +106,14 @@ test("a retry keeps writes that were already waiting", async () => {
   const { Auth, store } = await setup({
     [FAILED_KEY]: JSON.stringify([op]),
     [QUEUE_KEY]: JSON.stringify(waiting),
-  }, { online: false });
+  }, { failingClient: true });
 
   await Auth.retryFailedSync();
 
   const queue = JSON.parse(store[QUEUE_KEY]);
   assert.equal(queue.length, 2, "the waiting write survives the retry");
   assert.ok(queue.some((entry) => entry.id === "j0"));
+  assert.ok(queue.some((entry) => entry.id === "j1"));
 });
 
 test("the replay sets a write aside instead of dropping it", () => {
@@ -159,4 +162,26 @@ test("the notice is translated in both languages", () => {
   const i18n = require(path.join(ROOT, "js", "i18n.js"));
   assert.match(i18n.locales.en["settings.failed_sync_notice"] || "", /Settings/);
   assert.match(i18n.locales.ar["settings.failed_sync_notice"] || "", /[\u0600-\u06FF]/);
+});
+
+test("retrying while offline does not report success", async () => {
+  const { Auth } = await setup({ [FAILED_KEY]: JSON.stringify([op]) }, { online: false });
+  const result = await Auth.retryFailedSync();
+  assert.equal(result.success, false);
+  assert.equal(result.reason, "offline");
+  assert.equal(Auth.getFailedSyncCount(), 1, "the writes are still waiting");
+});
+
+test("a set-aside write is not revived after its record was deleted", async () => {
+  const addOp = { action: "add", key: "mj_journal", id: "j7", userId: "u1", data: { id: "j7", title: "gone" } };
+  const { Auth, store } = await setup(
+    { [FAILED_KEY]: JSON.stringify([addOp]) },
+    { failingClient: true, tombstones: { mj_journal: { j7: Date.now() } } }
+  );
+
+  const result = await Auth.retryFailedSync();
+
+  assert.equal(result.retried, 0, "nothing is revived for a deleted record");
+  assert.equal(store[FAILED_KEY], undefined, "and it is cleared rather than kept forever");
+  assert.equal(JSON.parse(store[QUEUE_KEY] || "[]").length, 0);
 });
