@@ -955,3 +955,35 @@ test('successful background full sync clears the exhausted upload warning after 
   assert.strictEqual(env.window.Auth.getUser(), null);
   assert.strictEqual(env.window.MJStorage.getData('mj_tasks').length, 1);
 });
+
+test('a wipe that leaves data behind does not reload as if the device were clean', async () => {
+  const env = createMockEnvironment({ onLine: false });
+  loadModules(env.window);
+  await env.window.Auth.init();
+
+  const toasts = [];
+  env.window.App.showToast = (m, kind) => toasts.push({ m, kind });
+  env.window.MJStorage.wipeDeviceData = async () => false;
+
+  const reloadsBefore = env.getReloadCount();
+  clickElement(env.logoutBtn);
+  clickElement(env.removeBtn);
+  await settle();
+
+  assert.strictEqual(env.getReloadCount(), reloadsBefore, 'no reload when the wipe did not complete');
+  assert.ok(toasts.some(t => t.kind === 'error'), 'the user is told the removal did not finish');
+});
+
+test('a wipe that completes still reloads to a clean first run', async () => {
+  const env = createMockEnvironment({ onLine: false });
+  loadModules(env.window);
+  await env.window.Auth.init();
+
+  env.window.MJStorage.wipeDeviceData = async () => true;
+  const reloadsBefore = env.getReloadCount();
+  clickElement(env.logoutBtn);
+  clickElement(env.removeBtn);
+  await settle();
+
+  assert.strictEqual(env.getReloadCount(), reloadsBefore + 1, 'a completed wipe reloads');
+});

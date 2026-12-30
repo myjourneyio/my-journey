@@ -1297,11 +1297,22 @@ window.Auth = (function() {
           localStorage.removeItem(OFFLINE_FAILED_KEY);
           localStorage.removeItem(OFFLINE_QUEUE_CORRUPT_KEY);
         } catch (e) {}
+        let wiped = true;
         if (window.MJStorage && typeof window.MJStorage.wipeDeviceData === 'function') {
-          await window.MJStorage.wipeDeviceData();
+          wiped = await window.MJStorage.wipeDeviceData();
         }
         if (window.Entitlements && typeof window.Entitlements.clearLocalCache === 'function') {
           window.Entitlements.clearLocalCache();
+        }
+        if (wiped === false) {
+          // Data is still on the device: do not reload as if it were gone.
+          if (window.App && window.App.showToast) {
+            const key = 'auth.logout_remove_failed';
+            const fallback = 'Could not remove all data from this device. Sign out again to retry.';
+            const label = window.I18n && typeof window.I18n.t === 'function' ? window.I18n.t(key) : '';
+            window.App.showToast(label && label !== key ? label : fallback, 'error');
+          }
+          return;
         }
         reloading = true;
         reloadToFirstRun();

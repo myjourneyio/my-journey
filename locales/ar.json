@@ -910,6 +910,7 @@
   "auth.not_signed_in_cloud": "أنت غير مسجل الدخول إلى حساب سحابي.",
   "auth.cloud_data_deleted": "تم حذف بياناتك السحابية. السجلات المحلية على هذا الجهاز تظل آمنة.",
   "auth.cloud_delete_failed": "تعذر حذف جميع السجلات السحابية. يرجى إعادة المحاولة.",
+  "auth.logout_remove_failed": "تعذّر مسح كل البيانات من هذا الجهاز. سجّل الخروج مرة أخرى للمحاولة.",
   "sync.online_synced": "متصل • متزامن",
   "sync.saved_on_device": "محفوظ على هذا الجهاز",
   "sync.saved_on_device_toast": "محفوظ على هذا الجهاز.",
