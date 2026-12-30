@@ -1193,3 +1193,22 @@ test('Zero emojis across storage.js, backup.js, and backup-restore-cache.test.js
     assert.equal(emojiRegex.test(content), false, `${rel} must contain zero emojis`);
   }
 });
+
+test('a partially malformed import is rejected instead of half applied', async () => {
+  const { Storage } = setupTestEnvironment();
+  await Storage.ready();
+  Storage.setData('mj_tasks', [{ id: 't1', title: 'Keep me', updatedAt: '2027-01-01T00:00:00.000Z' }]);
+
+  const realBackup = global.window.Backup;
+  delete global.window.Backup;
+  let ok;
+  try {
+    ok = Storage.importAll(JSON.stringify({ version: 2, data: { mj_tasks: [], mj_journal: 'not a list' } }));
+  } finally {
+    global.window.Backup = realBackup;
+  }
+
+  assert.equal(ok, false, 'the import is refused');
+  assert.equal(Storage.getData('mj_tasks').length, 1, 'the valid collection is not overwritten');
+  assert.equal(Storage.getData('mj_tasks')[0].title, 'Keep me');
+});

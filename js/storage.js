@@ -1230,6 +1230,12 @@ window.MJStorage = (function() {
       const data = parsed.data || parsed;
       const settings = parsed.settings || {};
       const mode = (options && options.mode) || 'overwrite';
+      // Validate the whole payload before writing anything. A file where one
+      // collection is malformed must not overwrite the collections that are fine.
+      const provided = KEYS.filter(key => data[key] !== undefined);
+      if (!provided.length) return false;
+      if (provided.some(key => !Array.isArray(data[key]))) return false;
+      if (data[BIN_KEY] !== undefined && !Array.isArray(data[BIN_KEY])) return false;
       if (mode === 'overwrite' && window.Calendar && window.Calendar.discardEventDraft) window.Calendar.discardEventDraft();
       if (mode === 'overwrite' && window.Progress && window.Progress.discardHabitDraft) window.Progress.discardHabitDraft();
       if (mode === 'overwrite' && window.Tasks && window.Tasks.discardTaskEdit) window.Tasks.discardTaskEdit();
