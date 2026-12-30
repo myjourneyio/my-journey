@@ -359,7 +359,17 @@ window.Billing = (function() {
       window.App.showToast(t('billing.verifying_purchase', 'Verifying purchase with Google Play...'), 'info');
 
       // Send token to backend for server-authoritative validation & acknowledgment
-      await verifyPurchaseWithBackend(purchaseToken, product.id, product.basePlanId, orderId, session.access_token);
+      const verification = await verifyPurchaseWithBackend(purchaseToken, product.id, product.basePlanId, orderId, session.access_token);
+
+      // The server answers with the entitlement it wrote. Without that confirmation a
+      // 200 on its own proves nothing, so Plus is not announced.
+      const confirmed = Boolean(verification && verification.success === true &&
+        verification.entitlement && verification.entitlement.plan === 'plus' &&
+        verification.entitlement.status === 'active');
+      if (!confirmed) {
+        window.App.showToast(t('billing.payment_pending', 'Payment pending. Plus will activate once Google Play confirms payment.'), 'info');
+        return;
+      }
 
       window.App.showToast(t('billing.subscription_active', 'Subscription active! Welcome to My Journey Plus.'), 'success');
       closePaywall();
