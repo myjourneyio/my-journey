@@ -955,3 +955,55 @@ test('successful background full sync clears the exhausted upload warning after 
   assert.strictEqual(env.window.Auth.getUser(), null);
   assert.strictEqual(env.window.MJStorage.getData('mj_tasks').length, 1);
 });
+
+test('deleting cloud data removes every synced table, courses included', async () => {
+  const env = createMockEnvironment({ onLine: true });
+  loadModules(env.window);
+  await env.window.Auth.init();
+  assert.strictEqual(env.window.Auth.getUser().id, 'user-a');
+
+  const toasts = [];
+  env.window.App.showToast = (m, kind) => toasts.push({ m, kind });
+  const deleted = [];
+  env.window.SupabaseClient.client.from = (table) => {
+    const builder = {
+      select: () => builder,
+      delete: () => builder,
+      eq: () => {
+        deleted.push(table);
+        return Promise.resolve({ error: null });
+      }
+    };
+    return builder;
+  };
+
+  await env.window.Auth.deleteCloudAccountAndData();
+
+  assert.ok(deleted.includes('courses'), 'the courses table is deleted too');
+  assert.ok(deleted.includes('user_ai_settings'));
+  assert.ok(deleted.includes('braindump'));
+  assert.ok(toasts.some(t => t.kind === 'success'));
+});
+
+test('a failed table delete does not claim the cloud data is gone', async () => {
+  const env = createMockEnvironment({ onLine: true });
+  loadModules(env.window);
+  await env.window.Auth.init();
+
+  const toasts = [];
+  env.window.App.showToast = (m, kind) => toasts.push({ m, kind });
+  env.window.SupabaseClient.client.from = (table) => {
+    const builder = {
+      select: () => builder,
+      delete: () => builder,
+      eq: () => Promise.resolve(table === 'journal' ? { error: { message: 'denied' } } : { error: null })
+    };
+    return builder;
+  };
+
+  await env.window.Auth.deleteCloudAccountAndData();
+
+  assert.ok(!toasts.some(t => t.kind === 'success'), 'no success message when a table failed');
+  assert.ok(toasts.some(t => t.kind === 'error'), 'the failure is reported');
+  assert.strictEqual(env.signOutCalls.length, 0, 'the user stays signed in so they can retry');
+});

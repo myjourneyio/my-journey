@@ -2704,16 +2704,28 @@ window.Auth = (function() {
       const client = window.SupabaseClient.client;
       const uid = currentUser.id;
 
-      // Delete user rows across all cloud sync tables and settings
-      await Promise.allSettled([
-        client.from('braindump').delete().eq('user_id', uid),
-        client.from('goals').delete().eq('user_id', uid),
-        client.from('tasks').delete().eq('user_id', uid),
-        client.from('events').delete().eq('user_id', uid),
-        client.from('journal').delete().eq('user_id', uid),
-        client.from('habits').delete().eq('user_id', uid),
-        client.from('user_ai_settings').delete().eq('user_id', uid)
-      ]);
+      // Every synced table, including the ones added after this was written. A table
+      // left out here is data the user believes is gone.
+      const tables = ['braindump', 'goals', 'tasks', 'events', 'journal', 'habits', 'courses', 'user_ai_settings'];
+      const results = await Promise.all(tables.map((table) => {
+        try {
+          return Promise.resolve(client.from(table).delete().eq('user_id', uid)).then(
+            (res) => ({ table, ok: !(res && res.error) }),
+            () => ({ table, ok: false })
+          );
+        } catch (e) {
+          return { table, ok: false };
+        }
+      }));
+      const failed = results.filter((r) => !r.ok).map((r) => r.table);
+      if (failed.length) {
+        // Keep the user signed in and say so: retrying is the only way to finish this.
+        console.error('Cloud delete incomplete:', failed.join(', '));
+        if (window.App && window.App.showToast) {
+          window.App.showToast(t('auth.cloud_delete_failed', 'Could not delete all cloud records. Please try again.'), 'error');
+        }
+        return;
+      }
 
       // Sign out without wiping local-first device storage
       await client.auth.signOut();
