@@ -2437,15 +2437,26 @@ window.BrainDump = (function() {
     const didSave = saveCurrentModal({ silent: true });
     if (didSave) {
       const revision = noteStatusRevision;
+      const savedId = (modal && modal.dataset && modal.dataset.id) ? modal.dataset.id : '';
+      // Keep what was just written. The write is not durable yet, and if the
+      // storage layer rolls it back the modal is already closing: this copy is
+      // what lets the editor come back with the user's text instead of losing it.
+      let snapshot = null;
+      if (savedId && window.MJStorage && typeof window.MJStorage.getItem === 'function') {
+        const stored = window.MJStorage.getItem('mj_braindump', savedId);
+        if (stored) {
+          try { snapshot = JSON.parse(JSON.stringify(stored)); } catch (e) { snapshot = null; }
+        }
+      }
       const pending = window.MJStorage.pendingWrite && window.MJStorage.pendingWrite();
       if (pending) {
         pending.then(ok => {
           if (ok && revision === noteStatusRevision) syncNoteSaveStatus(modal, 'saved');
+          else if (!ok && snapshot) reopenAfterFailedWrite(savedId, snapshot);
         });
       } else {
         syncNoteSaveStatus(modal, 'saved');
       }
-      const savedId = (modal && modal.dataset && modal.dataset.id) ? modal.dataset.id : '';
       if (typeof window !== 'undefined' && window.App && typeof window.App.showToast === 'function') {
         if (wasNew && savedId) {
           showBrainDumpUndoToast(t('braindump.saved', 'Saved'), savedId);
@@ -2456,6 +2467,24 @@ window.BrainDump = (function() {
       return { saved: true };
     }
     return { saved: false, blocked: true };
+  }
+
+  /**
+   * A save the storage layer rejected leaves nothing in storage, so the editor is
+   * reopened with the content that was typed. Another modal that is already open
+   * wins, and a record that did survive is left to the normal open path.
+   */
+  function reopenAfterFailedWrite(id, snapshot) {
+    if (!id || !snapshot || typeof document === 'undefined') return false;
+    if (typeof document.querySelector === 'function' && document.querySelector('.modal-overlay.active')) return false;
+    const stored = window.MJStorage && typeof window.MJStorage.getItem === 'function'
+      ? window.MJStorage.getItem('mj_braindump', id)
+      : null;
+    if (stored) return false;
+    openThoughtModal(id, snapshot);
+    const modal = document.getElementById('modal-view-braindump');
+    if (modal && modal.dataset) modal.dataset.dirty = 'true';
+    return true;
   }
 
   function resetDesktopComposerDraft() {
@@ -4980,9 +5009,11 @@ window.BrainDump = (function() {
 
   let editorIntent = 0;
 
-  function openThoughtModal(id) {
+  function openThoughtModal(id, overrideItem) {
     const editor = ++editorIntent;
-    let item = window.MJStorage.getItem('mj_braindump', id);
+    // overrideItem carries the content of a save the storage layer rejected: the
+    // record is gone from storage, but the user's text must not be.
+    let item = overrideItem || window.MJStorage.getItem('mj_braindump', id);
     if (!item) return;
     modalEmptyCreateOrigin = null;
 
@@ -6350,6 +6381,7 @@ window.BrainDump = (function() {
     init,
     render,
     openThoughtModal,
+    reopenAfterFailedWrite,
     openNewThoughtModal,
     renderModalChecklist,
     openForm,
