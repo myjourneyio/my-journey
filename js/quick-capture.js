@@ -1012,9 +1012,12 @@ window.QuickCapture = (function() {
   function restoreComposerAfterFailedSave(ctx, state) {
     if (!ctx || !ctx.refs || !state) return;
     const refs = ctx.refs;
-    if (refs.titleInput && (!refs.titleInput.value || refs.titleInput.value === state.title)) {
-      refs.titleInput.value = state.title;
-    }
+    // If the user has already started another capture, the failed one's details must
+    // not be grafted onto it: a fresh title would inherit the old description, goal
+    // details and dates.
+    const currentTitle = refs.titleInput ? (refs.titleInput.value || '') : '';
+    if (currentTitle && currentTitle !== state.title) return;
+    if (refs.titleInput) refs.titleInput.value = state.title;
     if (refs.descInput) refs.descInput.value = state.desc;
     if (ctx.kind === 'goal') {
       if (refs.goalDesc) refs.goalDesc.value = state.goalDesc;
@@ -3058,6 +3061,7 @@ window.QuickCapture = (function() {
   }
 
   const QuickCaptureApi = {
+    _restoreComposerAfterFailedSave: restoreComposerAfterFailedSave,
     open,
     close,
     isOpen,
