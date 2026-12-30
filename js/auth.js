@@ -2592,6 +2592,8 @@ window.Auth = (function() {
       if (typeof localStorage !== 'undefined' && localStorage) {
         localStorage.removeItem('mj_search_cache');
         localStorage.removeItem('mj_ai_cache');
+        // A filed report belongs to the account that filed it.
+        localStorage.removeItem('mj_ai_reports');
       }
     } catch (err) {
       cleared = false;

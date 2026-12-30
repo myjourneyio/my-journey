@@ -26,22 +26,24 @@ test('reports are rate limited per user', () => {
   assert.match(fn, /rate_limited/, 'and must be refused with a clear error');
 });
 
-test('the table is closed by RLS: a user may insert their own report and read nothing', () => {
+test('the table is closed by RLS: no client may insert, and nobody reads reports back', () => {
   assert.match(migration, /create table if not exists public\.ai_response_reports/, 'the table must exist');
   assert.match(migration, /enable row level security/, 'RLS must be on');
-  assert.match(migration, /for insert to authenticated/, 'insert must be limited to signed-in users');
-  assert.match(migration, /with check \(auth\.uid\(\) = user_id\)/, 'a user may only file their own report');
+  assert.ok(!/for insert to authenticated/i.test(migration), 'a direct client insert would bypass the function and its rate limit');
+  assert.ok(!/grant insert[^;]*to authenticated/i.test(migration), 'no insert grant for signed-in users');
   assert.ok(!/for select/i.test(migration), 'no select policy: users cannot read reports back');
-  assert.match(migration, /revoke all on public\.ai_response_reports from anon/, 'anon must have no access');
+  assert.match(migration, /revoke all on public\.ai_response_reports from anon, authenticated/, 'only the service role writes reports');
 });
 
-test('the dialog sends a report from inside the app and keeps a local copy', () => {
+test('the dialog sends a report from inside the app, with the reported output', () => {
   const ai = read('js/ai-assistant.js');
   assert.match(ai, /async function submitAiReport\(report\)/, 'submission must be its own function');
-  assert.match(ai, /mj_ai_reports/, 'a copy must be kept on the device');
   assert.match(ai, /report-ai-response/, 'it must post to the report function');
+  assert.match(ai, /excerpt/, 'the report must carry the output being reported');
   assert.match(ai, /ai\.report_sent/, 'the user must be told when it was sent');
-  assert.match(ai, /ai\.report_saved/, 'and when it was only saved');
+  assert.match(ai, /ai\.report_queued/, 'and told plainly when it has not been sent yet');
+  assert.match(ai, /mj_ai_reports/, 'an unsent report waits on the device');
+  assert.match(ai, /flushAiReportQueue/, 'and is retried on the next launch');
 });
 
 test('both dialogs stay accessible when the shared modal system is unavailable', () => {

@@ -1464,5 +1464,6 @@
   "ai.report_note_placeholder": "Optional note for us",
   "ai.report_submit": "Send report",
   "ai.report_sent": "Report sent. Thank you.",
-  "settings.account_delete_password_required": "Enter your password to continue."
+  "settings.account_delete_password_required": "Enter your password to continue.",
+  "ai.report_queued": "Report not sent yet. It will be sent automatically the next time you are online."
 }

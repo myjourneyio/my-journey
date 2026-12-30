@@ -21,6 +21,10 @@ window.AIAssistant = (function() {
     setupPreviewModalListeners();
     setupTasksModalListeners();
     setupOrganizeModalListeners();
+    // A report that could not be sent is retried when the app next opens.
+    if (typeof window !== 'undefined' && window.SupabaseClient) {
+      flushAiReportQueue().catch(() => {});
+    }
   }
 
   function countWords(str) {
@@ -325,88 +329,6 @@ window.AIAssistant = (function() {
     const refBox = document.getElementById('ai-preview-refined');
     const refCount = document.getElementById('ai-preview-refined-count');
     const btnAppend = document.getElementById('btn-ai-preview-append');
-    // ----------------------------------------------------
-  // Reporting an AI response (in-app)
-  // ----------------------------------------------------
-  function openAiReportDialog() {
-    return new Promise((resolve) => {
-      const modal = document.getElementById('modal-ai-report');
-      const reason = document.getElementById('ai-report-reason');
-      const note = document.getElementById('ai-report-note');
-      const ok = document.getElementById('btn-ai-report-submit');
-      const cancel = document.getElementById('btn-ai-report-cancel');
-      if (!modal || !reason || !note || !ok || !cancel) { resolve(null); return; }
-
-      note.value = '';
-      reason.value = 'offensive';
-      const finish = (value) => {
-        ok.removeEventListener('click', onOk);
-        cancel.removeEventListener('click', onCancel);
-        if (window.App && typeof window.App.closeModal === 'function') window.App.closeModal('modal-ai-report');
-        else {
-          modal.classList.remove('active');
-          modal.setAttribute('aria-hidden', 'true');
-        }
-        resolve(value);
-      };
-      const onOk = () => finish({ reason: reason.value || 'other', note: (note.value || '').slice(0, 2000) });
-      const onCancel = () => finish(null);
-      ok.addEventListener('click', onOk);
-      cancel.addEventListener('click', onCancel);
-      if (window.App && typeof window.App.openModal === 'function') window.App.openModal('modal-ai-report');
-      else {
-        modal.classList.add('active');
-        modal.removeAttribute('aria-hidden');
-      }
-    });
-  }
-
-  async function submitAiReport(report) {
-    const entry = {
-      at: new Date().toISOString(),
-      reason: report.reason,
-      note: report.note || '',
-      provider: (typeof getActiveProviderId === 'function' ? getActiveProviderId() : '') || 'unknown',
-      operation: (document.getElementById('ai-preview-title') || {}).textContent || 'writing',
-    };
-
-    // Always keep it on the device first, so a report is never lost to a flaky
-    // connection or a signed-out session.
-    try {
-      const KEY = 'mj_ai_reports';
-      const prev = JSON.parse(localStorage.getItem(KEY) || '[]');
-      prev.push(entry);
-      localStorage.setItem(KEY, JSON.stringify(prev.slice(-20)));
-    } catch (err) {}
-
-    let sent = false;
-    try {
-      const client = window.SupabaseClient && window.SupabaseClient.client;
-      const session = client ? (await client.auth.getSession()).data.session : null;
-      if (client && session && session.access_token) {
-        const res = await fetch('https://nikgaqbtuahtncbujgsn.supabase.co/functions/v1/report-ai-response', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.access_token },
-          body: JSON.stringify({
-            reason: entry.reason,
-            note: entry.note,
-            provider: entry.provider,
-            operation: entry.operation,
-          }),
-        });
-        sent = !!(res && res.ok);
-      }
-    } catch (err) {
-      sent = false;
-    }
-
-    if (window.App && window.App.showToast) {
-      const key = sent ? 'ai.report_sent' : 'ai.report_saved';
-      const fallback = sent ? 'Report sent. Thank you.' : 'Report saved on this device. Thank you.';
-      window.App.showToast(window.I18n.t(key, fallback), 'success');
-    }
-    return sent;
-  }
 
   const btnApply = document.getElementById('btn-ai-preview-apply');
 
@@ -739,6 +661,137 @@ window.AIAssistant = (function() {
       `Added ${count} ${singular ? 'task' : 'tasks'} to your to-do list.`, { count }), 'success');
   }
 
+  // ----------------------------------------------------
+  // Reporting an AI response (in-app)
+  // ----------------------------------------------------
+  function openAiReportDialog() {
+    return new Promise((resolve) => {
+      const modal = document.getElementById('modal-ai-report');
+      const reason = document.getElementById('ai-report-reason');
+      const note = document.getElementById('ai-report-note');
+      const ok = document.getElementById('btn-ai-report-submit');
+      const cancel = document.getElementById('btn-ai-report-cancel');
+      if (!modal || !reason || !note || !ok || !cancel) { resolve(null); return; }
+
+      note.value = '';
+      reason.value = 'offensive';
+      const finish = (value) => {
+        ok.removeEventListener('click', onOk);
+        cancel.removeEventListener('click', onCancel);
+        if (window.App && typeof window.App.closeModal === 'function') window.App.closeModal('modal-ai-report');
+        else {
+          modal.classList.remove('active');
+          modal.setAttribute('aria-hidden', 'true');
+        }
+        resolve(value);
+      };
+      const onOk = () => finish({ reason: reason.value || 'other', note: (note.value || '').slice(0, 2000) });
+      const onCancel = () => finish(null);
+      ok.addEventListener('click', onOk);
+      cancel.addEventListener('click', onCancel);
+      if (window.App && typeof window.App.openModal === 'function') window.App.openModal('modal-ai-report');
+      else {
+        modal.classList.add('active');
+        modal.removeAttribute('aria-hidden');
+      }
+    });
+  }
+
+  const REPORT_QUEUE_KEY = 'mj_ai_reports';
+  const REPORT_EXCERPT_LIMIT = 4000;
+  const REPORT_QUEUE_LIMIT = 20;
+  const REPORT_FUNCTION_URL = 'https://nikgaqbtuahtncbujgsn.supabase.co/functions/v1/report-ai-response';
+
+  function readReportQueue() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(REPORT_QUEUE_KEY) || '[]');
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (err) {
+      return [];
+    }
+  }
+
+  function writeReportQueue(list) {
+    try {
+      const trimmed = list.slice(-REPORT_QUEUE_LIMIT);
+      if (trimmed.length === 0) localStorage.removeItem(REPORT_QUEUE_KEY);
+      else localStorage.setItem(REPORT_QUEUE_KEY, JSON.stringify(trimmed));
+    } catch (err) {}
+  }
+
+  // Sends one report. Returns true only when the server confirmed it stored it.
+  async function sendAiReport(entry) {
+    const client = window.SupabaseClient && window.SupabaseClient.client;
+    const session = client ? (await client.auth.getSession()).data.session : null;
+    if (!client || !session || !session.access_token) return false;
+    const res = await fetch(REPORT_FUNCTION_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.access_token },
+      body: JSON.stringify({
+        reason: entry.reason,
+        note: entry.note,
+        provider: entry.provider,
+        operation: entry.operation,
+        excerpt: entry.excerpt,
+      }),
+    });
+    return !!(res && res.ok);
+  }
+
+  // Sends whatever is still queued from an earlier attempt. Called on launch.
+  async function flushAiReportQueue() {
+    const queue = readReportQueue();
+    if (queue.length === 0) return 0;
+    const remaining = [];
+    for (const entry of queue) {
+      let sent = false;
+      try {
+        sent = await sendAiReport(entry);
+      } catch (err) {
+        sent = false;
+      }
+      if (!sent) remaining.push(entry);
+    }
+    writeReportQueue(remaining);
+    return queue.length - remaining.length;
+  }
+
+  async function submitAiReport(report) {
+    const entry = {
+      at: new Date().toISOString(),
+      reason: report.reason,
+      note: report.note || '',
+      provider: (typeof getActiveProviderId === 'function' ? getActiveProviderId() : '') || 'unknown',
+      operation: (document.getElementById('ai-preview-title') || {}).textContent || 'writing',
+      // The output being reported, so the report can actually be reviewed.
+      excerpt: String(report.excerpt || '').slice(0, REPORT_EXCERPT_LIMIT),
+    };
+
+    let sent = false;
+    try {
+      sent = await sendAiReport(entry);
+    } catch (err) {
+      sent = false;
+    }
+
+    // Keep it on the device only when it did not reach the server, and retry it
+    // on the next launch rather than telling the user it was sent.
+    if (!sent) {
+      const queue = readReportQueue();
+      queue.push(entry);
+      writeReportQueue(queue);
+    }
+
+    if (window.App && window.App.showToast) {
+      const key = sent ? 'ai.report_sent' : 'ai.report_queued';
+      const fallback = sent
+        ? 'Report sent. Thank you.'
+        : 'Report not sent yet. It will be sent automatically the next time you are online.';
+      window.App.showToast(writingStatusText(key, fallback), sent ? 'success' : 'info');
+    }
+    return sent;
+  }
+
   function setupActionListeners() {
     // Delegate clicks on any .ai-toolbar-btn across the app
     document.addEventListener('click', (e) => {
@@ -785,7 +838,10 @@ window.AIAssistant = (function() {
         // the user presses Send.
         openAiReportDialog().then((report) => {
           if (!report) return;
-          submitAiReport(report);
+          const reportedOutput = activePreview && typeof activePreview.refinedText === 'string'
+            ? activePreview.refinedText
+            : '';
+          submitAiReport({ ...report, excerpt: reportedOutput });
         }).catch(() => {});
       });
     }
@@ -1301,6 +1357,9 @@ window.AIAssistant = (function() {
       } else {
         runAction('organize_dump');
       }
-    }
+    },
+    // Exposed for tests and for a manual retry after the queue is filled.
+    flushAiReportQueue,
+    submitAiReport
   };
 })();

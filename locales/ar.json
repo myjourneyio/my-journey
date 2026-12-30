@@ -1464,5 +1464,6 @@
   "ai.report_note_placeholder": "ملاحظة اختيارية لنا",
   "ai.report_submit": "إرسال البلاغ",
   "ai.report_sent": "تم إرسال البلاغ. شكرًا لك.",
-  "settings.account_delete_password_required": "أدخل كلمة المرور للمتابعة."
+  "settings.account_delete_password_required": "أدخل كلمة المرور للمتابعة.",
+  "ai.report_queued": "لم يُرسل البلاغ بعد. سيُرسل تلقائيًا في المرة القادمة التي تكون فيها متصلًا بالإنترنت."
 }
