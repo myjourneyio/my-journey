@@ -97,3 +97,15 @@ test("the message is translated, not left in English", () => {
   assert.ok(en && en.length > 20, "English text exists");
   assert.ok(ar && /[\u0600-\u06FF]/.test(ar), "Arabic text exists");
 });
+
+test("the tombstone guard runs before the replay, not after it", () => {
+  const auth = read("js/auth.js");
+  const sync = auth.slice(auth.indexOf("async function syncBidirectional"));
+  const tombstoneAt = sync.indexOf("window.MJStorage.getTombstones");
+  const replayAt = sync.indexOf("await processPendingOfflineQueue()");
+  assert.ok(tombstoneAt > -1 && replayAt > -1, "both happen in the sync");
+  assert.ok(
+    tombstoneAt < replayAt,
+    "an unreadable record must stop the sync before any queued write is sent"
+  );
+});

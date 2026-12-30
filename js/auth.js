@@ -2357,11 +2357,10 @@ window.Auth = (function() {
     const client = getSupabaseClient();
     if (!client) return failure();
     updateSyncStatus('syncing');
-    const replay = await processPendingOfflineQueue();
-    if (replay && replay.success === false) failed = true;
     // Without the deleted-note record we cannot tell a deleted note from a stale
-    // one, and merging would restore notes the user deleted. Stop the sync and
-    // say so rather than merging with an empty map.
+    // one, and merging would restore notes the user deleted. This is checked
+    // before the replay, because a replay that succeeds and then stops here has
+    // already sent writes for a merge that will not happen.
     let tombstones;
     try {
       tombstones = window.MJStorage.getTombstones ? window.MJStorage.getTombstones() : {};
@@ -2370,6 +2369,9 @@ window.Auth = (function() {
       updateSyncStatus('error', 'Sync Retry Needed', 'sync.retry_needed');
       return { success: false, cloudHasRealData, error: t('sync.tombstones_unreadable', 'Sync paused: the record of deleted notes could not be read. Your notes are unchanged on this device.'), reason: 'tombstones_unreadable' };
     }
+
+    const replay = await processPendingOfflineQueue();
+    if (replay && replay.success === false) failed = true;
 
     let localChanged = false;
     for (const [localKey, table] of Object.entries(KEY_TO_TABLE)) {
