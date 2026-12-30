@@ -171,6 +171,7 @@ window.Auth = (function() {
   // ---- Table Mapping ----
   const OFFLINE_QUEUE_KEY = 'mj_pending_offline_sync';
   const OFFLINE_QUEUE_CORRUPT_KEY = 'mj_pending_offline_sync_corrupt';
+  const OFFLINE_FAILED_KEY = 'mj_pending_offline_sync_failed';
   const KEY_TO_TABLE = {
     mj_braindump: 'braindump',
     mj_goals: 'goals',
@@ -1559,6 +1560,67 @@ window.Auth = (function() {
     return parsed;
   }
 
+  /**
+   * Writes that will not be retried automatically are set aside here instead of
+   * being discarded, so the app can offer to send them again rather than losing
+   * them without a word.
+   */
+  function readFailedOfflineQueue() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(OFFLINE_FAILED_KEY) || '[]');
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function setAsideFailedOperation(op) {
+    try {
+      const failed = readFailedOfflineQueue();
+      failed.push(op);
+      localStorage.setItem(OFFLINE_FAILED_KEY, JSON.stringify(failed.slice(-100)));
+    } catch (e) {
+      console.error('Could not set aside a failed sync operation');
+    }
+  }
+
+  function getFailedSyncCount() {
+    return readFailedOfflineQueue().length;
+  }
+
+  /**
+   * Puts the set-aside writes back in the queue and tries them again.
+   * Returns how many are still waiting and how many could not be sent.
+   */
+  async function retryFailedSync() {
+    const failed = readFailedOfflineQueue();
+    if (failed.length === 0) return { success: true, retried: 0, remaining: 0 };
+
+    let queue;
+    try {
+      queue = getPendingOfflineQueue();
+    } catch (e) {
+      quarantineOfflineQueue();
+      queue = [];
+    }
+
+    const revived = failed.map((op) => Object.assign({}, op, { retryCount: 0 }));
+    try {
+      localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(queue.concat(revived)));
+      localStorage.removeItem(OFFLINE_FAILED_KEY);
+    } catch (e) {
+      console.error('Could not requeue the set-aside sync operations');
+      return { success: false, retried: 0, remaining: failed.length };
+    }
+
+    const replay = await processPendingOfflineQueue();
+    return {
+      success: !(replay && replay.success === false),
+      retried: revived.length,
+      remaining: getFailedSyncCount(),
+    };
+  }
+
   // Keeps an unreadable queue under a separate key before anything else is
   // written, so a later write cannot erase it.
   function quarantineOfflineQueue() {
@@ -1683,6 +1745,8 @@ window.Auth = (function() {
             op.retryCount = (op.retryCount || 0) + 1;
             if (op.retryCount < 3) {
               remaining.push(op);
+            } else {
+              setAsideFailedOperation(op);
             }
             continue;
           }
@@ -1712,6 +1776,8 @@ window.Auth = (function() {
             // Prune unrecoverable schema/syntax errors or operations that fail repeatedly
             if (op.retryCount < 3 && (!error.code || (!error.code.startsWith('22') && !error.code.startsWith('42') && error.code !== 'PGRST204'))) {
               remaining.push(op);
+            } else {
+              setAsideFailedOperation(op);
             }
           }
         } else if (op.action === 'delete') {
@@ -1728,6 +1794,8 @@ window.Auth = (function() {
             op.retryCount = (op.retryCount || 0) + 1;
             if (op.retryCount < 3) {
               remaining.push(op);
+            } else {
+              setAsideFailedOperation(op);
             }
             continue;
           }
@@ -1756,6 +1824,8 @@ window.Auth = (function() {
             op.retryCount = (op.retryCount || 0) + 1;
             if (op.retryCount < 3) {
               remaining.push(op);
+            } else {
+              setAsideFailedOperation(op);
             }
           } else if (window.MJStorage && window.MJStorage.clearTombstone) {
             window.MJStorage.clearTombstone(op.key, op.id);
@@ -1767,6 +1837,8 @@ window.Auth = (function() {
         op.retryCount = (op.retryCount || 0) + 1;
         if (op.retryCount < 3) {
           remaining.push(op);
+        } else {
+          setAsideFailedOperation(op);
         }
       }
     }
@@ -2594,6 +2666,8 @@ window.Auth = (function() {
     syncBidirectional,
     getPendingOfflineQueue,
     processPendingOfflineQueue,
+    retryFailedSync,
+    getFailedSyncCount,
     updateSyncStatus,
     refreshSyncStatus,
     excludeStarter,

@@ -1373,6 +1373,10 @@
                         <span data-i18n="settings.backup_delete_cloud_btn">Delete Cloud Copy</span>
                       </button>
                     </div>
+                    <div id="failed-sync-row" style="display: none; margin-top: 0.65rem; padding: 0.6rem 0.75rem; border-radius: var(--radius-sm); background: rgba(245, 158, 11, 0.12); align-items: center; gap: 0.6rem; flex-wrap: wrap; font-size: 0.8rem; color: var(--text-primary);">
+                      <span id="failed-sync-text" dir="auto" data-i18n="settings.failed_sync_message">Some changes have not reached your account. They are still on this device.</span>
+                      <button type="button" class="btn btn-secondary btn-sm" id="btn-retry-failed-sync" data-i18n="settings.failed_sync_retry">Retry</button>
+                    </div>
                   </div>
                   <div dir="auto" style="margin-top: 0.65rem; padding-top: 0.65rem; border-top: 1px solid var(--border); font-size: 0.725rem; color: var(--text-tertiary);" data-i18n="settings.backup_cloud_explanation">
                     Cloud sync is protected in transit (TLS) and encrypted at rest on server. For client-side zero-knowledge encryption where only you possess the private key, use an Encrypted Backup (.mjenc) below.

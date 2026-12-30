@@ -42,6 +42,43 @@ window.SettingsAccount = (function() {
     }
   }
 
+  // Writes that stopped retrying are kept, not discarded, so this row can offer
+  // to send them again. It stays hidden while nothing is waiting.
+  function refreshFailedSyncRow() {
+    const row = document.getElementById('failed-sync-row');
+    const text = document.getElementById('failed-sync-text');
+    if (!row) return;
+    const count = window.Auth && typeof window.Auth.getFailedSyncCount === 'function'
+      ? window.Auth.getFailedSyncCount()
+      : 0;
+    if (!count) {
+      row.style.display = 'none';
+      return;
+    }
+    if (text) text.textContent = t('settings.failed_sync_message', { count });
+    row.style.display = 'flex';
+  }
+
+  async function retryFailedSync() {
+    const btn = document.getElementById('btn-retry-failed-sync');
+    if (!window.Auth || typeof window.Auth.retryFailedSync !== 'function') return;
+    if (btn) btn.disabled = true;
+    let result = null;
+    try {
+      result = await window.Auth.retryFailedSync();
+    } catch (err) {
+      result = { success: false };
+    }
+    if (btn) btn.disabled = false;
+    refreshFailedSyncRow();
+    if (window.App && window.App.showToast) {
+      window.App.showToast(
+        result && result.success ? t('settings.failed_sync_done') : t('settings.failed_sync_still'),
+        result && result.success ? 'success' : 'error'
+      );
+    }
+  }
+
   async function triggerSyncNow() {
     const user = window.Auth && window.Auth.getUser ? window.Auth.getUser() : null;
     const syncBtn = document.getElementById('btn-sync-now');
@@ -104,6 +141,12 @@ window.SettingsAccount = (function() {
   }
 
   function setupEventListeners() {
+    const retryFailedBtn = document.getElementById('btn-retry-failed-sync');
+    if (retryFailedBtn) {
+      retryFailedBtn.addEventListener('click', retryFailedSync);
+    }
+    refreshFailedSyncRow();
+
     const syncNowBtn = document.getElementById('btn-sync-now');
     if (syncNowBtn) {
       syncNowBtn.addEventListener('click', triggerSyncNow);

@@ -1439,5 +1439,9 @@
   "common.export_spreadsheet": "تصدير كجدول بيانات (CSV)",
   "common.export_settings_hint": "متاح أيضًا في الإعدادات: البيانات والنسخ الاحتياطي.",
   "tasks.page_options": "خيارات المهام",
-  "sync.tombstones_unreadable": "توقفت المزامنة: تعذّرت قراءة سجل الملاحظات المحذوفة. ملاحظاتك لم تتغير على هذا الجهاز."
+  "sync.tombstones_unreadable": "توقفت المزامنة: تعذّرت قراءة سجل الملاحظات المحذوفة. ملاحظاتك لم تتغير على هذا الجهاز.",
+  "settings.failed_sync_message": "{count} تغييرات لم تصل إلى حسابك. ما زالت محفوظة على هذا الجهاز.",
+  "settings.failed_sync_retry": "إعادة المحاولة",
+  "settings.failed_sync_done": "تمت مزامنة كل شيء الآن.",
+  "settings.failed_sync_still": "تعذّر الإرسال مرة أخرى. تغييراتك ما زالت على هذا الجهاز."
 }
