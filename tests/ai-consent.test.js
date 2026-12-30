@@ -420,6 +420,65 @@ describe('AI Cloud Consent and Safe Defaults', () => {
     assert.deepEqual(testEntry.tags, ['original', 'new-tag-1', 'new-tag-2']);
   });
 
+  test('metadata suggestions are not announced when the entry is gone', async () => {
+    const { windowMock, documentMock } = createEnvironment();
+    global.window = windowMock;
+    global.document = documentMock;
+    global.localStorage = windowMock.localStorage;
+    global.navigator = windowMock.navigator;
+
+    const toasts = [];
+    windowMock.App.showToast = (m, kind) => toasts.push({ m, kind });
+    if (typeof documentMock.createTextNode !== 'function') {
+      documentMock.createTextNode = (text) => ({ textContent: String(text) });
+    }
+    if (typeof documentMock.getElementById === 'function') {
+      const realGet = documentMock.getElementById.bind(documentMock);
+      documentMock.getElementById = (id) => {
+        const el = realGet(id);
+        if (el) {
+          if (typeof el.appendChild !== 'function') el.appendChild = () => {};
+          if (!el.classList) el.classList = { add() {}, remove() {}, contains() { return false; } };
+          if (typeof el.setAttribute !== 'function') el.setAttribute = () => {};
+        }
+        return el;
+      };
+    }
+    if (typeof documentMock.createElement === 'function') {
+      const realCreate = documentMock.createElement.bind(documentMock);
+      documentMock.createElement = (tag) => {
+        const el = realCreate(tag);
+        if (typeof el.appendChild !== 'function') el.appendChild = () => {};
+        if (!el.classList) el.classList = { add() {}, remove() {}, contains() { return false; } };
+        if (typeof el.setAttribute !== 'function') el.setAttribute = () => {};
+        return el;
+      };
+    }
+    windowMock.MJStorage = {
+      getItem: () => null,
+      updateItem: () => null
+    };
+
+    delete require.cache[require.resolve('../js/ai-notes.js')];
+    require('../js/ai-notes.js');
+
+    let applyCalled = false;
+    const promise = windowMock.AINotes.previewMetadata({
+      collection: 'mj_journal',
+      id: 'deleted-entry',
+      title: 'Suggested Title',
+      tags: ['new-tag'],
+      onApply: () => { applyCalled = true; }
+    });
+
+    documentMock.getElementById('btn-ai-metadata-apply').click();
+    const result = await promise;
+
+    assert.strictEqual(result, false, 'the preview resolves as not applied');
+    assert.strictEqual(applyCalled, false, 'the refresh callback does not run');
+    assert.ok(!toasts.some(t => t.kind === 'success'), 'nothing claims the suggestions were applied');
+  });
+
   test('Consent dialog and preview modal exist in index.html with modal-overlay and ARIA attributes', () => {
     const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 
