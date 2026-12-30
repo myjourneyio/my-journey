@@ -875,3 +875,25 @@ test('Streak preference checks consecutive local entries ending yesterday once',
   assert.deepEqual(Object.keys(JSON.parse(env.localStorageData.mj_notified_reminders)),
     ['streak-protect-QA-run-2026-04-03']);
 });
+
+test('a service worker that never becomes ready still lets the reminder show in the app', async () => {
+  class MockNotification {
+    static permission = 'granted';
+    constructor(title, opts) { this.title = title; this.opts = opts; }
+  }
+  const env = setupTestEnv({
+    Notification: MockNotification,
+    // ready never resolves: the old code waited forever and the fallback never ran.
+    navigator: { serviceWorker: { ready: new Promise(() => {}), addEventListener: () => {} } }
+  });
+  env.sandbox.document.hidden = false;
+
+  const sent = await env.Reminders.sendNotification({
+    title: 'Stuck Worker',
+    body: 'Still shows up',
+    tag: 'task-stuck-2026-12-30'
+  });
+
+  assert.equal(sent, true);
+  assert.ok(env.toasts.some(t => String(t.msg).indexOf('Stuck Worker') !== -1), 'the in-app fallback ran');
+});
