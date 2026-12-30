@@ -711,10 +711,29 @@ window.AIProvider = (function() {
         err.retryAfterSeconds = data.retryAfterSeconds;
         throw err;
       }
-      if (data.error === 'quota_exceeded' || res.status === 429) {
+      if (data.error === 'quota_exceeded') {
         const resetDate = window.Entitlements ? window.Entitlements.formatResetDate(data.periodEnd) : 'next month';
         const availCredits = data.availableCredits != null ? data.availableCredits : 0;
-        throw new Error(`Monthly AI credit limit reached (${availCredits} available). Credits reset on ${resetDate} (UTC). Your notes and local features remain completely accessible.`);
+        const key = 'ai.quota_exceeded';
+        const fallback = `Monthly AI credit limit reached (${availCredits} available). Credits reset on ${resetDate} (UTC). Your notes and local features remain completely accessible.`;
+        const label = window.I18n && typeof window.I18n.t === 'function'
+          ? window.I18n.t(key, { available: availCredits, date: resetDate })
+          : '';
+        throw new Error(label && label !== key ? label : fallback);
+      }
+      if (res.status === 429) {
+        // A 429 that does not say the allowance is spent is a rate limit, not an
+        // empty month. Saying otherwise tells the user to wait for a reset they do
+        // not need.
+        const rateLimitMsg = getRateLimitedMessage();
+        if (typeof window !== 'undefined' && window.App && typeof window.App.showToast === 'function') {
+          window.App.showToast(rateLimitMsg, 'warning');
+        }
+        const err = new Error(rateLimitMsg);
+        err.rateLimited = true;
+        err.noByokFallback = true;
+        err.retryAfterSeconds = data.retryAfterSeconds;
+        throw err;
       }
       if (data.error === 'consent_required') {
         throw new Error('Cloud AI consent is required. Please check "Allow Remote AI Processing" in Settings.');

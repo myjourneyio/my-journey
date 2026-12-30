@@ -60,6 +60,7 @@ window.Goals = (function() {
   let activePlan = null;
   let activePlannerContext = null;
   let latestPlannerRequest = null;
+  let plannerInFlight = false;
 
   const DEFAULT_CATEGORY_KEYS = {
     work: 'categories.work',
@@ -292,12 +293,20 @@ window.Goals = (function() {
     const cat = (vals.category || '').trim();
     const deadline = vals.deadline || '';
 
+    if (plannerInFlight) {
+      // A plan request is already running. A second one would be charged again and
+      // its answer thrown away, so the tap is ignored until the first settles.
+      return;
+    }
+
     const request = {};
     latestPlannerRequest = request;
+    plannerInFlight = true;
     window.App.showToast(t('goals.generating_plan', 'Generating action plan for your goal...'), 'info');
 
     return window.AIProvider.planGoal(title, { description: desc, category: cat, deadline })
       .then(res => {
+        plannerInFlight = false;
         if (latestPlannerRequest !== request || !isCurrentGoalForm(ctx)) return;
         let plan = window.AIProvider.safeParseJSON(res, null);
         if (!plan || !plan.milestones || plan.milestones.length === 0) {
@@ -306,6 +315,7 @@ window.Goals = (function() {
         openGoalPlannerModal(plan, ctx);
       })
       .catch(err => {
+        plannerInFlight = false;
         if (latestPlannerRequest !== request || !isCurrentGoalForm(ctx)) return;
         if (err && (err.cancelled || err.idempotentReplay)) {
           return;
