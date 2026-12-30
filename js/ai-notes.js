@@ -426,6 +426,20 @@ window.AINotes = (function() {
     });
   }
 
+  // The conversation lives in the DOM. A keep-data sign-out does not reload the page,
+  // so whoever signs in next would find the previous account's questions and answers
+  // in the chat. It is cleared whenever the signed-in account changes, and an answer
+  // that arrives after that change is dropped instead of being appended.
+  let chatEl = null;
+  let conversationGeneration = 0;
+
+  function clearConversation() {
+    conversationGeneration++;
+    if (!chatEl) return;
+    if (typeof chatEl.replaceChildren === 'function') chatEl.replaceChildren();
+    else chatEl.innerHTML = '';
+  }
+
   function init() {
     const fab = document.getElementById('ask-notes-fab');
     const mobileBtn = document.getElementById('mobile-ask-notes-btn');
@@ -436,6 +450,11 @@ window.AINotes = (function() {
     const chat = document.getElementById('ask-notes-chat');
 
     if (!modal || (!fab && !mobileBtn)) return;
+
+    chatEl = chat;
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('myjourney:auth-changed', clearConversation);
+    }
 
     let lastTriggerEl = null;
 
@@ -623,8 +642,10 @@ window.AINotes = (function() {
       if (window.lucide) window.lucide.createIcons({ root: loadingBubble });
       chat.scrollTop = chat.scrollHeight;
 
+      const generation = conversationGeneration;
       try {
         const answer = await askMyNotes(question);
+        if (generation !== conversationGeneration) return;
         loadingBubble.remove();
         const answerBubble = document.createElement('div');
         answerBubble.style.cssText = 'background: var(--bg-primary); padding: 0.85rem 1.2rem; border-radius: 16px; border-bottom-left-radius: 4px; align-self: flex-start; max-width: 85%; font-size: 0.95rem; line-height: 1.5; color: var(--text-primary); border: 1px solid rgba(0,0,0,0.05); box-shadow: 0 2px 4px rgba(0,0,0,0.02); word-break: break-word;';
@@ -632,6 +653,7 @@ window.AINotes = (function() {
         answerBubble.innerHTML = safeFormatted;
         chat.appendChild(answerBubble);
       } catch (err) {
+        if (generation !== conversationGeneration) return;
         loadingBubble.remove();
         const errBubble = document.createElement('div');
         errBubble.style.cssText = 'background: #FEE2E2; color: #991B1B; padding: 0.85rem 1.2rem; border-radius: 16px; border-bottom-left-radius: 4px; align-self: flex-start; max-width: 85%; font-size: 0.95rem; line-height: 1.5; border: 1px solid rgba(153, 27, 27, 0.2); word-break: break-word;';
@@ -655,6 +677,7 @@ window.AINotes = (function() {
     previewMetadata,
     setPreviewHandler,
     openDialog: (trigger) => openDialogFn && openDialogFn(trigger),
-    closeDialog: () => closeDialogFn && closeDialogFn()
+    closeDialog: () => closeDialogFn && closeDialogFn(),
+    clearConversation
   };
 })();
