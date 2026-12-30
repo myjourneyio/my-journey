@@ -774,4 +774,41 @@ describe('AI Cloud Consent and Safe Defaults', () => {
     assert.strictEqual(modeSelect.value, 'local', 'Mode select element must reset to local on decline');
     assert.strictEqual(windowMock.lastUpsert, undefined, 'Must not write consent to Supabase on decline');
   });
+  test('clearing AI keys withdraws the account consent record before saying so', async () => {
+    const { windowMock, documentMock } = createEnvironment();
+    global.window = windowMock;
+    global.document = documentMock;
+    global.localStorage = windowMock.localStorage;
+    global.navigator = windowMock.navigator;
+
+    const toasts = [];
+    windowMock.App.showToast = (m, kind) => toasts.push({ m, kind });
+    windowMock.Auth = { getUser: () => ({ id: 'user-1' }) };
+    const updates = [];
+    windowMock.SupabaseClient = {
+      client: {
+        from: (table) => ({
+          update: (payload) => ({
+            eq: (col, val) => {
+              updates.push({ table, payload, col, val });
+              return Promise.resolve({ error: null });
+            }
+          })
+        })
+      }
+    };
+
+    delete require.cache[require.resolve('../js/ai-provider.js')];
+    require('../js/ai-provider.js');
+    windowMock.AIProvider.initUI();
+    documentMock.getElementById('btn-clear-ai-keys').click();
+    await new Promise(r => setTimeout(r, 10));
+
+    assert.equal(updates.length, 1, 'the consent row is updated');
+    assert.equal(updates[0].table, 'user_ai_settings');
+    assert.equal(updates[0].payload.cloud_consent_granted, false);
+    assert.equal(updates[0].val, 'user-1');
+    assert.ok(toasts.some(t => t.kind === 'success'), 'the cleared message is shown once it is true');
+  });
+
 });

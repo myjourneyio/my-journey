@@ -808,6 +808,7 @@
   "ai.metadata_preview_apply": "تطبيق",
   "ai.metadata_preview_dismiss": "تجاهل",
   "ai.metadata_applied_toast": "تم تطبيق الاقتراحات على السجل.",
+  "ai.consent_revoke_failed": "تم مسح مفاتيح الذكاء الاصطناعي على هذا الجهاز، لكن تعذّر سحب موافقة السحابة من حسابك. حاول مرة أخرى بعد قليل.",
   "starter.banner_title": "محتوى توضيحي",
   "starter.banner_desc": "هذه عناصر نموذجية لمساعدتك في البدء.",
   "starter.remove_samples_btn": "إزالة النماذج",
