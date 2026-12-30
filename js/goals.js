@@ -835,9 +835,8 @@ window.Goals = (function() {
           }
 
           // Calculate new completion percentage
-          const total = goal.milestones.length;
-          const completed = goal.milestones.filter(m => m.completed).length;
-          const newPercent = total === 0 ? 0 : Math.round((completed / total) * 100);
+          const milestoneState = milestoneCompletion(goal);
+          const newPercent = milestoneState.percent;
 
           const progressFill = goalCard.querySelector('.progress-fill');
           const progressBar = goalCard.querySelector('.progress-bar');
@@ -872,7 +871,7 @@ window.Goals = (function() {
 
           // Goal status update & celebratory toast on 100%
           const statusBadge = goalCard.querySelector('.status-badge');
-          if (newPercent === 100 && goal.status === 'active') {
+          if (milestoneState.allDone && goal.status === 'active') {
             goal.status = 'completed';
             window.MJStorage.updateItem('mj_goals', goalId, { status: 'completed' });
             if (statusBadge) {
@@ -882,7 +881,7 @@ window.Goals = (function() {
             if (window.App && window.App.showToast) {
               window.App.showToast(t('goals.completed_toast', 'Goal completed! Outstanding achievement.'), 'success');
             }
-          } else if (newPercent < 100 && goal.status === 'completed') {
+          } else if (!milestoneState.allDone && goal.status === 'completed') {
             goal.status = 'active';
             window.MJStorage.updateItem('mj_goals', goalId, { status: 'active' });
             if (statusBadge) {
@@ -899,6 +898,21 @@ window.Goals = (function() {
 
   function goalMotionIsReduced() {
     return Boolean(window.App && typeof window.App.prefersReducedMotion === 'function' && window.App.prefersReducedMotion());
+  }
+
+  /**
+   * A goal is only complete when every milestone is done. Rounding the displayed
+   * percentage made 199 of 200 milestones read as 100% and complete the goal while
+   * one milestone was still unchecked, so the decision uses the counts and the
+   * display never shows 100% unless it is really finished.
+   */
+  function milestoneCompletion(goal) {
+    const milestones = goal && Array.isArray(goal.milestones) ? goal.milestones : [];
+    const total = milestones.length;
+    const completed = milestones.filter(m => m && m.completed).length;
+    const allDone = total > 0 && completed === total;
+    const percent = total === 0 ? 0 : (allDone ? 100 : Math.min(99, Math.round((completed / total) * 100)));
+    return { total, completed, allDone, percent };
   }
 
   function animatePercentCounter(element, start, end, duration) {
@@ -1471,5 +1485,5 @@ window.Goals = (function() {
     else if (window.lucide) window.lucide.createIcons({ root: container });
   }
 
-  return { init, render, discardGoalEdit, withTransition, markRecentlyAdded, leaveSection, launchGoalPlanner, revealKeywordGoal, getCategoryLabel: translateCategory };
+  return { init, render, discardGoalEdit, withTransition, markRecentlyAdded, leaveSection, launchGoalPlanner, revealKeywordGoal, getCategoryLabel: translateCategory, milestoneCompletion };
 })();
