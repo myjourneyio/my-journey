@@ -197,10 +197,6 @@ window.Reminders = (function() {
       return false;
     }
 
-    if (tag && !force) {
-      markNotifiedToday(tag);
-    }
-
     const settings = getSettings();
     let delivered = false;
 
@@ -274,6 +270,14 @@ window.Reminders = (function() {
       if (window.App && window.App.showToast) {
         window.App.showToast(`${title}: ${body}`, 'info');
       }
+    }
+
+    // A reminder is only spent for the day once the user could actually perceive it:
+    // a system notification, or a toast on a visible page. A hidden tab with no
+    // delivery shows nothing, so it stays pending and the next check tries again.
+    const perceived = delivered || !document.hidden;
+    if (tag && !force && perceived) {
+      markNotifiedToday(tag);
     }
 
     // 3. Audio Prompt
