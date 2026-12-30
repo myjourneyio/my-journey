@@ -1520,8 +1520,12 @@ window.Settings = (function() {
 
   // Apply a change to the live security settings and mark it as saved, so a
   // later Cancel does not roll it back. Only the security key is written.
+  // Returns null when the change was stored, or the error that stopped it. On a
+  // failure the live state is put back, so the app matches what is on disk.
   function commitSecuritySettings(patch) {
-    if (!patch || typeof patch !== 'object') return;
+    if (!patch || typeof patch !== 'object') return null;
+    const before = { ...securitySettings };
+    const beforeSnapshot = savedSnapshot && savedSnapshot.security ? { ...savedSnapshot.security } : null;
     Object.assign(securitySettings, patch);
     if (savedSnapshot && savedSnapshot.security) Object.assign(savedSnapshot.security, patch);
     try {
@@ -1529,9 +1533,15 @@ window.Settings = (function() {
       localStorage.setItem(SECURITY_SETTINGS_KEY, JSON.stringify(committed));
     } catch (e) {
       console.error('Failed to save security settings', e);
+      Object.assign(securitySettings, before);
+      if (beforeSnapshot && savedSnapshot && savedSnapshot.security) Object.assign(savedSnapshot.security, beforeSnapshot);
+      syncControlsWithState();
+      recomputeDirtyState();
+      return e;
     }
     syncControlsWithState();
     recomputeDirtyState();
+    return null;
   }
 
   function getAccessibilitySetting(key) {
