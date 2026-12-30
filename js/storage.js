@@ -811,6 +811,9 @@ window.MJStorage = (function() {
 
     try {
       localStorage.setItem(key, serialized);
+      // Without IndexedDB this write is the only copy, so it is also the proof that
+      // storage works again: clear a previous failure instead of staying stuck in it.
+      if (!dbInstance && writeFailure) announceWrite(true, false, [key]);
     } catch (e) {
       // With IndexedDB present this mirror is only a safety copy. Without it the
       // write was the only copy, so undo it rather than show a row that was not saved.

@@ -1373,6 +1373,14 @@ window.App = (function() {
   }
 
   function showToast(message, type = 'info', options) {
+    // Storage is in a failed state: the last write was undone and the storage layer
+    // already said so. A success message here would contradict it, so it is dropped
+    // until a later write actually lands.
+    if ((type === 'success' || type === 'info')
+        && window.MJStorage && typeof window.MJStorage.writeState === 'function') {
+      const state = window.MJStorage.writeState();
+      if (state && state.failing) return () => {};
+    }
     const pending = window.MJStorage && window.MJStorage.pendingWrite && window.MJStorage.pendingWrite();
     if (pending && (type === 'success' || type === 'info')) {
       let cancelled = false;
