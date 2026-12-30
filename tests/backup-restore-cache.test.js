@@ -1293,3 +1293,26 @@ test('a partially malformed import is rejected instead of half applied', async (
   assert.equal(Storage.getData('mj_tasks').length, 1, 'the valid collection is not overwritten');
   assert.equal(Storage.getData('mj_tasks')[0].title, 'Keep me');
 });
+
+test('a backup that holds only courses is recognised as a workspace', () => {
+  const { Backup } = setupTestEnvironment();
+  const payload = JSON.stringify({
+    version: 2,
+    data: { mj_courses: [{ id: 'c1', title: 'Algebra' }] }
+  });
+
+  const inspected = Backup.inspectFile(payload, 'courses-only.json');
+
+  assert.equal(inspected.valid, true, 'a courses-only backup is restorable');
+  assert.equal(inspected.counts.courses, 1, 'and the count is reported');
+});
+
+test('exported stats count courses', async () => {
+  const { Storage, Backup } = setupTestEnvironment();
+  await Storage.ready();
+  Storage.setData('mj_courses', [{ id: 'c1', title: 'Algebra' }]);
+
+  const backup = Backup.getBackupData();
+
+  assert.equal(backup.stats.courses, 1, 'courses appear in the exported statistics');
+});
