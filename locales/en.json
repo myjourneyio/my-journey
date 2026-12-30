@@ -791,6 +791,7 @@
   "ai.cloud_unavailable_toast": "Cloud AI is unavailable.",
   "ai.byok_failed_toast": "Couldn't reach your provider. Check the key in Settings.",
   "ai.rate_limited_toast": "Too many requests. Try again in a moment.",
+  "ai.quota_exceeded": "Monthly AI credit limit reached ({available} available). Credits reset on {date} (UTC). Your notes and local features remain accessible.",
   "ai.idempotent_replay_toast": "This request was already processed. Please try again for a new result.",
   "ai.cloud_consent_title": "Enable Cloud AI Processing?",
   "ai.cloud_consent_body": "To provide advanced suggestions, your note or journal text snippet is sent securely to our cloud AI gateway. For Ask My Notes, your question and the text of up to 5 of your notes that match your question are sent. Cloud AI is completely optional. If you decline, all writing tools stay local on this device with zero data transmitted.",

@@ -682,7 +682,12 @@ window.AIProvider = (function() {
       if (data.error === 'quota_exceeded' || res.status === 429) {
         const resetDate = window.Entitlements ? window.Entitlements.formatResetDate(data.periodEnd) : 'next month';
         const availCredits = data.availableCredits != null ? data.availableCredits : 0;
-        throw new Error(`Monthly AI credit limit reached (${availCredits} available). Credits reset on ${resetDate} (UTC). Your notes and local features remain completely accessible.`);
+        const key = 'ai.quota_exceeded';
+        const fallback = `Monthly AI credit limit reached (${availCredits} available). Credits reset on ${resetDate} (UTC). Your notes and local features remain completely accessible.`;
+        const label = window.I18n && typeof window.I18n.t === 'function'
+          ? window.I18n.t(key, { available: availCredits, date: resetDate })
+          : '';
+        throw new Error(label && label !== key ? label : fallback);
       }
       if (data.error === 'consent_required') {
         throw new Error('Cloud AI consent is required. Please check "Allow Remote AI Processing" in Settings.');
