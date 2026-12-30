@@ -1455,5 +1455,11 @@
   "settings.account_delete_password_label": "أدخل كلمة المرور للتأكيد",
   "settings.account_delete_password_placeholder": "كلمة المرور",
   "settings.account_delete_subscription_warning": "حذف حسابك لا يلغي اشتراكك في Google Play. ألغِ الاشتراك من Google Play أولًا، وإلا فقد يستمر تحصيل المبلغ منك.",
-  "settings.account_delete_manage_subscription": "إدارة الاشتراكات في Google Play"
+  "settings.account_delete_manage_subscription": "إدارة الاشتراكات في Google Play",
+  "sync.tombstones_unreadable": "توقفت المزامنة: تعذّرت قراءة سجل الملاحظات المحذوفة. ملاحظاتك لم تتغير على هذا الجهاز.",
+  "settings.failed_sync_message": "{count} تغييرات لم تصل إلى حسابك. ما زالت محفوظة على هذا الجهاز.",
+  "settings.failed_sync_retry": "إعادة المحاولة",
+  "settings.failed_sync_done": "تمت مزامنة كل شيء الآن.",
+  "settings.failed_sync_still": "تعذّر الإرسال مرة أخرى. تغييراتك ما زالت على هذا الجهاز.",
+  "settings.failed_sync_notice": "تعذّر إرسال بعض التغييرات. افتح الإعدادات، البيانات والنسخ الاحتياطي، لإعادة المحاولة."
 }

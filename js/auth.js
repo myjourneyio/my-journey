@@ -170,6 +170,8 @@ window.Auth = (function() {
 
   // ---- Table Mapping ----
   const OFFLINE_QUEUE_KEY = 'mj_pending_offline_sync';
+  const OFFLINE_QUEUE_CORRUPT_KEY = 'mj_pending_offline_sync_corrupt';
+  const OFFLINE_FAILED_KEY = 'mj_pending_offline_sync_failed';
   const KEY_TO_TABLE = {
     mj_braindump: 'braindump',
     mj_goals: 'goals',
@@ -1290,7 +1292,11 @@ window.Auth = (function() {
         await clearAuthSession();
         setCurrentUser(null);
         appInitialized = false;
-        try { localStorage.removeItem(OFFLINE_QUEUE_KEY); } catch (e) {}
+        try {
+          localStorage.removeItem(OFFLINE_QUEUE_KEY);
+          localStorage.removeItem(OFFLINE_FAILED_KEY);
+          localStorage.removeItem(OFFLINE_QUEUE_CORRUPT_KEY);
+        } catch (e) {}
         if (window.MJStorage && typeof window.MJStorage.wipeDeviceData === 'function') {
           await window.MJStorage.wipeDeviceData();
         }
@@ -1532,28 +1538,213 @@ window.Auth = (function() {
   }
 
   // ---- Offline Queue & Network State Management ----
+  /**
+   * Reads the queued writes.
+   *
+   * This used to swallow every failure and return an empty list, which reads as
+   * "nothing is waiting". The next write then replaced the unreadable queue with
+   * a fresh one and everything that was pending was gone. An unreadable queue
+   * now throws, so the callers can preserve it instead of overwriting it.
+   */
   function getPendingOfflineQueue() {
+    let raw = null;
     try {
-      return JSON.parse(localStorage.getItem(OFFLINE_QUEUE_KEY) || '[]');
+      raw = localStorage.getItem(OFFLINE_QUEUE_KEY);
+    } catch (e) {
+      throw new Error('offline_queue_unreadable');
+    }
+    if (raw === null || raw === undefined || raw === '') return [];
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch (e) {
+      throw new Error('offline_queue_unreadable');
+    }
+    if (!Array.isArray(parsed)) throw new Error('offline_queue_unreadable');
+    return parsed;
+  }
+
+  /**
+   * Writes that will not be retried automatically are set aside here instead of
+   * being discarded, so the app can offer to send them again rather than losing
+   * them without a word.
+   */
+  function readFailedOfflineQueue() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(OFFLINE_FAILED_KEY) || '[]');
+      return Array.isArray(parsed) ? parsed : [];
     } catch (e) {
       return [];
     }
   }
 
+  function setAsideFailedOperation(op) {
+    try {
+      const failed = readFailedOfflineQueue();
+      failed.push(op);
+      localStorage.setItem(OFFLINE_FAILED_KEY, JSON.stringify(failed.slice(-100)));
+    } catch (e) {
+      console.error('Could not set aside a failed sync operation');
+    }
+  }
+
+  function getFailedSyncCount() {
+    return readFailedOfflineQueue().length;
+  }
+
+  /**
+   * Puts the set-aside writes back in the queue and tries them again.
+   * Returns how many are still waiting and how many could not be sent.
+   */
+  async function retryFailedSync() {
+    const failed = readFailedOfflineQueue();
+    if (failed.length === 0) return { success: true, retried: 0, remaining: 0 };
+
+    // Retrying while offline would report success for work that never left the
+    // device. Say it plainly instead.
+    if (!currentUser) return { success: false, reason: 'signed_out', retried: 0, remaining: failed.length };
+    if (!isDeviceOnline()) return { success: false, reason: 'offline', retried: 0, remaining: failed.length };
+
+    // A set-aside write is older than whatever happened since. If the record was
+    // deleted after it was set aside, reviving it would bring the note back.
+    let tombstones;
+    try {
+      tombstones = window.MJStorage && window.MJStorage.getTombstones ? window.MJStorage.getTombstones() : {};
+    } catch (e) {
+      return { success: false, reason: 'tombstones_unreadable', retried: 0, remaining: failed.length };
+    }
+
+    let queue;
+    try {
+      queue = getPendingOfflineQueue();
+    } catch (e) {
+      quarantineOfflineQueue();
+      queue = [];
+    }
+
+    const owner = currentUser.id;
+    let revived = 0;
+    const superseded = [];
+    for (const op of failed) {
+      // Another account's set-aside writes are not ours to send.
+      if (op.userId && op.userId !== owner) { superseded.push(op); continue; }
+      const deletedAt = (tombstones[op.key] || {})[op.id];
+      if (deletedAt && op.action !== 'delete') { continue; }
+      queue = mergeOperationIntoQueue(queue, Object.assign({}, op, { retryCount: 0 }), owner);
+      revived += 1;
+    }
+
+    try {
+      if (queue.length > 0) localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(queue));
+      if (superseded.length > 0) localStorage.setItem(OFFLINE_FAILED_KEY, JSON.stringify(superseded));
+      else localStorage.removeItem(OFFLINE_FAILED_KEY);
+    } catch (e) {
+      console.error('Could not requeue the set-aside sync operations');
+      return { success: false, retried: 0, remaining: failed.length };
+    }
+
+    if (revived === 0) {
+      return { success: true, retried: 0, remaining: getFailedSyncCount() };
+    }
+
+    const replay = await processPendingOfflineQueue();
+    return {
+      success: !(replay && replay.success === false),
+      retried: revived,
+      remaining: getFailedSyncCount(),
+    };
+  }
+
+  // Keeps an unreadable queue under a separate key before anything else is
+  // written, so a later write cannot erase it.
+  function quarantineOfflineQueue() {
+    try {
+      const raw = localStorage.getItem(OFFLINE_QUEUE_KEY);
+      if (raw === null || raw === undefined || raw === '') return;
+      localStorage.setItem(OFFLINE_QUEUE_CORRUPT_KEY, raw);
+      console.error('Offline queue was unreadable; the original is kept for recovery');
+    } catch (e) {
+      console.error('Offline queue was unreadable and could not be preserved');
+    }
+  }
+
+  /**
+   * Queues a write that could not reach the server.
+   *
+   * An operation for the same record replaces the one already waiting, but the
+   * replacement has to be careful: a queued add carries the whole record while a
+   * queued update carries only the changed fields. Replacing an add with a patch
+   * used to drop every field the patch did not mention, so a note created
+   * offline and then edited offline was replayed missing its title and body. The
+   * patches are merged into the waiting operation instead, and only a delete
+   * replaces what is there.
+   *
+   * The match is scoped to the account too, so a write from one account can
+   * never replace or absorb another account's pending write on the same device.
+   */
   function queueOfflineOperation(action, localKey, id, data) {
     if (data && excludeStarter(data).length === 0) return;
-    const queue = getPendingOfflineQueue();
-    const filtered = queue.filter(op => !(op.key === localKey && op.id === id));
-    filtered.push({
+    let queue;
+    try {
+      queue = getPendingOfflineQueue();
+    } catch (e) {
+      // Keep whatever was there under its own key before starting a new queue.
+      quarantineOfflineQueue();
+      queue = [];
+    }
+    const owner = currentUser ? currentUser.id : null;
+    const sameOperation = (op) => op.key === localKey && op.id === id &&
+      (op.userId || null) === owner;
+    const merged = mergeOperationIntoQueue(queue, {
       action,
       key: localKey,
       id,
-      userId: currentUser ? currentUser.id : null,
+      userId: owner,
       data,
       timestamp: Date.now()
-    });
-    localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(filtered));
+    }, owner);
+    localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(merged));
     updateSyncStatus('offline');
+  }
+
+  /**
+   * Puts one operation into a queue, merging it with the operation already
+   * waiting for the same record and account. An add carries the whole record and
+   * an update carries only the changed fields, so the fields are combined rather
+   * than one replacing the other; a delete replaces what is there.
+   */
+  function mergeOperationIntoQueue(queue, incoming, owner) {
+    const sameOperation = (op) => op.key === incoming.key && op.id === incoming.id &&
+      (op.userId || null) === (owner || null);
+    const existing = queue.find(sameOperation);
+    const filtered = queue.filter(op => !sameOperation(op));
+
+    let nextData = incoming.data;
+    if (existing && incoming.action !== 'delete' && existing.action !== 'delete') {
+      const canMerge = existing.data && incoming.data &&
+        typeof existing.data === 'object' && typeof incoming.data === 'object' &&
+        !Array.isArray(existing.data) && !Array.isArray(incoming.data);
+      if (canMerge) nextData = Object.assign({}, existing.data, incoming.data);
+    }
+
+    const nextAction = existing && existing.action === 'add' && incoming.action !== 'delete'
+      ? 'add'
+      : incoming.action;
+
+    // A merge is not a fresh attempt: keep the budget the operation already used,
+    // or a record edited over and over could be retried forever.
+    const nextRetryCount = Math.max(
+      Number(existing && existing.retryCount) || 0,
+      Number(incoming.retryCount) || 0
+    );
+
+    filtered.push(Object.assign({}, incoming, {
+      action: nextAction,
+      data: nextData,
+      userId: owner || null,
+      retryCount: nextRetryCount
+    }));
+    return filtered;
   }
 
   function parseTimestamp(val) {
@@ -1566,13 +1757,24 @@ window.Auth = (function() {
 
   async function processPendingOfflineQueue() {
     if (!currentUser || !isDeviceOnline()) return;
-    const queue = getPendingOfflineQueue();
+    let queue;
+    try {
+      queue = getPendingOfflineQueue();
+    } catch (e) {
+      // Replaying against a queue we cannot read would write an incomplete set
+      // of changes and then rewrite the queue from it. Stop instead.
+      console.error('Offline queue replay skipped: the queue could not be read');
+      return { success: false, reason: 'offline_queue_unreadable' };
+    }
     if (queue.length === 0) return;
 
     const client = getSupabaseClient();
     if (!client) return;
     const ownerId = currentUser.id;
     let failed = false;
+    // Writes that give up during this replay are set aside; the user hears about
+    // it once, here, because the Settings row is only seen by people who go there.
+    const setAsideBefore = getFailedSyncCount();
     // Capture full revisions before replay mutates retryCount.
     const revisions = new Map();
     for (const op of queue) {
@@ -1609,6 +1811,8 @@ window.Auth = (function() {
             op.retryCount = (op.retryCount || 0) + 1;
             if (op.retryCount < 3) {
               remaining.push(op);
+            } else {
+              setAsideFailedOperation(op);
             }
             continue;
           }
@@ -1638,6 +1842,8 @@ window.Auth = (function() {
             // Prune unrecoverable schema/syntax errors or operations that fail repeatedly
             if (op.retryCount < 3 && (!error.code || (!error.code.startsWith('22') && !error.code.startsWith('42') && error.code !== 'PGRST204'))) {
               remaining.push(op);
+            } else {
+              setAsideFailedOperation(op);
             }
           }
         } else if (op.action === 'delete') {
@@ -1654,6 +1860,8 @@ window.Auth = (function() {
             op.retryCount = (op.retryCount || 0) + 1;
             if (op.retryCount < 3) {
               remaining.push(op);
+            } else {
+              setAsideFailedOperation(op);
             }
             continue;
           }
@@ -1682,6 +1890,8 @@ window.Auth = (function() {
             op.retryCount = (op.retryCount || 0) + 1;
             if (op.retryCount < 3) {
               remaining.push(op);
+            } else {
+              setAsideFailedOperation(op);
             }
           } else if (window.MJStorage && window.MJStorage.clearTombstone) {
             window.MJStorage.clearTombstone(op.key, op.id);
@@ -1693,12 +1903,30 @@ window.Auth = (function() {
         op.retryCount = (op.retryCount || 0) + 1;
         if (op.retryCount < 3) {
           remaining.push(op);
+        } else {
+          setAsideFailedOperation(op);
         }
       }
     }
 
+    const setAsideNow = getFailedSyncCount() - setAsideBefore;
+    if (setAsideNow > 0 && typeof window !== 'undefined' && window.App && typeof window.App.showToast === 'function') {
+      const i18n = window.I18n;
+      const translated = i18n && typeof i18n.t === 'function' ? i18n.t('settings.failed_sync_notice') : '';
+      const message = translated && translated !== 'settings.failed_sync_notice'
+        ? translated
+        : 'Some changes could not be sent. Open Settings, Data and backup, to retry them.';
+      window.App.showToast(message, 'error');
+    }
+
     if (!currentUser || currentUser.id !== ownerId) return { success: false };
-    const latest = getPendingOfflineQueue();
+    let latest;
+    try {
+      latest = getPendingOfflineQueue();
+    } catch (e) {
+      console.error('Offline queue reconciliation skipped: the queue could not be read');
+      return { success: false, reason: 'offline_queue_unreadable' };
+    }
     if (!Array.isArray(latest) || !latest.length) return { success: !failed };
 
     const retained = new Set(remaining);
@@ -1723,12 +1951,26 @@ window.Auth = (function() {
   }
 
   function clearPendingSyncForAccount(userId) {
+    // Writes that were set aside belong to the account that queued them too.
+    try {
+      const failed = readFailedOfflineQueue();
+      const keptFailed = userId
+        ? failed.filter(op => !(op && op.userId === userId))
+        : [];
+      if (keptFailed.length > 0) localStorage.setItem(OFFLINE_FAILED_KEY, JSON.stringify(keptFailed));
+      else localStorage.removeItem(OFFLINE_FAILED_KEY);
+    } catch (e) {
+      console.error('Pending sync cleanup could not update the set-aside list');
+    }
+
     let queue = [];
     try {
-      const parsed = JSON.parse(localStorage.getItem(OFFLINE_QUEUE_KEY) || '[]');
-      if (Array.isArray(parsed)) queue = parsed;
+      queue = getPendingOfflineQueue();
     } catch (e) {
-      queue = [];
+      // An unreadable queue is left exactly as it is; rewriting it would delete
+      // writes we cannot see.
+      console.error('Pending sync cleanup skipped: the queue could not be read');
+      return;
     }
     const remaining = userId
       ? queue.filter(op => op && op.userId && op.userId !== userId)
@@ -1793,6 +2035,15 @@ window.Auth = (function() {
     lastSyncStatusState = resolvedState;
     lastSyncStatusTextKey = resolvedTextKey;
     lastSyncStatusCustomMessage = (message && !resolvedTextKey) ? message : null;
+
+    // Anything that mirrors sync state (the pending-changes row in Settings, for
+    // one) hears about every change, including the ones that happen while the
+    // status widgets are not on screen.
+    try {
+      if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+        window.dispatchEvent(new CustomEvent('myjourney:sync-status', { detail: { state: resolvedState } }));
+      }
+    } catch (e) {}
 
     const indicator = document.getElementById('sync-status-indicator');
     const dot = document.getElementById('sync-status-dot');
@@ -2117,9 +2368,21 @@ window.Auth = (function() {
   }
 
   // ---- Cloud Sync (Bidirectional with Deletion Tombstones & Last-Write-Wins) ----
+  // PostgREST says PGRST205 when the table is not in its schema cache, and the
+  // message names the missing table. Anything else is a real failure.
+  function isMissingTableError(error) {
+    if (!error) return false;
+    // PostgREST's own code for a table it cannot find. The message fallback is
+    // deliberately narrow: "does not exist" also covers a missing column or
+    // function, and those are real failures.
+    if (error.code === 'PGRST205') return true;
+    return /could not find the table/i.test(String(error.message || ''));
+  }
+
   async function syncBidirectional(replayFailed = false) {
     let failed = replayFailed === true;
     let cloudHasRealData = false;
+    const skippedTables = [];
     function failure() {
       const online = isDeviceOnline();
       if (!currentUser) updateSyncStatus('local');
@@ -2143,9 +2406,21 @@ window.Auth = (function() {
     const client = getSupabaseClient();
     if (!client) return failure();
     updateSyncStatus('syncing');
+    // Without the deleted-note record we cannot tell a deleted note from a stale
+    // one, and merging would restore notes the user deleted. This is checked
+    // before the replay, because a replay that succeeds and then stops here has
+    // already sent writes for a merge that will not happen.
+    let tombstones;
+    try {
+      tombstones = window.MJStorage.getTombstones ? window.MJStorage.getTombstones() : {};
+    } catch (err) {
+      console.error('Sync aborted: the deleted-note record could not be read');
+      updateSyncStatus('error', 'Sync Retry Needed', 'sync.retry_needed');
+      return { success: false, cloudHasRealData, error: t('sync.tombstones_unreadable', 'Sync paused: the record of deleted notes could not be read. Your notes are unchanged on this device.'), reason: 'tombstones_unreadable' };
+    }
+
     const replay = await processPendingOfflineQueue();
     if (replay && replay.success === false) failed = true;
-    const tombstones = window.MJStorage.getTombstones ? window.MJStorage.getTombstones() : {};
 
     let localChanged = false;
     for (const [localKey, table] of Object.entries(KEY_TO_TABLE)) {
@@ -2155,6 +2430,14 @@ window.Auth = (function() {
         // 1. Fetch all cloud rows for this user (including soft-deleted rows)
         const { data: cloudRows, error: fetchErr } = await client.from(table).select('*').eq('user_id', currentUser.id);
         if (fetchErr) {
+          // A table the server does not have yet is not a sync failure for every
+          // other collection. It is skipped, loudly, and the run continues; any
+          // other error still fails the run.
+          if (isMissingTableError(fetchErr)) {
+            console.warn(`Cloud table ${table} does not exist yet; skipping that collection`);
+            skippedTables.push(table);
+            continue;
+          }
           failed = true;
           console.error(`Error fetching cloud data for ${table}:`, fetchErr);
           continue; // Guard: do not touch local data if network/table error
@@ -2232,7 +2515,9 @@ window.Auth = (function() {
       keepPendingSync = null;
     }
     updateSyncStatus('online');
-    return { success: true, cloudHasRealData };
+    // Callers can tell a full sync from a partial one; the status text is
+    // unchanged until the owner approves wording for a partial-sync state.
+    return { success: true, cloudHasRealData, skippedTables: skippedTables.slice() };
   }
 
   async function syncFromCloud() {
@@ -2635,6 +2920,8 @@ window.Auth = (function() {
     syncBidirectional,
     getPendingOfflineQueue,
     processPendingOfflineQueue,
+    retryFailedSync,
+    getFailedSyncCount,
     updateSyncStatus,
     refreshSyncStatus,
     excludeStarter,

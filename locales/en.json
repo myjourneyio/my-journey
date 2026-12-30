@@ -1455,5 +1455,11 @@
   "settings.account_delete_password_label": "Enter your password to confirm",
   "settings.account_delete_password_placeholder": "Your password",
   "settings.account_delete_subscription_warning": "Deleting your account does not cancel your Google Play subscription. Cancel it in Google Play first, or you may keep being charged.",
-  "settings.account_delete_manage_subscription": "Manage subscriptions in Google Play"
+  "settings.account_delete_manage_subscription": "Manage subscriptions in Google Play",
+  "sync.tombstones_unreadable": "Sync paused: the record of deleted notes could not be read. Your notes are unchanged on this device.",
+  "settings.failed_sync_message": "{count} changes have not reached your account. They are still on this device.",
+  "settings.failed_sync_retry": "Retry",
+  "settings.failed_sync_done": "Everything is synced now.",
+  "settings.failed_sync_still": "Still could not send. Your changes are still on this device.",
+  "settings.failed_sync_notice": "Some changes could not be sent. Open Settings, Data and backup, to retry them."
 }

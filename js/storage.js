@@ -616,7 +616,12 @@ window.MJStorage = (function() {
       }
 
       // 3. Migrate Tombstones & Meta
-      const tombstones = getTombstones();
+      let tombstones = {};
+      try {
+        tombstones = getTombstones();
+      } catch (e) {
+        console.warn('Tombstone record was unreadable during migration; leaving it for the sync guard to report');
+      }
       await idbPut('meta', {
         key: 'tombstones',
         data: tombstones,
@@ -709,13 +714,38 @@ window.MJStorage = (function() {
     }
   }
 
+  /**
+   * Reads the deleted-note record.
+   *
+   * This used to swallow every failure and return an empty map, which reads as
+   * "nothing was ever deleted". A sync then treats a deleted note as a stale
+   * one and restores it from the cloud. An unreadable record now throws, so the
+   * caller can stop instead of guessing.
+   */
   function getTombstones(key) {
+    let raw = null;
     try {
-      const tombstones = JSON.parse(localStorage.getItem(DELETED_KEY) || '{}');
-      return key ? (tombstones[key] || {}) : tombstones;
+      raw = localStorage.getItem(DELETED_KEY);
     } catch (e) {
-      return {};
+      throw new Error('tombstones_unreadable');
     }
+
+    if (raw === null || raw === undefined || raw === '') {
+      return key ? {} : {};
+    }
+
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch (e) {
+      throw new Error('tombstones_unreadable');
+    }
+
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('tombstones_unreadable');
+    }
+
+    return key ? (parsed[key] || {}) : parsed;
   }
 
   function clearTombstone(key, id) {
@@ -781,6 +811,9 @@ window.MJStorage = (function() {
 
     try {
       localStorage.setItem(key, serialized);
+      // Without IndexedDB this write is the only copy, so it is also the proof that
+      // storage works again: clear a previous failure instead of staying stuck in it.
+      if (!dbInstance && writeFailure) announceWrite(true, false, [key]);
     } catch (e) {
       // With IndexedDB present this mirror is only a safety copy. Without it the
       // write was the only copy, so undo it rather than show a row that was not saved.
