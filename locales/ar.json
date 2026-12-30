@@ -1453,5 +1453,7 @@
   "settings.account_delete_confirm_title": "حذف حسابك",
   "settings.account_delete_confirm_body": "سيؤدي هذا إلى حذف حسابك وكل ما يرتبط به، ومسح الملاحظات المحفوظة على هذا الجهاز. لا يمكن التراجع عن ذلك.",
   "settings.account_delete_password_label": "أدخل كلمة المرور للتأكيد",
-  "settings.account_delete_password_placeholder": "كلمة المرور"
+  "settings.account_delete_password_placeholder": "كلمة المرور",
+  "settings.account_delete_subscription_warning": "حذف حسابك لا يلغي اشتراكك في Google Play. ألغِ الاشتراك من Google Play أولًا، وإلا فقد يستمر تحصيل المبلغ منك.",
+  "settings.account_delete_manage_subscription": "إدارة الاشتراكات في Google Play"
 }

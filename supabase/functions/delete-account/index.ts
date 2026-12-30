@@ -109,16 +109,30 @@ Deno.serve(async (req: Request) => {
   // only thing that lets the user retry, and losing it would strand rows nobody
   // can reach again. Report the failures and leave the account intact.
   if (failed.length > 0) {
+    // The details stay in the server log. The client gets table names and counts
+    // only: database error text can echo constraint values and personal data.
     console.error("delete-account data purge failed", { uid, cleared, failed });
-    return json({ error: "data_delete_failed", cleared, failed }, 500);
+    return json({
+      error: "data_delete_failed",
+      dataRemoved: false,
+      clearedCount: cleared.length,
+      failedTables: failed.map((entry) => entry.split(":")[0]),
+    }, 500);
   }
 
   const { error: deleteError } = await admin.auth.admin.deleteUser(uid);
   if (deleteError) {
-    console.error("delete-account failed", { uid, cleared, message: deleteError.message });
-    return json({ error: "delete_failed", cleared }, 500);
+    // Everything the user owned is already gone at this point; only the login
+    // row survives. Say so, so the app does not tell them nothing happened when
+    // their notes have already been removed. Retrying finishes the job.
+    console.error("delete-account login delete failed after the data purge", { uid, cleared, message: deleteError.message });
+    return json({
+      error: "delete_failed",
+      dataRemoved: true,
+      clearedCount: cleared.length,
+    }, 500);
   }
 
   console.log("delete-account done", { uid, cleared });
-  return json({ deleted: true, cleared });
+  return json({ deleted: true, dataRemoved: true, clearedCount: cleared.length });
 });

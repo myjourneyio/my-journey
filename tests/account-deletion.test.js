@@ -18,7 +18,9 @@ const KEYS = [
   'settings.account_delete_confirm_title',
   'settings.account_delete_confirm_body',
   'settings.account_delete_password_label',
-  'settings.account_delete_password_placeholder'
+  'settings.account_delete_password_placeholder',
+  'settings.account_delete_subscription_warning',
+  'settings.account_delete_manage_subscription'
 ];
 
 test('Settings offers a clearly labelled delete-account action with a confirmation', () => {
@@ -123,4 +125,46 @@ test('a failed device cleanup is reported as such, not as a clean delete', () =>
   assert.match(auth, /cleaned === false/, 'a failed wipe must take its own path');
   assert.match(auth, /settings\.account_delete_cleanup_failed/, 'and must tell the user plainly');
   assert.ok(!/const token = freshToken;\s*if \(!token\)/.test(auth), 'the unreachable token check must be gone');
+});
+
+test('the delete dialog and the web page say the Play subscription is separate', () => {
+  const html = read('index.html');
+  const page = read('delete-account.html');
+  const i18n = read('js/i18n.js');
+
+  assert.ok(
+    html.includes('data-i18n="settings.account_delete_subscription_warning"'),
+    'the delete dialog must warn that deleting the account does not cancel the Play subscription'
+  );
+  assert.match(
+    i18n,
+    /"settings\.account_delete_subscription_warning": "Deleting your account does not cancel your Google Play subscription/,
+    'the English warning must be present'
+  );
+  assert.match(
+    i18n,
+    /"settings\.account_delete_subscription_warning": "حذف حسابك لا يلغي اشتراكك في Google Play/,
+    'the Arabic warning must be present'
+  );
+  assert.ok(
+    html.includes('https://play.google.com/store/account/subscriptions'),
+    'the dialog must link to Play subscription management'
+  );
+  assert.ok(
+    page.includes('https://play.google.com/store/account/subscriptions'),
+    'the public deletion page must link to Play subscription management'
+  );
+  assert.match(page, /does not cancel your Google Play subscription/, 'the English page must say it');
+  assert.match(page, /لا يلغي اشتراكك في Google Play/, 'the Arabic page must say it');
+});
+
+test('the delete-account function never returns raw database error text', () => {
+  const fn = read('supabase/functions/delete-account/index.ts');
+  assert.ok(
+    !/return json\(\{[^}]*failed\s*\}/.test(fn),
+    'the failure response must not echo the raw failed[] messages'
+  );
+  assert.match(fn, /failedTables:/, 'table names are enough for support');
+  assert.match(fn, /dataRemoved: true/, 'a failed login delete must say the data is already gone');
+  assert.match(fn, /dataRemoved: false/, 'a failed data purge must say nothing was removed');
 });

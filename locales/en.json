@@ -1453,5 +1453,7 @@
   "settings.account_delete_confirm_title": "Delete your account",
   "settings.account_delete_confirm_body": "This removes your account and everything linked to it, and clears the notes saved on this device. It cannot be undone.",
   "settings.account_delete_password_label": "Enter your password to confirm",
-  "settings.account_delete_password_placeholder": "Your password"
+  "settings.account_delete_password_placeholder": "Your password",
+  "settings.account_delete_subscription_warning": "Deleting your account does not cancel your Google Play subscription. Cancel it in Google Play first, or you may keep being charged.",
+  "settings.account_delete_manage_subscription": "Manage subscriptions in Google Play"
 }
