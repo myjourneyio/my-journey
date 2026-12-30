@@ -4,6 +4,27 @@
 
 window.SettingsNotifications = (function() {
   let getSettingsFn = null;
+  let persistSettingsFn = null;
+  let recomputeDirtyStateFn = null;
+
+  // Permission is granted at system level, which the user just did explicitly, so the
+  // setting is stored now rather than left in the draft where Cancel would contradict it.
+  function commitEnabled(notificationSettings) {
+    if (notificationSettings) notificationSettings.enabled = true;
+    const saveError = typeof persistSettingsFn === 'function'
+      ? persistSettingsFn()
+      : (window.Settings && typeof window.Settings.saveSettings === 'function' ? window.Settings.saveSettings() : null);
+    if (saveError) {
+      // Nothing was stored, so the toggle must not stay on and must not be announced.
+      if (notificationSettings) notificationSettings.enabled = false;
+      if (window.App && window.App.showToast) {
+        window.App.showToast(t('storage.write_failed_banner'), 'error');
+      }
+      return false;
+    }
+    if (typeof recomputeDirtyStateFn === 'function') recomputeDirtyStateFn();
+    return true;
+  }
 
   function t(key, params) { return window.I18n ? window.I18n.t(key, params) : (key || ''); }
 
@@ -103,7 +124,7 @@ window.SettingsNotifications = (function() {
       const res = await requestNotificationPermission();
       updateNotificationBadge();
       if (res === 'granted') {
-        if (notificationSettings) notificationSettings.enabled = true;
+        if (!commitEnabled(notificationSettings)) return res;
         if (typeof markSettingsDirty === 'function') markSettingsDirty();
         playNotificationSound('chime');
         if (window.App && window.App.showToast) {
@@ -223,6 +244,8 @@ window.SettingsNotifications = (function() {
       return (window.Settings && window.Settings.getNotificationSettings) ? window.Settings.getNotificationSettings() : {};
     };
     getSettingsFn = typeof opts.getNotificationSettings === 'function' ? opts.getNotificationSettings : null;
+    persistSettingsFn = typeof opts.saveSettings === 'function' ? opts.saveSettings : null;
+    recomputeDirtyStateFn = typeof opts.recomputeDirtyState === 'function' ? opts.recomputeDirtyState : null;
     const notificationSettings = getNotificationSettings();
 
     const startOfWeekSelect = document.getElementById('notif-start-of-week');
@@ -254,7 +277,7 @@ window.SettingsNotifications = (function() {
         const res = await requestNotificationPermission();
         updateNotificationBadge();
         if (res === 'granted') {
-          notificationSettings.enabled = true;
+          if (!commitEnabled(notificationSettings)) return;
           markSettingsDirty();
           playNotificationSound('chime');
           if (window.App && window.App.showToast) {

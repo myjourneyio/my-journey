@@ -210,6 +210,43 @@ test('requesting permission inside Capacitor Android app works via native plugin
   assert.ok(env.toasts.some(t => t.msg === 'settings.notif_enabled_toast' && t.type === 'success'));
 });
 
+test('granting permission stores the setting immediately instead of leaving it in the draft', async () => {
+  const env = setupNotificationsTestEnv('granted');
+  const notifSettings = { dailyReminder: false, enabled: false };
+  const saves = [];
+  env.sandbox.window.SettingsNotifications.setupEventListeners({
+    getNotificationSettings: () => notifSettings,
+    markSettingsDirty: () => {},
+    saveSettings: () => { saves.push({ ...notifSettings }); return null; },
+    recomputeDirtyState: () => {}
+  });
+
+  env.triggerClick('btn-request-notification-perm');
+  await new Promise(r => setTimeout(r, 20));
+
+  assert.equal(saves.length, 1, 'the setting is written, not just marked dirty');
+  assert.equal(saves[0].enabled, true);
+  assert.ok(env.toasts.some(t => t.msg === 'settings.notif_enabled_toast' && t.type === 'success'));
+});
+
+test('a refused notification setting is not announced as enabled', async () => {
+  const env = setupNotificationsTestEnv('granted');
+  const notifSettings = { dailyReminder: false, enabled: false };
+  env.sandbox.window.SettingsNotifications.setupEventListeners({
+    getNotificationSettings: () => notifSettings,
+    markSettingsDirty: () => {},
+    saveSettings: () => new Error('QuotaExceededError'),
+    recomputeDirtyState: () => {}
+  });
+
+  env.triggerClick('btn-request-notification-perm');
+  await new Promise(r => setTimeout(r, 20));
+
+  assert.equal(notifSettings.enabled, false, 'the toggle goes back off');
+  assert.ok(!env.toasts.some(t => t.msg === 'settings.notif_enabled_toast'), 'no enabled message');
+  assert.ok(env.toasts.some(t => t.type === 'error'), 'the storage failure is reported');
+});
+
 test('zero emojis exist in tests/android-notifications.test.js', () => {
   const content = fs.readFileSync(path.join(root, 'tests', 'android-notifications.test.js'), 'utf8');
   const emojiRegex = /[\u{1F300}-\u{1F9FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]/u;
