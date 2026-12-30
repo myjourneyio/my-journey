@@ -2469,10 +2469,24 @@ window.Auth = (function() {
         input.removeEventListener('keydown', onKey);
         input.value = '';
         if (window.App && typeof window.App.closeModal === 'function') window.App.closeModal('modal-account-delete-confirm');
-        else modal.classList.remove('active');
+        else {
+          modal.classList.remove('active');
+          modal.setAttribute('aria-hidden', 'true');
+        }
         resolve(value);
       };
-      const onOk = () => finish(input.value ? input.value : null);
+      const onOk = () => {
+        // An empty field used to close the dialog exactly like Cancel did, which
+        // reads as "nothing happened". Say what is missing and keep it open.
+        if (!input.value) {
+          input.focus();
+          if (window.App && window.App.showToast) {
+            window.App.showToast(window.I18n.t('settings.account_delete_password_required', 'Enter your password to continue.'), 'error');
+          }
+          return;
+        }
+        finish(input.value);
+      };
       const onCancel = () => finish(null);
       const onKey = (e) => {
         if (e.key === 'Enter') { e.preventDefault(); onOk(); }
@@ -2482,7 +2496,12 @@ window.Auth = (function() {
       btnCancel.addEventListener('click', onCancel);
       input.addEventListener('keydown', onKey);
       if (window.App && typeof window.App.openModal === 'function') window.App.openModal('modal-account-delete-confirm');
-      else modal.classList.add('active');
+      else {
+        // The shared modal system owns the focus trap; without it, at least do
+        // not leave a visible dialog marked hidden from assistive technology.
+        modal.classList.add('active');
+        modal.removeAttribute('aria-hidden');
+      }
       setTimeout(() => input.focus(), 60);
     });
   }

@@ -1463,5 +1463,6 @@
   "ai.report_note_label": "Anything to add? (optional)",
   "ai.report_note_placeholder": "Optional note for us",
   "ai.report_submit": "Send report",
-  "ai.report_sent": "Report sent. Thank you."
+  "ai.report_sent": "Report sent. Thank you.",
+  "settings.account_delete_password_required": "Enter your password to continue."
 }

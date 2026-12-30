@@ -43,3 +43,20 @@ test('the dialog sends a report from inside the app and keeps a local copy', () 
   assert.match(ai, /ai\.report_sent/, 'the user must be told when it was sent');
   assert.match(ai, /ai\.report_saved/, 'and when it was only saved');
 });
+
+test('both dialogs stay accessible when the shared modal system is unavailable', () => {
+  const auth = read('js/auth.js');
+  const ai = read('js/ai-assistant.js');
+  for (const src of [auth, ai]) {
+    assert.match(src, /modal\.removeAttribute\('aria-hidden'\)/, 'a fallback-opened dialog must not stay hidden from assistive tech');
+    assert.match(src, /modal\.setAttribute\('aria-hidden', 'true'\)/, 'and must be hidden again when it closes');
+  }
+});
+
+test('an empty password is reported, not treated as a cancel', () => {
+  const auth = read('js/auth.js');
+  assert.match(auth, /settings\.account_delete_password_required/, 'the user must be told the password is missing');
+  const onOk = auth.slice(auth.indexOf('const onOk = () => {'), auth.indexOf('const onCancel'));
+  assert.match(onOk, /if \(!input\.value\)/, 'an empty field must not close the dialog');
+  assert.match(onOk, /return;/, 'and must not fall through to finish()');
+});

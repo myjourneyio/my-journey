@@ -343,7 +343,10 @@ window.AIAssistant = (function() {
         ok.removeEventListener('click', onOk);
         cancel.removeEventListener('click', onCancel);
         if (window.App && typeof window.App.closeModal === 'function') window.App.closeModal('modal-ai-report');
-        else modal.classList.remove('active');
+        else {
+          modal.classList.remove('active');
+          modal.setAttribute('aria-hidden', 'true');
+        }
         resolve(value);
       };
       const onOk = () => finish({ reason: reason.value || 'other', note: (note.value || '').slice(0, 2000) });
@@ -351,7 +354,10 @@ window.AIAssistant = (function() {
       ok.addEventListener('click', onOk);
       cancel.addEventListener('click', onCancel);
       if (window.App && typeof window.App.openModal === 'function') window.App.openModal('modal-ai-report');
-      else modal.classList.add('active');
+      else {
+        modal.classList.add('active');
+        modal.removeAttribute('aria-hidden');
+      }
     });
   }
 
