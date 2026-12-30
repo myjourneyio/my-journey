@@ -1227,14 +1227,27 @@ window.Auth = (function() {
     }
   }
 
-  function getPendingSyncQueue() {
+  // An unreadable queue is not an empty one. Callers that only want the operations
+  // get [], but anything that decides whether the user still has unsent work must ask
+  // hasUnreadablePendingQueue() too.
+  function readPendingQueueState() {
     try {
       const raw = localStorage.getItem(OFFLINE_QUEUE_KEY);
-      const parsed = raw ? JSON.parse(raw) : [];
-      return Array.isArray(parsed) ? parsed : [];
+      if (!raw) return { ok: true, queue: [] };
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return { ok: false, queue: [] };
+      return { ok: true, queue: parsed };
     } catch (e) {
-      return [];
+      return { ok: false, queue: [] };
     }
+  }
+
+  function getPendingSyncQueue() {
+    return readPendingQueueState().queue;
+  }
+
+  function hasUnreadablePendingQueue() {
+    return readPendingQueueState().ok === false;
   }
 
   function getPendingSyncCount(userId) {
@@ -1309,10 +1322,12 @@ window.Auth = (function() {
       }
 
       // Keep choice
+      const queueUnreadable = hasUnreadablePendingQueue();
       const pendingCount = getPendingSyncCount(userId);
       const rememberedCount = userId && keepPendingSync &&
         keepPendingSync.ownerId === userId ? keepPendingSync.count : 0;
-      const knownCount = pendingCount || rememberedCount;
+      // A queue that will not parse may still hold unsent work, so it counts as unsent.
+      const knownCount = (queueUnreadable ? Math.max(1, pendingCount) : pendingCount) || rememberedCount;
       const isOnline = isDeviceOnline();
 
       if (knownCount > 0) {
@@ -1328,14 +1343,14 @@ window.Auth = (function() {
           if (userId && keepPendingSync && keepPendingSync !== attempt) return;
 
           const remaining = getPendingSyncCount(userId);
-          if (ok && remaining === 0) {
+          if (ok && remaining === 0 && !queueUnreadable) {
             if (keepPendingSync === attempt) keepPendingSync = null;
             await finishKeepLogout();
             return;
           }
         }
 
-        const remaining = getPendingSyncCount(userId) || knownCount;
+        const remaining = Math.max(getPendingSyncCount(userId) || knownCount, queueUnreadable ? 1 : 0);
         if (keepPendingSync === attempt) attempt.count = remaining;
         showUnsyncedWarningDialog(remaining);
         return;
@@ -1579,13 +1594,22 @@ window.Auth = (function() {
   }
 
   function setAsideFailedOperation(op) {
-    try {
-      const failed = readFailedOfflineQueue();
-      failed.push(op);
-      localStorage.setItem(OFFLINE_FAILED_KEY, JSON.stringify(failed.slice(-100)));
-    } catch (e) {
-      console.error('Could not set aside a failed sync operation');
+    const failed = readFailedOfflineQueue();
+    failed.push(op);
+    // Keep the newest entries. When storage is too full for the whole list, drop the
+    // oldest half and try again, so one full list does not lose every set-aside write.
+    let list = failed.slice(-100);
+    while (list.length > 0) {
+      try {
+        localStorage.setItem(OFFLINE_FAILED_KEY, JSON.stringify(list));
+        return true;
+      } catch (e) {
+        if (list.length === 1) break;
+        list = list.slice(-Math.max(1, Math.floor(list.length / 2)));
+      }
     }
+    console.error('Could not set aside a failed sync operation');
+    return false;
   }
 
   function getFailedSyncCount() {
@@ -2789,6 +2813,7 @@ window.Auth = (function() {
     processPendingOfflineQueue,
     retryFailedSync,
     getFailedSyncCount,
+    hasUnreadablePendingQueue,
     updateSyncStatus,
     refreshSyncStatus,
     excludeStarter,
