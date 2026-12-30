@@ -482,6 +482,8 @@ describe('AI Cloud Consent and Safe Defaults', () => {
     await new Promise(r => setTimeout(r, 10));
 
     assert.ok(!toasts.some(t => t.kind === 'success'), 'no cleared message when the revoke failed');
+    assert.ok(toasts.some(t => t.kind === 'warning' && /could not be withdrawn|consent_revoke_failed/.test(String(t.m))),
+      'the user is told the withdrawal did not go through');
   });
 
   test('Consent dialog and preview modal exist in index.html with modal-overlay and ARIA attributes', () => {

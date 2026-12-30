@@ -298,8 +298,15 @@ window.AIProvider = (function() {
     localStorage.removeItem('mj_ai_remote_consent');
     syncUIFromSettings();
     const announce = (revoked) => {
-      // Only claim the consent record was cleared when it actually was.
-      if (!revoked || !window.App || !window.App.showToast) return;
+      if (!window.App || !window.App.showToast) return;
+      if (!revoked) {
+        // The keys are gone locally but the account still records consent.
+        const key = 'ai.consent_revoke_failed';
+        const fallback = 'AI keys cleared on this device, but the cloud consent on your account could not be withdrawn. Try again in a moment.';
+        const label = window.I18n && typeof window.I18n.t === 'function' ? window.I18n.t(key) : '';
+        window.App.showToast(label && label !== key ? label : fallback, 'warning');
+        return;
+      }
       window.App.showToast('All stored AI keys and remote consent tokens cleared.', 'success');
     };
     revokeCloudConsent().then(announce, () => announce(false));
