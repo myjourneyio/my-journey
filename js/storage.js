@@ -616,7 +616,12 @@ window.MJStorage = (function() {
       }
 
       // 3. Migrate Tombstones & Meta
-      const tombstones = getTombstones();
+      let tombstones = {};
+      try {
+        tombstones = getTombstones();
+      } catch (e) {
+        console.warn('Tombstone record was unreadable during migration; leaving it for the sync guard to report');
+      }
       await idbPut('meta', {
         key: 'tombstones',
         data: tombstones,
@@ -709,13 +714,38 @@ window.MJStorage = (function() {
     }
   }
 
+  /**
+   * Reads the deleted-note record.
+   *
+   * This used to swallow every failure and return an empty map, which reads as
+   * "nothing was ever deleted". A sync then treats a deleted note as a stale
+   * one and restores it from the cloud. An unreadable record now throws, so the
+   * caller can stop instead of guessing.
+   */
   function getTombstones(key) {
+    let raw = null;
     try {
-      const tombstones = JSON.parse(localStorage.getItem(DELETED_KEY) || '{}');
-      return key ? (tombstones[key] || {}) : tombstones;
+      raw = localStorage.getItem(DELETED_KEY);
     } catch (e) {
-      return {};
+      throw new Error('tombstones_unreadable');
     }
+
+    if (raw === null || raw === undefined || raw === '') {
+      return key ? {} : {};
+    }
+
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch (e) {
+      throw new Error('tombstones_unreadable');
+    }
+
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('tombstones_unreadable');
+    }
+
+    return key ? (parsed[key] || {}) : parsed;
   }
 
   function clearTombstone(key, id) {

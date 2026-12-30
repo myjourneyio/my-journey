@@ -1438,5 +1438,6 @@
   "common.page_options": "خيارات",
   "common.export_spreadsheet": "تصدير كجدول بيانات (CSV)",
   "common.export_settings_hint": "متاح أيضًا في الإعدادات: البيانات والنسخ الاحتياطي.",
-  "tasks.page_options": "خيارات المهام"
+  "tasks.page_options": "خيارات المهام",
+  "sync.tombstones_unreadable": "توقفت المزامنة: تعذّرت قراءة سجل الملاحظات المحذوفة. ملاحظاتك لم تتغير على هذا الجهاز."
 }

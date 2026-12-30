@@ -2145,7 +2145,17 @@ window.Auth = (function() {
     updateSyncStatus('syncing');
     const replay = await processPendingOfflineQueue();
     if (replay && replay.success === false) failed = true;
-    const tombstones = window.MJStorage.getTombstones ? window.MJStorage.getTombstones() : {};
+    // Without the deleted-note record we cannot tell a deleted note from a stale
+    // one, and merging would restore notes the user deleted. Stop the sync and
+    // say so rather than merging with an empty map.
+    let tombstones;
+    try {
+      tombstones = window.MJStorage.getTombstones ? window.MJStorage.getTombstones() : {};
+    } catch (err) {
+      console.error('Sync aborted: the deleted-note record could not be read');
+      updateSyncStatus('error', 'Sync Retry Needed', 'sync.retry_needed');
+      return { success: false, cloudHasRealData, error: t('sync.tombstones_unreadable', 'Sync paused: the record of deleted notes could not be read. Your notes are unchanged on this device.'), reason: 'tombstones_unreadable' };
+    }
 
     let localChanged = false;
     for (const [localKey, table] of Object.entries(KEY_TO_TABLE)) {

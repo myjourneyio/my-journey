@@ -1438,5 +1438,6 @@
   "common.page_options": "Options",
   "common.export_spreadsheet": "Export spreadsheet (CSV)",
   "common.export_settings_hint": "Also in Settings: Data & Backup.",
-  "tasks.page_options": "Task options"
+  "tasks.page_options": "Task options",
+  "sync.tombstones_unreadable": "Sync paused: the record of deleted notes could not be read. Your notes are unchanged on this device."
 }
