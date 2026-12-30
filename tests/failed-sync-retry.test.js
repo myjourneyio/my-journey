@@ -185,3 +185,16 @@ test("a set-aside write is not revived after its record was deleted", async () =
   assert.equal(store[FAILED_KEY], undefined, "and it is cleared rather than kept forever");
   assert.equal(JSON.parse(store[QUEUE_KEY] || "[]").length, 0);
 });
+
+test("signing out takes the set-aside writes with it", () => {
+  const auth = fs.readFileSync(path.join(ROOT, "js", "auth.js"), "utf8");
+  const cleanup = auth.slice(auth.indexOf("function clearPendingSyncForAccount"));
+  const block = cleanup.slice(0, 1200);
+  assert.match(block, /OFFLINE_FAILED_KEY/, "the per-account cleanup knows about the set-aside list");
+  assert.match(block, /op\.userId === userId/, "and removes only that account's writes");
+
+  const logout = auth.slice(auth.indexOf("removeItem(OFFLINE_QUEUE_KEY)"));
+  const logoutBlock = logout.slice(0, 300);
+  assert.match(logoutBlock, /OFFLINE_FAILED_KEY/, "removing device data drops the set-aside list");
+  assert.match(logoutBlock, /OFFLINE_QUEUE_CORRUPT_KEY/, "and the quarantined copy");
+});

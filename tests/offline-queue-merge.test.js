@@ -150,3 +150,16 @@ test("another account's pending write is never merged or replaced", async () => 
   const u1 = pending.find((op) => op.userId === "u1");
   assert.equal(u1.data.title, "Groceries", "the first account's write is untouched");
 });
+
+test("merging does not hand an operation a fresh attempt budget", async () => {
+  const { Auth, queue, store } = await setup();
+  Auth.syncAdd("mj_journal", note);
+  // Simulate two failed attempts already spent on this operation.
+  const stored = queue();
+  stored[0].retryCount = 2;
+  store["mj_pending_offline_sync"] = JSON.stringify(stored);
+
+  Auth.syncUpdate("mj_journal", "n1", { title: "edited again" });
+
+  assert.equal(queue()[0].retryCount, 2, "the attempts already spent are kept");
+});

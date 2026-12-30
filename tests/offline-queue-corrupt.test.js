@@ -117,6 +117,6 @@ test("replay stops instead of rewriting a queue it could not read", () => {
   assert.match(guard, /return \{ success: false/, "and stops the replay");
 
   const cleanup = auth.slice(auth.indexOf("function clearPendingSyncForAccount"));
-  const cleanupGuard = cleanup.slice(0, 700);
+  const cleanupGuard = cleanup.slice(0, 1800);
   assert.match(cleanupGuard, /return;/, "cleanup leaves an unreadable queue untouched");
 });

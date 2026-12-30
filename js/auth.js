@@ -1292,7 +1292,11 @@ window.Auth = (function() {
         await clearAuthSession();
         setCurrentUser(null);
         appInitialized = false;
-        try { localStorage.removeItem(OFFLINE_QUEUE_KEY); } catch (e) {}
+        try {
+          localStorage.removeItem(OFFLINE_QUEUE_KEY);
+          localStorage.removeItem(OFFLINE_FAILED_KEY);
+          localStorage.removeItem(OFFLINE_QUEUE_CORRUPT_KEY);
+        } catch (e) {}
         if (window.MJStorage && typeof window.MJStorage.wipeDeviceData === 'function') {
           await window.MJStorage.wipeDeviceData();
         }
@@ -1727,7 +1731,19 @@ window.Auth = (function() {
       ? 'add'
       : incoming.action;
 
-    filtered.push(Object.assign({}, incoming, { action: nextAction, data: nextData, userId: owner || null }));
+    // A merge is not a fresh attempt: keep the budget the operation already used,
+    // or a record edited over and over could be retried forever.
+    const nextRetryCount = Math.max(
+      Number(existing && existing.retryCount) || 0,
+      Number(incoming.retryCount) || 0
+    );
+
+    filtered.push(Object.assign({}, incoming, {
+      action: nextAction,
+      data: nextData,
+      userId: owner || null,
+      retryCount: nextRetryCount
+    }));
     return filtered;
   }
 
@@ -1935,6 +1951,18 @@ window.Auth = (function() {
   }
 
   function clearPendingSyncForAccount(userId) {
+    // Writes that were set aside belong to the account that queued them too.
+    try {
+      const failed = readFailedOfflineQueue();
+      const keptFailed = userId
+        ? failed.filter(op => !(op && op.userId === userId))
+        : [];
+      if (keptFailed.length > 0) localStorage.setItem(OFFLINE_FAILED_KEY, JSON.stringify(keptFailed));
+      else localStorage.removeItem(OFFLINE_FAILED_KEY);
+    } catch (e) {
+      console.error('Pending sync cleanup could not update the set-aside list');
+    }
+
     let queue = [];
     try {
       queue = getPendingOfflineQueue();
