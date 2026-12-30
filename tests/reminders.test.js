@@ -875,3 +875,41 @@ test('Streak preference checks consecutive local entries ending yesterday once',
   assert.deepEqual(Object.keys(JSON.parse(env.localStorageData.mj_notified_reminders)),
     ['streak-protect-QA-run-2026-04-03']);
 });
+
+test('a reminder that was neither delivered nor visible stays pending for the day', async () => {
+  const env = setupTestEnv({});
+  env.sandbox.document.hidden = true;
+  if (env.sandbox.window.Notification) {
+    env.sandbox.window.Notification.permission = 'denied';
+  }
+
+  const sent = await env.Reminders.sendNotification({
+    title: 'Quiet Reminder',
+    body: 'Nothing can show this',
+    tag: 'task-quiet-2026-12-30'
+  });
+
+  const records = env.localStorageData['mj_notified_reminders']
+    ? JSON.parse(env.localStorageData['mj_notified_reminders'])
+    : {};
+  assert.equal(records['task-quiet-2026-12-30'], undefined, 'the day is not spent');
+  assert.equal(sent, true);
+});
+
+test('a reminder shown on a visible page is spent for the day', async () => {
+  const env = setupTestEnv({});
+  env.sandbox.document.hidden = false;
+  if (env.sandbox.window.Notification) {
+    env.sandbox.window.Notification.permission = 'denied';
+  }
+
+  await env.Reminders.sendNotification({
+    title: 'Visible Reminder',
+    body: 'Shown in the app',
+    tag: 'task-visible-2026-12-30'
+  });
+
+  const records = JSON.parse(env.localStorageData['mj_notified_reminders']);
+  assert.ok(records['task-visible-2026-12-30'], 'the reminder is recorded as shown');
+  assert.ok(env.toasts.some(t => String(t.msg).indexOf('Visible Reminder') !== -1));
+});
