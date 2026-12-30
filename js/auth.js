@@ -1792,6 +1792,17 @@ window.Auth = (function() {
     }
     if (queue.length === 0) return;
 
+    // A queued write must not go out without the deleted-note record either: the merge
+    // that follows will refuse to run, and the replay alone can restore a deleted note.
+    if (window.MJStorage && typeof window.MJStorage.getTombstones === 'function') {
+      try {
+        window.MJStorage.getTombstones();
+      } catch (err) {
+        console.error('Offline queue replay skipped: the deleted-note record could not be read');
+        return { success: false, reason: 'tombstones_unreadable' };
+      }
+    }
+
     const client = getSupabaseClient();
     if (!client) return;
     const ownerId = currentUser.id;

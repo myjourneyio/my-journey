@@ -121,6 +121,19 @@ test("replay stops instead of rewriting a queue it could not read", () => {
   assert.match(cleanupGuard, /return;/, "cleanup leaves an unreadable queue untouched");
 });
 
+test('replay also stops when the deleted-note record cannot be read', () => {
+  const auth = fs.readFileSync(path.join(__dirname, '..', 'js', 'auth.js'), 'utf8');
+  const replayStart = auth.indexOf('async function processPendingOfflineQueue()');
+  assert.ok(replayStart !== -1);
+  const nextFn = auth.indexOf('\n  function ', replayStart);
+  const replay = auth.slice(replayStart, nextFn === -1 ? auth.length : nextFn);
+  assert.match(replay, /getTombstones/, 'the replay checks the deleted-note record');
+  assert.match(replay, /tombstones_unreadable/, 'and stops with its own reason');
+  const guardAt = replay.indexOf('getTombstones');
+  const writeAt = replay.indexOf('client.from');
+  assert.ok(guardAt !== -1 && writeAt !== -1 && guardAt < writeAt, 'the check comes before any write');
+});
+
 test('an unreadable queue is not reported as nothing pending', async () => {
   const { Auth } = await setup({ [QUEUE_KEY]: corrupt });
   assert.equal(Auth.hasUnreadablePendingQueue(), true, 'the caller can tell it could not be read');
