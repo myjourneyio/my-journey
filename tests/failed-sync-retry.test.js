@@ -198,3 +198,17 @@ test("signing out takes the set-aside writes with it", () => {
   assert.match(logoutBlock, /OFFLINE_FAILED_KEY/, "removing device data drops the set-aside list");
   assert.match(logoutBlock, /OFFLINE_QUEUE_CORRUPT_KEY/, "and the quarantined copy");
 });
+
+test("a sync tells Settings to re-check, even when the status widgets are absent", () => {
+  const auth = fs.readFileSync(path.join(ROOT, "js", "auth.js"), "utf8");
+  const start = auth.indexOf("function updateSyncStatus(state, message, customTextKey)");
+  assert.ok(start > -1);
+  const body = auth.slice(start, start + 1400);
+  const dispatchAt = body.indexOf("myjourney:sync-status");
+  const earlyReturnAt = body.indexOf("if (!indicator || !dot || !text) return;");
+  assert.ok(dispatchAt > -1, "the status change is announced");
+  assert.ok(earlyReturnAt > -1 && dispatchAt < earlyReturnAt, "and announced before the early return");
+
+  const settings = fs.readFileSync(path.join(ROOT, "js", "settings", "account.js"), "utf8");
+  assert.match(settings, /addEventListener\('myjourney:sync-status', refreshFailedSyncRow\)/);
+});

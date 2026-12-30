@@ -2036,6 +2036,15 @@ window.Auth = (function() {
     lastSyncStatusTextKey = resolvedTextKey;
     lastSyncStatusCustomMessage = (message && !resolvedTextKey) ? message : null;
 
+    // Anything that mirrors sync state (the pending-changes row in Settings, for
+    // one) hears about every change, including the ones that happen while the
+    // status widgets are not on screen.
+    try {
+      if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+        window.dispatchEvent(new CustomEvent('myjourney:sync-status', { detail: { state: resolvedState } }));
+      }
+    } catch (e) {}
+
     const indicator = document.getElementById('sync-status-indicator');
     const dot = document.getElementById('sync-status-dot');
     const text = document.getElementById('sync-status-text');

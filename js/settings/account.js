@@ -141,6 +141,11 @@ window.SettingsAccount = (function() {
   }
 
   function setupEventListeners() {
+    // A write can be set aside during any sync, not only while Settings is open.
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('myjourney:sync-status', refreshFailedSyncRow);
+    }
+
     const retryFailedBtn = document.getElementById('btn-retry-failed-sync');
     if (retryFailedBtn) {
       retryFailedBtn.addEventListener('click', retryFailedSync);
