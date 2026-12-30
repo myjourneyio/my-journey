@@ -3295,7 +3295,13 @@ window.BrainDump = (function() {
             openNewThoughtModal(draft.type === 'checklist' ? 'checklist' : 'note', draft.folder || undefined);
           } else if (draft.id && window.MJStorage && window.MJStorage.getItem('mj_braindump', draft.id)) {
             const stored = window.MJStorage.getItem('mj_braindump', draft.id);
-            if (stored && (stored.title || '') === (draft.title || '').trim() && (stored.text || '') === (draft.text || '')) return;
+            // A checklist edit usually leaves the title and text alone, so the rows
+            // have to be part of "is this draft already saved".
+            const sameRows = draft.type === 'checklist' && Array.isArray(draft.items)
+              ? JSON.stringify((stored && Array.isArray(stored.items) ? stored.items : []).map(it => [it.id, it.text || '', !!it.completed]))
+                === JSON.stringify(draft.items.map(it => [it.id, it.text || '', !!it.completed]))
+              : true;
+            if (stored && sameRows && (stored.title || '') === (draft.title || '').trim() && (stored.text || '') === (draft.text || '')) return;
             // Reopen the existing note with the draft's checklist rows, not the stored
             // ones: the editor renders an existing checklist from the record it opens.
             const restoredItems = draft.type === 'checklist' && Array.isArray(draft.items) && draft.items.length
@@ -6394,6 +6400,7 @@ window.BrainDump = (function() {
     render,
     openThoughtModal,
     reopenAfterFailedWrite,
+    _openedModalSnapshot: () => openedModalSnapshot,
     openNewThoughtModal,
     renderModalChecklist,
     openForm,
