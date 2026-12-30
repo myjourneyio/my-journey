@@ -972,3 +972,77 @@ test('a reminder with no toast host on a visible page is not spent for the day',
     : {};
   assert.equal(records['task-nowhere-2026-12-30'], undefined, 'the day is not spent');
 });
+
+test('a tab that cannot claim the reminder leaves it to the tab that has it', async () => {
+  const lockNames = [];
+  const env = setupTestEnv({
+    navigator: {
+      serviceWorker: { ready: Promise.resolve({ showNotification: async () => {} }), addEventListener: () => {} },
+      // Another tab holds the claim for this tag.
+      locks: {
+        request: async (name, _options, callback) => {
+          lockNames.push(name);
+          return callback(null);
+        }
+      }
+    }
+  });
+  env.sandbox.document.hidden = false;
+
+  const sent = await env.Reminders.sendNotification({
+    title: 'Shared Reminder',
+    body: 'Only one tab should show this',
+    tag: 'task-shared-2026-12-30'
+  });
+
+  assert.equal(sent, false, 'this tab did not deliver');
+  assert.ok(lockNames.includes('mj-reminder:task-shared-2026-12-30'), 'the claim is per reminder tag');
+  assert.ok(!env.toasts.some(t => String(t.msg).indexOf('Shared Reminder') !== -1), 'no toast from this tab');
+});
+
+test('the tab that claims the reminder delivers it once', async () => {
+  let requests = 0;
+  const env = setupTestEnv({
+    navigator: {
+      serviceWorker: { ready: Promise.resolve({ showNotification: async () => {} }), addEventListener: () => {} },
+      locks: {
+        request: async (name, _options, callback) => {
+          requests++;
+          return callback({ name });
+        }
+      }
+    }
+  });
+  env.sandbox.document.hidden = false;
+
+  const first = await env.Reminders.sendNotification({
+    title: 'Claimed Reminder',
+    body: 'This tab shows it',
+    tag: 'task-claimed-2026-12-30'
+  });
+  const second = await env.Reminders.sendNotification({
+    title: 'Claimed Reminder',
+    body: 'This tab shows it',
+    tag: 'task-claimed-2026-12-30'
+  });
+
+  assert.equal(first, true);
+  assert.equal(second, false, 'the second call in the same tab is suppressed by the record');
+  assert.equal(requests, 2, 'each call goes through the claim');
+  const shown = env.toasts.filter(t => String(t.msg).indexOf('Claimed Reminder') !== -1);
+  assert.equal(shown.length, 1, 'the reminder is shown once');
+});
+
+test('without the lock API a reminder still goes out', async () => {
+  const env = setupTestEnv({ navigator: { serviceWorker: { ready: Promise.resolve({ showNotification: async () => {} }), addEventListener: () => {} } } });
+  env.sandbox.document.hidden = false;
+
+  const sent = await env.Reminders.sendNotification({
+    title: 'Plain Reminder',
+    body: 'No lock API here',
+    tag: 'task-plain-2026-12-30'
+  });
+
+  assert.equal(sent, true);
+  assert.ok(env.toasts.some(t => String(t.msg).indexOf('Plain Reminder') !== -1));
+});

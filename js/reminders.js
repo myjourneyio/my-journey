@@ -192,7 +192,30 @@ window.Reminders = (function() {
     return id === 0 ? 1 : id;
   }
 
-  async function sendNotification({ title, body, tag, section, sound = true, force = false }) {
+  // Two tabs run the same reminder checks on the same schedule. A reminder is
+  // delivered by one of them only: the Web Locks API gives a cross-tab claim on
+  // the tag, and a tab that cannot take the claim leaves the reminder to the tab
+  // that holds it. Without the API this falls back to the previous behaviour.
+  async function withReminderLock(tag, fn) {
+    const locks = typeof navigator !== 'undefined' && navigator ? navigator.locks : null;
+    if (!tag || !locks || typeof locks.request !== 'function') return fn();
+    try {
+      return await locks.request(`mj-reminder:${tag}`, { ifAvailable: true }, async (lock) => {
+        if (!lock) return false;
+        return fn();
+      });
+    } catch (err) {
+      console.warn('Reminder lock unavailable, delivering without it', err);
+      return fn();
+    }
+  }
+
+  async function sendNotification(options) {
+    const opts = options || {};
+    return withReminderLock(opts.tag, () => deliverNotification(opts));
+  }
+
+  async function deliverNotification({ title, body, tag, section, sound = true, force = false }) {
     if (!force && hasBeenNotifiedToday(tag)) {
       return false;
     }
