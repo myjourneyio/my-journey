@@ -63,6 +63,10 @@ window.Billing = (function() {
 
   function init() {
     setupEventListeners();
+    // Auth resolves after boot, so re-check once the session is known. The
+    // auth-changed listener below covers sign-in and session restore; this call
+    // covers a session that was already there when the app started.
+    reverifyPurchasesSilently();
   }
 
   /**
@@ -442,6 +446,87 @@ window.Billing = (function() {
     }
   }
 
+  /**
+   * Re-checks Play once per session, without a toast.
+   *
+   * A purchase made while offline, or a verification call that failed after the
+   * payment went through, leaves the token unbound. The RTDN webhook
+   * acknowledges unknown tokens and never retries them, and there is no
+   * reconciliation job, so without this the user pays and stays on the free
+   * plan until they find "Restore purchases".
+   */
+  let silentReverifyDone = false;
+  let silentReverifyInFlight = null;
+
+  function reverifyPurchasesSilently() {
+    if (silentReverifyInFlight) return silentReverifyInFlight;
+    if (silentReverifyDone) return Promise.resolve(false);
+
+    let retryLater = false;
+    const run = (async () => {
+      try {
+        if (!isNativeBillingSupported()) return false;
+        if (typeof navigator !== 'undefined' && navigator && navigator.onLine === false) {
+          retryLater = true;
+          return false;
+        }
+        const session = await getAuthSession();
+        if (!session || !session.user || !session.access_token) {
+          retryLater = true;
+          return false;
+        }
+
+        const state = (window.Entitlements && typeof window.Entitlements.getState === 'function')
+          ? window.Entitlements.getState()
+          : null;
+        if (state && state.plan === 'plus' && state.status === 'active') return false;
+
+        const plugin = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.GooglePlayBilling;
+        if (!plugin || typeof plugin.queryPurchases !== 'function') return false;
+
+        const result = await plugin.queryPurchases();
+        const purchases = Array.isArray(result && result.purchases) ? result.purchases : [];
+        const activePurchase = purchases.find((p) =>
+          p && ALLOWED_PRODUCTS.has(p.productId) && p.purchaseToken && p.state !== 'pending'
+        );
+        if (!activePurchase) return false;
+
+        const product = PRODUCTS[activePurchase.productId];
+        await verifyPurchaseWithBackend(
+          activePurchase.purchaseToken,
+          activePurchase.productId,
+          product ? product.basePlanId : null,
+          activePurchase.orderId,
+          session.access_token
+        );
+
+        // The server is the authority: read the entitlement back, do not grant
+        // Plus from the Play payload.
+        if (window.Entitlements && typeof window.Entitlements.refresh === 'function') {
+          await window.Entitlements.refresh();
+        }
+        return true;
+      } catch (err) {
+        // Silent by design, and the token is never logged: Play and server
+        // errors can echo it.
+        console.warn('Silent purchase re-verify did not complete');
+        return false;
+      } finally {
+        silentReverifyDone = !retryLater;
+      }
+    })();
+
+    silentReverifyInFlight = run;
+    run.finally(() => { silentReverifyInFlight = null; });
+    return run;
+  }
+
+  // Registered at load so a sign-in that happens before Billing.init still
+  // triggers the check.
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('myjourney:auth-changed', () => { reverifyPurchasesSilently(); });
+  }
+
   function refreshPlanPane() {
     if (window.Settings && typeof window.Settings.updatePlanDisplay === 'function') {
       window.Settings.updatePlanDisplay();
@@ -690,6 +775,7 @@ window.Billing = (function() {
     isNativeBillingSupported,
     purchase,
     restorePurchases,
+    reverifyPurchasesSilently,
     refreshStorePrices,
     openPaywall,
     closePaywall
