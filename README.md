@@ -462,7 +462,7 @@ Managed by `js/backup.js` (65 KB). The Data & Backup settings pane provides:
 ## Native Android Build (Capacitor)
 
 ### Configuration
-- **App ID**: `com.myjourney.app`
+- **App ID**: `com.mjourny.app`
 - **App Name**: My Journey
 - **Web Dir**: `www/` (build output)
 - **Android Scheme**: `https`

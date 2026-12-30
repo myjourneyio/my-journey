@@ -17,7 +17,8 @@ const CORS_HEADERS = {
 
 // Known valid subscription product IDs
 const ALLOWED_PRODUCTS = new Set(["plus_monthly", "plus_annual"]);
-const DEFAULT_PACKAGE_NAME = "com.myjourney.app";
+// Must match the Android applicationId: Play answers about that package only.
+const DEFAULT_PACKAGE_NAME = "com.mjourny.app";
 
 interface VerifyRequestBody {
   purchaseToken: string;

@@ -242,7 +242,7 @@ describe('Google Play Billing Webhook real renewal expiry and fail-closed securi
       serviceAccountJson: validSecret,
       purchaseToken: 'real_google_play_token',
       productId: 'plus_annual',
-      packageName: 'com.myjourney.app',
+      packageName: 'com.mjourny.app',
       verifyWithGooglePlay: async (params) => {
         apiCalled = true;
         assert.equal(params.productId, 'plus_annual');

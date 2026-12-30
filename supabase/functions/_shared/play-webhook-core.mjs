@@ -2,7 +2,9 @@ import { evaluatePlayVerificationPlan, getGoogleOAuthToken } from "./billing-sec
 
 const PLAY_API_BASE = "https://androidpublisher.googleapis.com/androidpublisher/v3/applications";
 const DAY_MS = 24 * 60 * 60 * 1000;
-export const EXPECTED_PACKAGE_NAME = "com.myjourney.app";
+// Must match the Android applicationId, which is what Play sells and what
+// arrives in every RTDN notification.
+export const EXPECTED_PACKAGE_NAME = "com.mjourny.app";
 export const ALLOWED_PLUS_PRODUCT_IDS = new Set(["plus_monthly", "plus_annual"]);
 
 export function isExpectedPlayPackage(packageName) {
