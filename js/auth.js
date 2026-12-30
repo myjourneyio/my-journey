@@ -170,6 +170,7 @@ window.Auth = (function() {
 
   // ---- Table Mapping ----
   const OFFLINE_QUEUE_KEY = 'mj_pending_offline_sync';
+  const OFFLINE_QUEUE_CORRUPT_KEY = 'mj_pending_offline_sync_corrupt';
   const KEY_TO_TABLE = {
     mj_braindump: 'braindump',
     mj_goals: 'goals',
@@ -1532,11 +1533,42 @@ window.Auth = (function() {
   }
 
   // ---- Offline Queue & Network State Management ----
+  /**
+   * Reads the queued writes.
+   *
+   * This used to swallow every failure and return an empty list, which reads as
+   * "nothing is waiting". The next write then replaced the unreadable queue with
+   * a fresh one and everything that was pending was gone. An unreadable queue
+   * now throws, so the callers can preserve it instead of overwriting it.
+   */
   function getPendingOfflineQueue() {
+    let raw = null;
     try {
-      return JSON.parse(localStorage.getItem(OFFLINE_QUEUE_KEY) || '[]');
+      raw = localStorage.getItem(OFFLINE_QUEUE_KEY);
     } catch (e) {
-      return [];
+      throw new Error('offline_queue_unreadable');
+    }
+    if (raw === null || raw === undefined || raw === '') return [];
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch (e) {
+      throw new Error('offline_queue_unreadable');
+    }
+    if (!Array.isArray(parsed)) throw new Error('offline_queue_unreadable');
+    return parsed;
+  }
+
+  // Keeps an unreadable queue under a separate key before anything else is
+  // written, so a later write cannot erase it.
+  function quarantineOfflineQueue() {
+    try {
+      const raw = localStorage.getItem(OFFLINE_QUEUE_KEY);
+      if (raw === null || raw === undefined || raw === '') return;
+      localStorage.setItem(OFFLINE_QUEUE_CORRUPT_KEY, raw);
+      console.error('Offline queue was unreadable; the original is kept for recovery');
+    } catch (e) {
+      console.error('Offline queue was unreadable and could not be preserved');
     }
   }
 
@@ -1556,7 +1588,14 @@ window.Auth = (function() {
    */
   function queueOfflineOperation(action, localKey, id, data) {
     if (data && excludeStarter(data).length === 0) return;
-    const queue = getPendingOfflineQueue();
+    let queue;
+    try {
+      queue = getPendingOfflineQueue();
+    } catch (e) {
+      // Keep whatever was there under its own key before starting a new queue.
+      quarantineOfflineQueue();
+      queue = [];
+    }
     const owner = currentUser ? currentUser.id : null;
     const sameOperation = (op) => op.key === localKey && op.id === id &&
       (op.userId || null) === owner;
@@ -1593,7 +1632,15 @@ window.Auth = (function() {
 
   async function processPendingOfflineQueue() {
     if (!currentUser || !isDeviceOnline()) return;
-    const queue = getPendingOfflineQueue();
+    let queue;
+    try {
+      queue = getPendingOfflineQueue();
+    } catch (e) {
+      // Replaying against a queue we cannot read would write an incomplete set
+      // of changes and then rewrite the queue from it. Stop instead.
+      console.error('Offline queue replay skipped: the queue could not be read');
+      return { success: false, reason: 'offline_queue_unreadable' };
+    }
     if (queue.length === 0) return;
 
     const client = getSupabaseClient();
@@ -1725,7 +1772,13 @@ window.Auth = (function() {
     }
 
     if (!currentUser || currentUser.id !== ownerId) return { success: false };
-    const latest = getPendingOfflineQueue();
+    let latest;
+    try {
+      latest = getPendingOfflineQueue();
+    } catch (e) {
+      console.error('Offline queue reconciliation skipped: the queue could not be read');
+      return { success: false, reason: 'offline_queue_unreadable' };
+    }
     if (!Array.isArray(latest) || !latest.length) return { success: !failed };
 
     const retained = new Set(remaining);
@@ -1752,10 +1805,12 @@ window.Auth = (function() {
   function clearPendingSyncForAccount(userId) {
     let queue = [];
     try {
-      const parsed = JSON.parse(localStorage.getItem(OFFLINE_QUEUE_KEY) || '[]');
-      if (Array.isArray(parsed)) queue = parsed;
+      queue = getPendingOfflineQueue();
     } catch (e) {
-      queue = [];
+      // An unreadable queue is left exactly as it is; rewriting it would delete
+      // writes we cannot see.
+      console.error('Pending sync cleanup skipped: the queue could not be read');
+      return;
     }
     const remaining = userId
       ? queue.filter(op => op && op.userId && op.userId !== userId)
