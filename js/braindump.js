@@ -3252,7 +3252,10 @@ window.BrainDump = (function() {
           const title = titleEl ? String(titleEl.value || '') : '';
           const text = type === 'note' ? getModalNoteHtml(modal) : '';
           const plain = type === 'note' ? getModalNotePlainText(modal) : '';
-          const items = type === 'checklist' ? getModalChecklistItems(modal, id, true) : null;
+          // The draft must hold what the open checklist shows, including edits to an
+          // existing checklist. Reading the "new items" list instead captured an
+          // empty set for an existing checklist and the edits were lost.
+          const items = type === 'checklist' ? modalChecklistState(modal).items : null;
           const hasBody = type === 'checklist'
             ? (Array.isArray(items) && items.some(it => it && it.text && it.text.trim()))
             : Boolean(plain && plain.trim());
@@ -3293,7 +3296,12 @@ window.BrainDump = (function() {
           } else if (draft.id && window.MJStorage && window.MJStorage.getItem('mj_braindump', draft.id)) {
             const stored = window.MJStorage.getItem('mj_braindump', draft.id);
             if (stored && (stored.title || '') === (draft.title || '').trim() && (stored.text || '') === (draft.text || '')) return;
-            openThoughtModal(draft.id);
+            // Reopen the existing note with the draft's checklist rows, not the stored
+            // ones: the editor renders an existing checklist from the record it opens.
+            const restoredItems = draft.type === 'checklist' && Array.isArray(draft.items) && draft.items.length
+              ? draft.items
+              : null;
+            openThoughtModal(draft.id, restoredItems ? { ...stored, items: restoredItems } : undefined);
           } else {
             return;
           }
@@ -3301,9 +3309,13 @@ window.BrainDump = (function() {
           if (!modal) return;
           const titleEl = modal.querySelector('#view-braindump-title');
           if (titleEl) titleEl.value = draft.title || '';
-          if (draft.type === 'checklist' && Array.isArray(draft.items)) {
+          if (draft.type === 'checklist' && Array.isArray(draft.items) && draft.isNew) {
             modalNewChecklistItems = draft.items;
-            renderModalChecklist(draft.isNew ? '' : draft.id);
+            renderModalChecklist('');
+          } else if (draft.type === 'checklist' && Array.isArray(draft.items) && !draft.isNew) {
+            // Already rendered from the draft by the open above; keep the row list in
+            // the same place the rest of the checklist code reads it.
+            renderModalChecklist(draft.id);
           } else if (window.modalQuillInstance && window.modalQuillInstance.clipboard) {
             window.modalQuillInstance.clipboard.dangerouslyPasteHTML(window.sanitizeHTML ? window.sanitizeHTML(draft.text || '') : (draft.text || ''), 'silent');
           } else {
