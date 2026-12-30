@@ -1247,14 +1247,36 @@ window.Backup = (function() {
       }
       applyAllowedSettings(snapshot.keys, snapshot.keys);
 
-      // Clear snapshot once restored
-      localStorage.removeItem(SNAPSHOT_KEY);
+      const finish = () => {
+        // Clear snapshot once restored
+        localStorage.removeItem(SNAPSHOT_KEY);
+        if (window.App && window.App.showToast) {
+          window.App.showToast(t('backup.snapshot_reverted', 'Workspace reverted to snapshot state'), 'success');
+        }
+        refreshActiveSection();
+      };
+      const keepSnapshotAndReport = () => {
+        // The snapshot is the only way back, so it is kept until the restore has
+        // actually landed. A refused write means it did not.
+        if (window.App && window.App.showToast) {
+          window.App.showToast(t('storage.write_failed_banner'), 'error');
+        }
+        refreshActiveSection();
+      };
 
-      if (window.App && window.App.showToast) {
-        window.App.showToast(t('backup.snapshot_reverted', 'Workspace reverted to snapshot state'), 'success');
+      const state = window.MJStorage && typeof window.MJStorage.writeState === 'function'
+        ? window.MJStorage.writeState() : null;
+      if (state && state.failing) {
+        keepSnapshotAndReport();
+        return false;
       }
-
-      refreshActiveSection();
+      const pending = window.MJStorage && typeof window.MJStorage.pendingWrite === 'function'
+        ? window.MJStorage.pendingWrite() : null;
+      if (pending && typeof pending.then === 'function') {
+        pending.then(ok => { if (ok) finish(); else keepSnapshotAndReport(); });
+        return true;
+      }
+      finish();
       return true;
     } catch (e) {
       console.error('Error restoring safety snapshot:', e);

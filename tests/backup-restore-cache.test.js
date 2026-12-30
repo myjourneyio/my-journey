@@ -1193,3 +1193,46 @@ test('Zero emojis across storage.js, backup.js, and backup-restore-cache.test.js
     assert.equal(emojiRegex.test(content), false, `${rel} must contain zero emojis`);
   }
 });
+
+test('a refused restore keeps the safety snapshot and reports it', () => {
+  const { Backup, localStorage } = setupTestEnvironment();
+  const toasts = [];
+  global.window.App.showToast = (m, kind) => toasts.push({ m, kind });
+
+  localStorage.setItem('mj_pre_restore_snapshot', JSON.stringify({
+    keys: { mj_braindump: [{ id: 'n1', title: 'Only copy', content: 'text' }] }
+  }));
+
+  const realState = global.window.MJStorage.writeState;
+  const realPending = global.window.MJStorage.pendingWrite;
+  global.window.MJStorage.writeState = () => ({ failing: true, quota: false, count: 1 });
+  global.window.MJStorage.pendingWrite = () => null;
+  let ok;
+  try {
+    ok = Backup.restoreSafetySnapshot();
+  } finally {
+    global.window.MJStorage.writeState = realState;
+    global.window.MJStorage.pendingWrite = realPending;
+  }
+
+  assert.equal(ok, false, 'the restore is reported as not done');
+  assert.ok(localStorage.getItem('mj_pre_restore_snapshot'), 'the safety snapshot is kept');
+  assert.ok(toasts.some(t => t.kind === 'error'), 'the failure is reported');
+  assert.ok(!toasts.some(t => t.kind === 'success'), 'no reverted message');
+});
+
+test('a restore that lands clears the snapshot and says so', () => {
+  const { Backup, localStorage } = setupTestEnvironment();
+  const toasts = [];
+  global.window.App.showToast = (m, kind) => toasts.push({ m, kind });
+
+  localStorage.setItem('mj_pre_restore_snapshot', JSON.stringify({
+    keys: { mj_braindump: [{ id: 'n2', title: 'Back again', content: 'text' }] }
+  }));
+
+  const ok = Backup.restoreSafetySnapshot();
+
+  assert.equal(ok, true);
+  assert.equal(localStorage.getItem('mj_pre_restore_snapshot'), null, 'the snapshot is cleared');
+  assert.ok(toasts.some(t => t.kind === 'success'));
+});
