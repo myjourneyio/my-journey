@@ -285,7 +285,11 @@ window.Entitlements = (function() {
       status = 'active';
       expiresAt = creditUntil;
     } else if (entData && entData.plan) {
-      plan = entData.plan;
+      // A Plus row with no status cannot be trusted to grant anything: the
+      // server is the authority and it always writes a status. Showing Free is
+      // the safe direction; defaulting to 'active' used to grant Plus.
+      const hasUsableStatus = Boolean(entData.status);
+      plan = entData.plan === PLANS.PLUS && !hasUsableStatus ? PLANS.FREE : entData.plan;
       status = entData.status || 'active';
       expiresAt = entData.expires_at || null;
     }
