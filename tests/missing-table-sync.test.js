@@ -15,9 +15,10 @@ const auth = fs.readFileSync(path.join(__dirname, "..", "js", "auth.js"), "utf8"
 test("a missing table is recognised as its own case", () => {
   const start = auth.indexOf("function isMissingTableError(error)");
   assert.ok(start > -1, "the helper exists");
-  const body = auth.slice(start, start + 400);
+  const body = auth.slice(start, start + 500).split("\n").filter((line) => !line.trim().startsWith("//")).join("\n");
   assert.match(body, /PGRST205/, "PostgREST's missing-table code");
-  assert.match(body, /could not find the table/i, "and the message form");
+  assert.match(body, /could not find the table/i, "and the narrow message form");
+  assert.ok(!/does not exist/i.test(body), "a missing column must not be swallowed");
 });
 
 test("a missing table is skipped without failing the run", () => {
@@ -28,6 +29,10 @@ test("a missing table is skipped without failing the run", () => {
   assert.match(skippedBranch, /skippedTables\.push/, "the table is recorded");
   assert.match(skippedBranch, /continue;/, "and skipped");
   assert.ok(!/failed = true/.test(skippedBranch), "without marking the run failed");
+});
+
+test("the run reports which collections were skipped", () => {
+  assert.match(auth, /skippedTables: skippedTables\.slice\(\)/, "the result carries them");
 });
 
 test("any other fetch error still fails the run", () => {

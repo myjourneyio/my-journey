@@ -2363,8 +2363,11 @@ window.Auth = (function() {
   // message names the missing table. Anything else is a real failure.
   function isMissingTableError(error) {
     if (!error) return false;
+    // PostgREST's own code for a table it cannot find. The message fallback is
+    // deliberately narrow: "does not exist" also covers a missing column or
+    // function, and those are real failures.
     if (error.code === 'PGRST205') return true;
-    return /could not find the table|does not exist/i.test(String(error.message || ''));
+    return /could not find the table/i.test(String(error.message || ''));
   }
 
   async function syncBidirectional(replayFailed = false) {
@@ -2503,7 +2506,9 @@ window.Auth = (function() {
       keepPendingSync = null;
     }
     updateSyncStatus('online');
-    return { success: true, cloudHasRealData };
+    // Callers can tell a full sync from a partial one; the status text is
+    // unchanged until the owner approves wording for a partial-sync state.
+    return { success: true, cloudHasRealData, skippedTables: skippedTables.slice() };
   }
 
   async function syncFromCloud() {
