@@ -1561,6 +1561,7 @@ window.Settings = (function() {
   return {
     init,
     saveSettings,
+    loadSettings,
     getSettings,
     getNoteSetting,
     getNoteSettings,
