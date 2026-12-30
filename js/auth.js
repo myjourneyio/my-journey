@@ -2359,9 +2359,18 @@ window.Auth = (function() {
   }
 
   // ---- Cloud Sync (Bidirectional with Deletion Tombstones & Last-Write-Wins) ----
+  // PostgREST says PGRST205 when the table is not in its schema cache, and the
+  // message names the missing table. Anything else is a real failure.
+  function isMissingTableError(error) {
+    if (!error) return false;
+    if (error.code === 'PGRST205') return true;
+    return /could not find the table|does not exist/i.test(String(error.message || ''));
+  }
+
   async function syncBidirectional(replayFailed = false) {
     let failed = replayFailed === true;
     let cloudHasRealData = false;
+    const skippedTables = [];
     function failure() {
       const online = isDeviceOnline();
       if (!currentUser) updateSyncStatus('local');
@@ -2409,6 +2418,14 @@ window.Auth = (function() {
         // 1. Fetch all cloud rows for this user (including soft-deleted rows)
         const { data: cloudRows, error: fetchErr } = await client.from(table).select('*').eq('user_id', currentUser.id);
         if (fetchErr) {
+          // A table the server does not have yet is not a sync failure for every
+          // other collection. It is skipped, loudly, and the run continues; any
+          // other error still fails the run.
+          if (isMissingTableError(fetchErr)) {
+            console.warn(`Cloud table ${table} does not exist yet; skipping that collection`);
+            skippedTables.push(table);
+            continue;
+          }
           failed = true;
           console.error(`Error fetching cloud data for ${table}:`, fetchErr);
           continue; // Guard: do not touch local data if network/table error
