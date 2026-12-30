@@ -230,7 +230,12 @@ window.Reminders = (function() {
     if (!delivered && !isNative && typeof window !== 'undefined' && 'Notification' in window && window.Notification && window.Notification.permission === 'granted') {
       try {
         if ('serviceWorker' in navigator && navigator.serviceWorker && navigator.serviceWorker.ready) {
-          const reg = await navigator.serviceWorker.ready;
+          // A registration that never becomes ready would hang this whole function and
+          // the in-app fallback below would never run, so the wait is bounded.
+          const reg = await Promise.race([
+            navigator.serviceWorker.ready,
+            new Promise((resolve) => setTimeout(() => resolve(null), 2000))
+          ]);
           if (reg && typeof reg.showNotification === 'function') {
             await reg.showNotification(title, {
               body,

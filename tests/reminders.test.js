@@ -913,3 +913,25 @@ test('a reminder shown on a visible page is spent for the day', async () => {
   assert.ok(records['task-visible-2026-12-30'], 'the reminder is recorded as shown');
   assert.ok(env.toasts.some(t => String(t.msg).indexOf('Visible Reminder') !== -1));
 });
+
+test('a service worker that never becomes ready still lets the reminder show in the app', async () => {
+  class MockNotification {
+    static permission = 'granted';
+    constructor(title, opts) { this.title = title; this.opts = opts; }
+  }
+  const env = setupTestEnv({
+    Notification: MockNotification,
+    // ready never resolves: the old code waited forever and the fallback never ran.
+    navigator: { serviceWorker: { ready: new Promise(() => {}), addEventListener: () => {} } }
+  });
+  env.sandbox.document.hidden = false;
+
+  const sent = await env.Reminders.sendNotification({
+    title: 'Stuck Worker',
+    body: 'Still shows up',
+    tag: 'task-stuck-2026-12-30'
+  });
+
+  assert.equal(sent, true);
+  assert.ok(env.toasts.some(t => String(t.msg).indexOf('Stuck Worker') !== -1), 'the in-app fallback ran');
+});
