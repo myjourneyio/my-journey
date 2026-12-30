@@ -1709,6 +1709,9 @@ window.Auth = (function() {
     if (!client) return;
     const ownerId = currentUser.id;
     let failed = false;
+    // Writes that give up during this replay are set aside; the user hears about
+    // it once, here, because the Settings row is only seen by people who go there.
+    const setAsideBefore = getFailedSyncCount();
     // Capture full revisions before replay mutates retryCount.
     const revisions = new Map();
     for (const op of queue) {
@@ -1841,6 +1844,16 @@ window.Auth = (function() {
           setAsideFailedOperation(op);
         }
       }
+    }
+
+    const setAsideNow = getFailedSyncCount() - setAsideBefore;
+    if (setAsideNow > 0 && typeof window !== 'undefined' && window.App && typeof window.App.showToast === 'function') {
+      const i18n = window.I18n;
+      const translated = i18n && typeof i18n.t === 'function' ? i18n.t('settings.failed_sync_notice') : '';
+      const message = translated && translated !== 'settings.failed_sync_notice'
+        ? translated
+        : 'Some changes could not be sent. Open Settings, Data and backup, to retry them.';
+      window.App.showToast(message, 'error');
     }
 
     if (!currentUser || currentUser.id !== ownerId) return { success: false };

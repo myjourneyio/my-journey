@@ -1443,5 +1443,6 @@
   "settings.failed_sync_message": "{count} changes have not reached your account. They are still on this device.",
   "settings.failed_sync_retry": "Retry",
   "settings.failed_sync_done": "Everything is synced now.",
-  "settings.failed_sync_still": "Still could not send. Your changes are still on this device."
+  "settings.failed_sync_still": "Still could not send. Your changes are still on this device.",
+  "settings.failed_sync_notice": "Some changes could not be sent. Open Settings, Data and backup, to retry them."
 }

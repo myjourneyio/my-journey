@@ -29,7 +29,7 @@ function loose() {
   });
 }
 
-async function setup(initialStore = {}) {
+async function setup(initialStore = {}, options = {}) {
   const store = Object.assign({}, initialStore);
   const log = { handler: null };
   const client = {
@@ -40,7 +40,18 @@ async function setup(initialStore = {}) {
     },
     from: () => loose(),
   };
-  const win = { SupabaseClient: { client }, addEventListener() {}, dispatchEvent() {}, navigator: { onLine: false } };
+  const toasts = [];
+  const win = { SupabaseClient: { client }, addEventListener() {}, dispatchEvent() {}, navigator: { onLine: options.online === false ? false : true } };
+  if (options.failingClient) {
+    win.SupabaseClient = { client: Object.assign({}, client, {
+      from: () => ({
+        select: () => ({ eq: () => ({ eq: () => Promise.resolve({ data: null, error: { code: "boom" } }) }), then: undefined }),
+        update: () => ({ eq: () => ({ eq: () => Promise.resolve({ data: null, error: { code: "boom" } }) }) }),
+        upsert: () => Promise.resolve({ error: { code: "boom" } }),
+      }),
+    }) };
+  }
+  win.App = { showToast: (message, level) => { toasts.push({ message, level }); } };
   const doc = {
     getElementById: () => loose(), querySelector: () => loose(), querySelectorAll: () => [],
     addEventListener() {}, createElement: () => loose(), body: loose(), documentElement: loose(), dispatchEvent() {},
@@ -62,7 +73,7 @@ async function setup(initialStore = {}) {
   await Auth.init();
   log.handler("SIGNED_IN", { user: { id: "u1", email: "me@example.com" } });
   await new Promise((r) => setTimeout(r, 50));
-  return { Auth, store };
+  return { Auth, store, toasts };
 }
 
 const op = { action: "update", key: "mj_journal", id: "j1", userId: "u1", data: { id: "j1", title: "x" }, retryCount: 3 };
@@ -75,7 +86,7 @@ test("nothing set aside means nothing to retry", async () => {
 });
 
 test("retry puts the set-aside writes back in the queue and clears the list", async () => {
-  const { Auth, store } = await setup({ [FAILED_KEY]: JSON.stringify([op]) });
+  const { Auth, store } = await setup({ [FAILED_KEY]: JSON.stringify([op]) }, { online: false });
   assert.equal(Auth.getFailedSyncCount(), 1);
 
   const result = await Auth.retryFailedSync();
@@ -93,7 +104,7 @@ test("a retry keeps writes that were already waiting", async () => {
   const { Auth, store } = await setup({
     [FAILED_KEY]: JSON.stringify([op]),
     [QUEUE_KEY]: JSON.stringify(waiting),
-  });
+  }, { online: false });
 
   await Auth.retryFailedSync();
 
@@ -129,4 +140,23 @@ test("the row is translated in both languages", () => {
     assert.ok(i18n.locales.en[key], "missing EN: " + key);
     assert.match(i18n.locales.ar[key] || "", /[\u0600-\u06FF]/, "missing AR: " + key);
   }
+});
+
+test("the user is told once when a write is set aside, and the message points at Settings", async () => {
+  const pending = [{ action: "update", key: "mj_journal", id: "j9", userId: "u1", data: { id: "j9" }, retryCount: 2 }];
+  const { Auth, store, toasts } = await setup({ [QUEUE_KEY]: JSON.stringify(pending) }, { failingClient: true });
+
+  await Auth.processPendingOfflineQueue();
+
+  assert.equal(Auth.getFailedSyncCount(), 1, "the write is set aside, not dropped");
+  const notice = toasts.find((entry) => /Settings/i.test(entry.message));
+  assert.ok(notice, "the user hears about it without opening Settings");
+  assert.equal(notice.level, "error");
+  assert.equal(JSON.parse(store[QUEUE_KEY] || "[]").length, 0, "and it is out of the retry queue");
+});
+
+test("the notice is translated in both languages", () => {
+  const i18n = require(path.join(ROOT, "js", "i18n.js"));
+  assert.match(i18n.locales.en["settings.failed_sync_notice"] || "", /Settings/);
+  assert.match(i18n.locales.ar["settings.failed_sync_notice"] || "", /[\u0600-\u06FF]/);
 });

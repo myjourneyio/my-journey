@@ -1443,5 +1443,6 @@
   "settings.failed_sync_message": "{count} تغييرات لم تصل إلى حسابك. ما زالت محفوظة على هذا الجهاز.",
   "settings.failed_sync_retry": "إعادة المحاولة",
   "settings.failed_sync_done": "تمت مزامنة كل شيء الآن.",
-  "settings.failed_sync_still": "تعذّر الإرسال مرة أخرى. تغييراتك ما زالت على هذا الجهاز."
+  "settings.failed_sync_still": "تعذّر الإرسال مرة أخرى. تغييراتك ما زالت على هذا الجهاز.",
+  "settings.failed_sync_notice": "تعذّر إرسال بعض التغييرات. افتح الإعدادات، البيانات والنسخ الاحتياطي، لإعادة المحاولة."
 }
