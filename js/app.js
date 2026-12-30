@@ -1372,15 +1372,23 @@ window.App = (function() {
     });
   }
 
+  // Whether a toast of this type would be dropped right now. Storage in a failed
+  // state already said what went wrong, so success and info messages are dropped
+  // until a later write actually lands. Callers that need to know whether their
+  // message reached the user (reminders, which spends a reminder for the day once
+  // it is shown) ask this instead of assuming the toast appeared.
+  function isToastSuppressed(type = 'info') {
+    if (type !== 'success' && type !== 'info') return false;
+    if (!window.MJStorage || typeof window.MJStorage.writeState !== 'function') return false;
+    const state = window.MJStorage.writeState();
+    return Boolean(state && state.failing);
+  }
+
   function showToast(message, type = 'info', options) {
     // Storage is in a failed state: the last write was undone and the storage layer
     // already said so. A success message here would contradict it, so it is dropped
     // until a later write actually lands.
-    if ((type === 'success' || type === 'info')
-        && window.MJStorage && typeof window.MJStorage.writeState === 'function') {
-      const state = window.MJStorage.writeState();
-      if (state && state.failing) return () => {};
-    }
+    if (isToastSuppressed(type)) return () => {};
     const pending = window.MJStorage && window.MJStorage.pendingWrite && window.MJStorage.pendingWrite();
     if (pending && (type === 'success' || type === 'info')) {
       let cancelled = false;
@@ -2029,6 +2037,7 @@ window.App = (function() {
     getInitialSection,
     refreshActive,
     showToast,
+    isToastSuppressed,
     openModal,
     closeModal,
     confirmDelete,

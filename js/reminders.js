@@ -270,17 +270,24 @@ window.Reminders = (function() {
       }
     }
 
+    // A toast is not shown when the app is dropping info messages (storage failed)
+    // or when there is no toast host at all, so neither counts as the user seeing it.
+    const toastHost = !!(window.App && typeof window.App.showToast === 'function');
+    const toastSuppressed = toastHost && typeof window.App.isToastSuppressed === 'function'
+      ? window.App.isToastSuppressed('info')
+      : false;
+    const toastWillShow = toastHost && !toastSuppressed;
+
     // 3. In-App Fallback Toast if not delivered or tab is currently focused
-    if (!delivered || !document.hidden) {
-      if (window.App && window.App.showToast) {
-        window.App.showToast(`${title}: ${body}`, 'info');
-      }
+    if ((!delivered || !document.hidden) && toastWillShow) {
+      window.App.showToast(`${title}: ${body}`, 'info');
     }
 
     // A reminder is only spent for the day once the user could actually perceive it:
-    // a system notification, or a toast on a visible page. A hidden tab with no
-    // delivery shows nothing, so it stays pending and the next check tries again.
-    const perceived = delivered || !document.hidden;
+    // a system notification, or a toast that really appeared on a visible page. A
+    // hidden tab, a dropped toast, or a missing toast host shows nothing, so the
+    // reminder stays pending and the next check tries again.
+    const perceived = delivered || (!document.hidden && toastWillShow);
     if (tag && !force && perceived) {
       markNotifiedToday(tag);
     }

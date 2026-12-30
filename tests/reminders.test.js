@@ -935,3 +935,40 @@ test('a service worker that never becomes ready still lets the reminder show in 
   assert.equal(sent, true);
   assert.ok(env.toasts.some(t => String(t.msg).indexOf('Stuck Worker') !== -1), 'the in-app fallback ran');
 });
+
+test('a reminder whose in-app toast was dropped is not spent for the day', async () => {
+  const env = setupTestEnv({});
+  env.sandbox.document.hidden = false;
+  // The app drops info toasts while storage is in a failed state.
+  env.sandbox.window.App.isToastSuppressed = () => true;
+
+  const sent = await env.Reminders.sendNotification({
+    title: 'Dropped Reminder',
+    body: 'Nothing rendered this',
+    tag: 'task-dropped-2026-12-30'
+  });
+
+  const records = env.localStorageData['mj_notified_reminders']
+    ? JSON.parse(env.localStorageData['mj_notified_reminders'])
+    : {};
+  assert.equal(records['task-dropped-2026-12-30'], undefined, 'the day is not spent');
+  assert.ok(!env.toasts.some(t => String(t.msg).indexOf('Dropped Reminder') !== -1), 'no toast was rendered');
+  assert.equal(sent, true);
+});
+
+test('a reminder with no toast host on a visible page is not spent for the day', async () => {
+  const env = setupTestEnv({});
+  env.sandbox.document.hidden = false;
+  delete env.sandbox.window.App.showToast;
+
+  await env.Reminders.sendNotification({
+    title: 'Nowhere Reminder',
+    body: 'There is no toast host',
+    tag: 'task-nowhere-2026-12-30'
+  });
+
+  const records = env.localStorageData['mj_notified_reminders']
+    ? JSON.parse(env.localStorageData['mj_notified_reminders'])
+    : {};
+  assert.equal(records['task-nowhere-2026-12-30'], undefined, 'the day is not spent');
+});
