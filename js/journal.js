@@ -541,12 +541,10 @@ window.Journal = (function() {
               if (draft.tags !== form.initial.tags) patch.tags = tags;
               if (draft.date !== form.initial.date) patch.date = date;
               if (!window.MJStorage.updateItem('mj_journal', entryId, patch)) return;
-              window.App.showToast(t('journal.entry_updated'), 'success');
           } else {
               const newItem = window.MJStorage.addItem('mj_journal', { title, date, content, mood, tags });
               if (!newItem || !newItem.id) return;
               savedId = newItem.id;
-              window.App.showToast(t('journal.entry_saved'), 'success');
           }
 
           // A refused write is undone in storage. Keep the editor and everything typed
@@ -565,6 +563,8 @@ window.Journal = (function() {
             if (saveBtn.isConnected && !saveBtn.disabled) saveBtn.disabled = false;
             return;
           }
+          // The write is confirmed at this point, so the success message is safe.
+          window.App.showToast(entryId ? t('journal.entry_updated') : t('journal.entry_saved'), 'success');
           form.saved = true;
           clearPersistedDraft();
           withTransition(() => {

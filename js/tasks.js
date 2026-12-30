@@ -517,12 +517,14 @@ window.Tasks = (function() {
       if (taskValueChanged(dueEl)) updates.dueDate = dueDate;
       if (taskValueChanged(courseEl)) updates.courseId = courseId;
       window.MJStorage.updateItem('mj_tasks', editingId, updates);
-      window.App.showToast(t('tasks.task_updated'), 'success');
     } else {
       const created = window.MJStorage.addItem('mj_tasks', { title, description, category, dueDate, priority, courseId, status: 'todo', tags: [] });
       if (created && created.id) markRecentlyAdded(created.id);
-      window.App.showToast(t('tasks.task_created'), 'success');
     }
+    // Say it saved only once the write is confirmed. A refused write is undone in
+    // storage, so the toast must not fire before the check below.
+    const announceSaved = () => window.App.showToast(
+      editingId ? t('tasks.task_updated') : t('tasks.task_created'), 'success');
 
     // A rejected write is undone in storage. Reopen the form instead of pretending it saved.
     const storageAfter = typeof window.MJStorage.writeState === 'function' ? window.MJStorage.writeState() : null;
@@ -532,7 +534,9 @@ window.Tasks = (function() {
     }
     const pendingWrite = typeof window.MJStorage.pendingWrite === 'function' ? window.MJStorage.pendingWrite() : null;
     if (pendingWrite && typeof pendingWrite.then === 'function') {
-      pendingWrite.then(function (ok) { if (!ok) reopenForm(); });
+      pendingWrite.then(function (ok) { if (!ok) reopenForm(); else announceSaved(); });
+    } else {
+      announceSaved();
     }
     const cancel = keyboardSave && container.querySelector('#cancel-task');
     const returnId = editingId && cancel && cancel._returnToTask === editingId ? editingId : null;
