@@ -81,7 +81,11 @@ function loadSecurity(settings, opts) {
   const win = {
     Settings: {
       getSecuritySettings: () => ({ ...live }),
-      commitSecuritySettings: (patch) => { Object.assign(live, patch); },
+      commitSecuritySettings: (patch) => {
+        if (o.commitError) return o.commitError;
+        Object.assign(live, patch);
+        return null;
+      },
     },
     App: { showToast: (m, kind) => toasts.push({ m, kind }) },
     addEventListener(evt, fn) { (winHandlers[evt] = winHandlers[evt] || []).push(fn); },
@@ -299,6 +303,38 @@ test("forgot PIN with successful re-auth clears the PIN and the counters", async
   assert.equal(h.els["app-lock-screen"].style.display, "none");
   assert.equal(h.els["forgot-pin-password"].value, "");
   assert.ok(h.toasts.some((t) => t.kind === "success"));
+});
+
+test("forgot PIN when the settings write fails keeps the PIN and says storage failed", async () => {
+  const auth = authStub({ id: "u1", email: "a@b.c", app_metadata: { provider: "email" } }, { success: true });
+  const h = loadSecurity(PIN_ON, { auth, commitError: new Error("QuotaExceededError") });
+  h.sec.lockApp();
+  h.sec.startForgotPin();
+  h.els["forgot-pin-password"].value = "secret-pass";
+  const res = await h.sec.submitForgotPin();
+  assert.equal(res.success, false);
+  assert.equal(res.reason, "storage");
+  assert.equal(h.getLive().pinEnabled, true, "the PIN is still stored, so it stays on");
+  assert.equal(h.els["app-lock-screen"].style.display, "flex", "the lock is not dropped");
+  assert.ok(!h.toasts.some((t) => t.kind === "success"), "no success message");
+  assert.ok(h.toasts.some((t) => t.kind === "error"), "the storage failure is reported");
+});
+
+test("a new PIN that storage refuses is not announced as saved", async () => {
+  const h = loadSecurity({ pinEnabled: false, hashedPin: "", privacyBlur: false, autoLock: "never" },
+    { commitError: new Error("QuotaExceededError") });
+  const liveSettings = { ...PIN_ON, pinEnabled: false, hashedPin: "" };
+  h.sec.setupEventListeners({
+    markSettingsDirty() {},
+    saveSettings() {},
+    getSecuritySettings: () => liveSettings,
+    commitSecurity: (patch) => h.win.Settings.commitSecuritySettings(patch),
+  });
+  h.els["security-pin-input"].value = "4321";
+  await h.els["btn-save-pin"].fire("click");
+  assert.ok(!h.toasts.some((t) => t.kind === "success"), "no passcode-saved message");
+  assert.ok(h.toasts.some((t) => t.kind === "error"), "the storage failure is reported");
+  assert.equal(h.els["security-pin-input"].value, "4321", "the typed PIN is kept so it can be retried");
 });
 
 test("forgot PIN with failed re-auth keeps the PIN and the lock", async () => {

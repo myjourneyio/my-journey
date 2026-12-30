@@ -280,6 +280,8 @@ window.Settings = (function() {
     }
   }
 
+  // Returns null when everything was stored, or the error that stopped it, so the
+  // caller can say so instead of announcing a save that did not happen.
   function saveSettings() {
     try {
       localStorage.setItem(UI_SETTINGS_KEY, JSON.stringify(uiSettings));
@@ -287,8 +289,10 @@ window.Settings = (function() {
       localStorage.setItem(NOTIFICATION_SETTINGS_KEY, JSON.stringify(notificationSettings));
       localStorage.setItem(SECURITY_SETTINGS_KEY, JSON.stringify(securitySettings));
       localStorage.setItem(ACCESSIBILITY_SETTINGS_KEY, JSON.stringify(accessibilitySettings));
+      return null;
     } catch (e) {
       console.error('Failed to save settings', e);
+      return e;
     }
   }
 
@@ -914,7 +918,16 @@ window.Settings = (function() {
     }
     cancelPendingSaveDismissal();
     readControlsIntoState();
-    saveSettings();
+    const saveError = saveSettings();
+    if (saveError) {
+      // Nothing was stored: keep the panel open, keep the button unsaved, and say what happened.
+      const quota = saveError.name === 'QuotaExceededError' || saveError.code === 22;
+      if (window.App && window.App.showToast) {
+        window.App.showToast(t(quota ? 'storage.full_save_failed' : 'storage.write_failed_banner'), 'error');
+      }
+      updateSaveStatusUI();
+      return;
+    }
 
     if (draftThemeMode && window.Theme && window.Theme.setMode) {
       window.Theme.setMode(draftThemeMode);
@@ -1507,8 +1520,12 @@ window.Settings = (function() {
 
   // Apply a change to the live security settings and mark it as saved, so a
   // later Cancel does not roll it back. Only the security key is written.
+  // Returns null when the change was stored, or the error that stopped it. On a
+  // failure the live state is put back, so the app matches what is on disk.
   function commitSecuritySettings(patch) {
-    if (!patch || typeof patch !== 'object') return;
+    if (!patch || typeof patch !== 'object') return null;
+    const before = { ...securitySettings };
+    const beforeSnapshot = savedSnapshot && savedSnapshot.security ? { ...savedSnapshot.security } : null;
     Object.assign(securitySettings, patch);
     if (savedSnapshot && savedSnapshot.security) Object.assign(savedSnapshot.security, patch);
     try {
@@ -1516,9 +1533,15 @@ window.Settings = (function() {
       localStorage.setItem(SECURITY_SETTINGS_KEY, JSON.stringify(committed));
     } catch (e) {
       console.error('Failed to save security settings', e);
+      Object.assign(securitySettings, before);
+      if (beforeSnapshot && savedSnapshot && savedSnapshot.security) Object.assign(savedSnapshot.security, beforeSnapshot);
+      syncControlsWithState();
+      recomputeDirtyState();
+      return e;
     }
     syncControlsWithState();
     recomputeDirtyState();
+    return null;
   }
 
   function getAccessibilitySetting(key) {
@@ -1537,6 +1560,7 @@ window.Settings = (function() {
 
   return {
     init,
+    saveSettings,
     getSettings,
     getNoteSetting,
     getNoteSettings,

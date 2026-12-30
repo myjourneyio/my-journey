@@ -198,7 +198,14 @@ window.SettingsSecurity = (function() {
       return result || { success: false, reason: 'invalid' };
     }
     if (window.Settings && typeof window.Settings.commitSecuritySettings === 'function') {
-      window.Settings.commitSecuritySettings({ pinEnabled: false, hashedPin: '' });
+      const commitError = window.Settings.commitSecuritySettings({ pinEnabled: false, hashedPin: '' });
+      if (commitError) {
+        // The PIN is still stored, so the lock stays and nothing is claimed.
+        if (window.App && window.App.showToast) {
+          window.App.showToast(t('storage.write_failed_banner'), 'error');
+        }
+        return { success: false, reason: 'storage' };
+      }
     }
     localStorage.removeItem('mj_pin_failed_attempts');
     localStorage.removeItem('mj_pin_lockout_until');
@@ -618,10 +625,22 @@ window.SettingsSecurity = (function() {
         }
         const hashed = await hashPin(pin);
         const current = live();
+        const previous = { hashedPin: current.hashedPin, pinEnabled: current.pinEnabled };
         current.hashedPin = hashed;
         current.pinEnabled = true;
-        if (opts.commitSecurity) commitSecurity({ hashedPin: hashed, pinEnabled: true });
-        else saveSettings();
+        const saveError = opts.commitSecurity
+          ? commitSecurity({ hashedPin: hashed, pinEnabled: true })
+          : saveSettings();
+        if (saveError) {
+          // Nothing was stored, so the PIN is not on and must not be announced.
+          current.hashedPin = previous.hashedPin;
+          current.pinEnabled = previous.pinEnabled;
+          if (pinConfigArea) pinConfigArea.style.display = previous.pinEnabled ? 'block' : 'none';
+          if (window.App && window.App.showToast) {
+            window.App.showToast(t('storage.write_failed_banner'), 'error');
+          }
+          return;
+        }
         // A PIN set after this update needs no "lock is now active" notice.
         markLockNoticeSeen();
         const authUser = window.Auth && typeof window.Auth.getUser === 'function' ? window.Auth.getUser() : null;
