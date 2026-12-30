@@ -1654,6 +1654,11 @@ window.Auth = (function() {
       if (op.userId && op.userId !== owner) { superseded.push(op); continue; }
       const deletedAt = (tombstones[op.key] || {})[op.id];
       if (deletedAt && op.action !== 'delete') { continue; }
+      // A newer write for the same record may already be waiting. Reviving this one
+      // would merge the older fields over the newer ones, so it is superseded.
+      const waiting = queue.find((q) => q && q.key === op.key && q.id === op.id &&
+        (q.userId || null) === owner);
+      if (waiting && (waiting.timestamp || 0) >= (op.timestamp || 0)) { continue; }
       queue = mergeOperationIntoQueue(queue, Object.assign({}, op, { retryCount: 0 }), owner);
       revived += 1;
     }
