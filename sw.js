@@ -1,9 +1,10 @@
-const CACHE_NAME = 'my-journey-v607';
+const CACHE_NAME = 'my-journey-v608';
 const ASSETS = [
   './',
   './index.html',
   './webview-unsupported.html',
   './privacy.html',
+  './delete-account.html',
   './privacy-ar.html',
   './manifest.json',
   './css/fonts.css',

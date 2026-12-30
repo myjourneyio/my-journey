@@ -1372,8 +1372,13 @@
                         <i data-lucide="trash-2" style="width: 13px; height: 13px;"></i>
                         <span data-i18n="settings.backup_delete_cloud_btn">Delete Cloud Copy</span>
                       </button>
+                      <button type="button" class="btn btn-secondary btn-sm" id="btn-delete-account" title="Delete your account" style="color: var(--accent-danger); border-color: rgba(239, 68, 68, 0.35); display: flex; align-items: center; gap: 5px;">
+                        <i data-lucide="user-x" style="width: 13px; height: 13px;"></i>
+                        <span data-i18n="settings.account_delete_btn">Delete account</span>
+                      </button>
                     </div>
                   </div>
+                  <div dir="auto" style="margin-top: 0.65rem; padding-top: 0.65rem; border-top: 1px solid var(--border); font-size: 0.725rem; color: var(--accent-danger);" data-i18n="settings.account_delete_explanation">Deletes your My Journey account and everything linked to it: your synced workspace, subscription state, referral links and AI usage records. The workspace saved on this device is cleared too. This cannot be undone.</div>
                   <div dir="auto" style="margin-top: 0.65rem; padding-top: 0.65rem; border-top: 1px solid var(--border); font-size: 0.725rem; color: var(--text-tertiary);" data-i18n="settings.backup_cloud_explanation">
                     Cloud sync is protected in transit (TLS) and encrypted at rest on server. For client-side zero-knowledge encryption where only you possess the private key, use an Encrypted Backup (.mjenc) below.
                   </div>
@@ -2390,6 +2395,9 @@
           </button>
           <div style="display: flex; gap: 0.5rem;">
             <button type="button" class="btn btn-secondary btn-sm" id="btn-ai-review-discard" data-initial-focus data-close-modal="modal-ai-writing-preview" data-i18n="ai.discard">Discard</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-ai-report" style="display: inline-flex; align-items: center; gap: 4px;" aria-label="Report this AI response" data-i18n-title="ai.report_response">
+              <i data-lucide="flag" style="width: 14px; height: 14px;" aria-hidden="true"></i> <span data-i18n="ai.report_response">Report</span>
+            </button>
             <button type="button" class="btn btn-secondary btn-sm" id="btn-ai-preview-append" style="display: none; align-items: center; gap: 4px;">
               <i data-lucide="plus" style="width: 14px; height: 14px;"></i> <span data-i18n="ai.append_to_note">Append to Note</span>
             </button>
@@ -2397,6 +2405,26 @@
               <i data-lucide="check" style="width: 14px; height: 14px;"></i> <span data-i18n="ai.apply">Apply</span>
             </button>
           </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Account deletion confirmation (masked password) -->
+    <div class="modal-overlay" id="modal-account-delete-confirm" role="dialog" aria-modal="true" aria-labelledby="account-delete-title" aria-hidden="true" tabindex="-1">
+      <div class="modal-content modal-sm" style="max-width: 460px; width: 94%; border-radius: var(--radius-lg); overflow: hidden; padding: 0;">
+        <div class="modal-header" style="padding: 1.25rem 1.5rem; border-bottom: 1px solid var(--border);">
+          <h2 id="account-delete-title" style="font-size: 1.05rem; margin: 0;" data-i18n="settings.account_delete_confirm_title">Delete your account</h2>
+        </div>
+        <div class="modal-body" style="padding: 1.25rem 1.5rem;">
+          <p style="margin: 0 0 0.85rem; font-size: 0.9rem; line-height: 1.55;" data-i18n="settings.account_delete_confirm_body">This removes your account and everything linked to it, and clears the notes saved on this device. It cannot be undone.</p>
+          <p style="margin: 0 0 0.85rem; font-size: 0.85rem; line-height: 1.55; color: var(--text-secondary);" data-i18n="settings.account_delete_subscription_warning">Deleting your account does not cancel your Google Play subscription. Cancel it in Google Play first, or you may keep being charged.</p>
+          <p style="margin: 0 0 0.85rem; font-size: 0.85rem; line-height: 1.55;"><a href="https://play.google.com/store/account/subscriptions" target="_blank" rel="noopener" style="color: var(--accent-primary);" data-i18n="settings.account_delete_manage_subscription">Manage subscriptions in Google Play</a></p>
+          <label for="account-delete-password" style="display:block; font-size: 0.82rem; margin-bottom: 0.4rem; color: var(--text-secondary);" data-i18n="settings.account_delete_password_label">Enter your password to confirm</label>
+          <input type="password" id="account-delete-password" autocomplete="current-password" data-i18n-placeholder="settings.account_delete_password_placeholder" placeholder="Your password" style="width: 100%; padding: 0.65rem 0.75rem; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-secondary); color: var(--text-primary); font-size: 0.95rem;">
+        </div>
+        <div class="modal-footer" style="padding: 1rem 1.5rem; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; gap: 0.5rem;">
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-account-delete-cancel" data-i18n="common.cancel">Cancel</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-account-delete-confirm" data-i18n="settings.account_delete_btn">Delete account</button>
         </div>
       </div>
     </div>

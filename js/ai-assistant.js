@@ -694,6 +694,41 @@ window.AIAssistant = (function() {
       });
     }
 
+    const btnReport = document.getElementById('btn-ai-report');
+    if (btnReport) {
+      btnReport.addEventListener('click', () => {
+        // Google Play requires a way to report offensive AI output. The report is
+        // kept on the device and handed to the developer by email; nothing is
+        // sent anywhere without the user's own mail app doing it.
+        try {
+          const entry = {
+            at: new Date().toISOString(),
+            provider: (typeof getActiveProviderId === 'function' ? getActiveProviderId() : '') || 'unknown',
+            operation: (document.getElementById('ai-preview-title') || {}).textContent || 'writing',
+          };
+          const KEY = 'mj_ai_reports';
+          const prev = JSON.parse(localStorage.getItem(KEY) || '[]');
+          prev.push(entry);
+          localStorage.setItem(KEY, JSON.stringify(prev.slice(-20)));
+          const subject = encodeURIComponent('My Journey AI response report');
+          const body = encodeURIComponent(
+            'I want to report an AI response.\n\nProvider: ' + entry.provider +
+            '\nOperation: ' + entry.operation +
+            '\nWhen: ' + entry.at +
+            '\n\nPaste the response below this line if you want us to review the text:\n'
+          );
+          window.open('mailto:sharafhazem123@gmail.com?subject=' + subject + '&body=' + body, '_blank');
+          if (window.App && window.App.showToast) {
+            window.App.showToast(window.I18n.t('ai.report_saved', 'Report ready to send. Thank you.'), 'success');
+          }
+        } catch (err) {
+          if (window.App && window.App.showToast) {
+            window.App.showToast(window.I18n.t('ai.report_failed', 'Could not prepare the report.'), 'error');
+          }
+        }
+      });
+    }
+
     const btnApply = document.getElementById('btn-ai-preview-apply');
     if (btnApply) {
       btnApply.addEventListener('click', () => applyPreview('replace'));
