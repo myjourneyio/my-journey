@@ -38,6 +38,20 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
             if (keystorePropertiesFile.exists()) {
                 signingConfig signingConfigs.release
+            } else {
+                // Without a keystore the release build still succeeds and produces an
+                // UNSIGNED bundle, which Play rejects at upload. Fail here instead, so
+                // the build never claims success for something that cannot ship.
+                gradle.taskGraph.whenReady { graph ->
+                    def packagingTasks = graph.allTasks.findAll { t ->
+                        def n = t.name.toLowerCase()
+                        n.startsWith('bundle') || n.startsWith('assemble') || n.startsWith('package')
+                    }
+                    def nonDebugPackaging = packagingTasks.any { t -> !t.name.toLowerCase().contains('debug') }
+                    if (nonDebugPackaging) {
+                        throw new GradleException("keystore.properties is missing: refusing to build an unsigned release bundle. Copy android/keystore.properties.example, fill it in, and keep it out of git.")
+                    }
+                }
             }
         }
     }

@@ -190,3 +190,23 @@ describe('Android Release Signing', () => {
     }
   });
 });
+
+describe('Release builds cannot silently produce an unsigned bundle', () => {
+  test('build.gradle fails the build when keystore.properties is missing', () => {
+    const content = fs.readFileSync(path.join(ROOT, 'android', 'app', 'build.gradle'), 'utf8');
+    assert.ok(
+      content.includes('GradleException'),
+      'a missing keystore must throw, not quietly skip signing'
+    );
+    assert.match(content, /taskGraph\.whenReady/, 'the check must run once the task graph is known');
+    assert.match(
+      content,
+      /contains\('debug'\)/,
+      'debug packaging must not be blocked by the release keystore check'
+    );
+    // The throw must live in the else branch of the keystore check, not replace it.
+    const elseIndex = content.indexOf('} else {');
+    const throwIndex = content.indexOf('GradleException');
+    assert.ok(elseIndex > -1 && throwIndex > elseIndex, 'the guard belongs in the missing-keystore branch');
+  });
+});
