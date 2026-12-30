@@ -1379,15 +1379,17 @@ window.MJStorage = (function() {
     return names;
   }
 
+  // Resolves true only when the transaction completed, so a caller can tell a real
+  // wipe from one that errored or was aborted.
   function clearIndexedDbStores(db) {
     return new Promise(resolve => {
       if (!db) {
-        resolve();
+        resolve(true);
         return;
       }
       const names = listObjectStoreNames(db);
       if (!names.length) {
-        resolve();
+        resolve(true);
         return;
       }
       try {
@@ -1396,17 +1398,17 @@ window.MJStorage = (function() {
           tx.objectStore(name).clear();
         });
         let settled = false;
-        const finish = () => {
+        const finish = (ok) => {
           if (settled) return;
           settled = true;
-          resolve();
+          resolve(ok === true);
         };
-        tx.oncomplete = finish;
-        tx.onerror = finish;
-        tx.onabort = finish;
+        tx.oncomplete = () => finish(true);
+        tx.onerror = () => finish(false);
+        tx.onabort = () => finish(false);
       } catch (e) {
         console.warn('Error clearing IndexedDB');
-        resolve();
+        resolve(false);
       }
     });
   }
@@ -1457,6 +1459,8 @@ window.MJStorage = (function() {
     emitDataChanged('*', 'wipe');
   }
 
+  // Resolves true only when the device really is clear: the IndexedDB stores were
+  // emptied and no app keys are left behind.
   async function wipeDeviceData() {
     resetMemoryCache();
     removeAppLocalStorageKeys();
@@ -1466,10 +1470,17 @@ window.MJStorage = (function() {
     if (!dbInstance) {
       try { dbInstance = await openDB(); } catch (e) {}
     }
-    await clearIndexedDbStores(dbInstance);
+    const idbCleared = await clearIndexedDbStores(dbInstance);
     resetMemoryCache();
     removeAppLocalStorageKeys();
+    let leftovers = [];
+    try {
+      leftovers = Object.keys(localStorage).filter(key => isAppStorageKey(key));
+    } catch (e) {
+      leftovers = [];
+    }
     emitDataChanged('*', 'wipe');
+    return idbCleared === true && leftovers.length === 0;
   }
 
   async function clearDatabase() {
