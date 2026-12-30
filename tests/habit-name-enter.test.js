@@ -69,3 +69,63 @@ test('Habit Name uses normal Save for plain Enter without stealing other keys', 
   assert.deepEqual(saved, [['mj_habits', { name: 'قراءة daily', color: '#F59E0B', entries: {} }]]);
   assert.deepEqual(toastKeys, ['progress.name_required', 'progress.name_required', 'progress.habit_added']);
 });
+
+test('an empty insights answer falls back instead of claiming generated insights', async () => {
+  const listeners = {};
+  const toasts = [];
+  const content = { textContent: '' };
+  const btn = {
+    id: 'btn-generate-trend-insights',
+    disabled: false,
+    dataset: {},
+    classList: { add() {}, remove() {}, contains() { return false; }, toggle() {} },
+    closest: sel => (sel === '#btn-generate-trend-insights' ? btn : null)
+  };
+  const container = {
+    addEventListener: (type, listener) => { listeners[type] = listener; },
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    classList: { add() {}, remove() {}, contains() { return true; }, toggle() {} }
+  };
+  const stubEl = () => ({
+    classList: { add() {}, remove() {}, contains() { return false; }, toggle() {} },
+    style: {}, textContent: '', value: '', disabled: false,
+    addEventListener() {}, appendChild() {}, removeChild() {},
+    querySelector: () => null, querySelectorAll: () => [], closest: () => null
+  });
+  const document = {
+    activeElement: null,
+    getElementById: id => ({ 'section-progress': container, 'progress-insights-content': content })[id] || stubEl(),
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    addEventListener() {},
+    body: { classList: { add() {}, remove() {}, contains() { return false; } } }
+  };
+  const stored = {};
+  const window = {
+    App: { showToast: (m, kind) => toasts.push({ m, kind }), openModal() {}, closeModal() {} },
+    MJStorage: {
+      getData: () => [],
+      calculateHabitStreak: () => 0,
+      addItem() {},
+      updateItem() {}
+    },
+    AIProvider: {
+      generateInsights: () => Promise.resolve(undefined),
+      generateInsightsLocal: () => 'Offline insights'
+    },
+    localStorage: { getItem: () => null, setItem: (k, v) => { stored[k] = v; }, removeItem() {} }
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../js/progress.js'), 'utf8'),
+    { window, document, localStorage: window.localStorage, console, setTimeout, clearTimeout, setInterval, clearInterval, Date, Math, JSON, parseInt, parseFloat, isNaN });
+  window.Progress.init();
+  assert.ok(listeners.click, 'the insights button is wired');
+  listeners.click({ target: btn, preventDefault() {}, stopPropagation() {} });
+  await new Promise(r => setTimeout(r, 5));
+  await new Promise(r => setTimeout(r, 20));
+
+  assert.equal(content.textContent, 'Offline insights', 'the fallback is shown');
+  assert.equal(stored.mj_progress_insights, 'Offline insights', 'the empty answer is not cached');
+  assert.ok(!toasts.some(t => t.m === 'progress.insights_generated'), 'no generated message');
+  assert.ok(toasts.some(t => /falling back|fallback/i.test(String(t.m))), 'the fallback is reported');
+});

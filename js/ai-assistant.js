@@ -409,21 +409,28 @@ window.AIAssistant = (function() {
       return;
     }
 
+    // Only a branch that actually changed text may report that the change was applied.
+    let applied = false;
     if (mode === 'append') {
       const appendStr = `\n\n---\nSummary:\n${newText}\n`;
       if (ctx.target === 'modal-quill' && ctx.instance) {
         const q = ctx.instance;
         const len = q.getLength();
         q.insertText(Math.max(0, len - 1), appendStr);
+        applied = true;
       } else if (ctx.target === 'quick-quill') {
         const q = ctx.instance;
         if (q) {
           const len = q.getLength();
           q.insertText(Math.max(0, len - 1), appendStr);
+          applied = true;
         }
       } else if (ctx.target === 'journal') {
         const ta = ctx.instance;
-        if (ta) ta.value = (ta.value ? ta.value + '\n\n' : '') + `Summary:\n${newText}`;
+        if (ta) {
+          ta.value = (ta.value ? ta.value + '\n\n' : '') + `Summary:\n${newText}`;
+          applied = true;
+        }
       }
     } else {
       // Replace mode
@@ -435,6 +442,7 @@ window.AIAssistant = (function() {
         } else {
           q.setText(newText + '\n');
         }
+        applied = true;
       } else if (ctx.target === 'quick-quill') {
         const q = ctx.instance;
         if (q) {
@@ -444,6 +452,7 @@ window.AIAssistant = (function() {
           } else {
             q.setText(newText + '\n');
           }
+          applied = true;
         }
       } else if (ctx.target === 'journal') {
         const ta = ctx.instance;
@@ -455,6 +464,7 @@ window.AIAssistant = (function() {
           } else {
             ta.value = newText;
           }
+          applied = true;
         }
       } else if (ctx.onApply) {
         if (ctx.onApply(newText) === false) {
@@ -462,9 +472,16 @@ window.AIAssistant = (function() {
           window.App.closeModal('modal-ai-writing-preview');
           return;
         }
+        applied = true;
       }
     }
 
+    if (!applied) {
+      // Nothing was changed, so nothing was applied. The review stays open so the
+      // edit is not lost, and the message says so instead of claiming success.
+      window.App.showToast(writingStatusText('ai.writing_no_changes', 'No changes to review.'), 'warning');
+      return;
+    }
     activePreview = null;
     window.App.closeModal('modal-ai-writing-preview');
     window.App.showToast(writingStatusText('ai.writing_applied', 'Changes applied successfully.'), 'success');
