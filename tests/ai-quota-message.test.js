@@ -94,3 +94,27 @@ test('without a translation the English sentence still explains what happened', 
   assert.match(String(err.message), /Monthly AI credit limit reached \(0 available\)/);
   assert.match(String(err.message), /remain completely accessible/);
 });
+
+test('a 429 that is not a spent allowance is reported as a rate limit, not as an empty month', async () => {
+  const { AIProvider, toasts } = boot();
+  global.window.I18n = undefined;
+  global.window.Entitlements = { formatResetDate: () => '1 January 2027', refresh: async () => {} };
+  global.fetch = async () => ({
+    ok: false,
+    status: 429,
+    headers: new Headers({ 'Retry-After': '30' }),
+    json: async () => ({ error: 'too_many_requests', retryAfterSeconds: 30 })
+  });
+
+  let err = null;
+  try {
+    await AIProvider.dispatchRequest('grammar', 'Some note text');
+  } catch (e) {
+    err = e;
+  }
+
+  assert.ok(err, 'the request rejects');
+  assert.equal(err.rateLimited, true, 'it is a rate limit');
+  assert.doesNotMatch(String(err.message), /credit limit reached/, 'it is not described as a spent allowance');
+  assert.ok(toasts.some((t) => /Too many requests/i.test(String(t.msg))), 'the calm rate-limit message is shown');
+});
