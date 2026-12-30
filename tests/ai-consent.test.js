@@ -420,6 +420,70 @@ describe('AI Cloud Consent and Safe Defaults', () => {
     assert.deepEqual(testEntry.tags, ['original', 'new-tag-1', 'new-tag-2']);
   });
 
+  test('clearing AI keys withdraws the account consent record before saying so', async () => {
+    const { windowMock, documentMock } = createEnvironment();
+    global.window = windowMock;
+    global.document = documentMock;
+    global.localStorage = windowMock.localStorage;
+    global.navigator = windowMock.navigator;
+
+    const toasts = [];
+    windowMock.App.showToast = (m, kind) => toasts.push({ m, kind });
+    windowMock.Auth = { getUser: () => ({ id: 'user-1' }) };
+    const updates = [];
+    windowMock.SupabaseClient = {
+      client: {
+        from: (table) => ({
+          update: (payload) => ({
+            eq: (col, val) => {
+              updates.push({ table, payload, col, val });
+              return Promise.resolve({ error: null });
+            }
+          })
+        })
+      }
+    };
+
+    delete require.cache[require.resolve('../js/ai-provider.js')];
+    require('../js/ai-provider.js');
+    windowMock.AIProvider.initUI();
+    documentMock.getElementById('btn-clear-ai-keys').click();
+    await new Promise(r => setTimeout(r, 10));
+
+    assert.equal(updates.length, 1, 'the consent row is updated');
+    assert.equal(updates[0].table, 'user_ai_settings');
+    assert.equal(updates[0].payload.cloud_consent_granted, false);
+    assert.equal(updates[0].val, 'user-1');
+    assert.ok(toasts.some(t => t.kind === 'success'), 'the cleared message is shown once it is true');
+  });
+
+  test('a failed consent revoke does not claim the tokens were cleared', async () => {
+    const { windowMock, documentMock } = createEnvironment();
+    global.window = windowMock;
+    global.document = documentMock;
+    global.localStorage = windowMock.localStorage;
+    global.navigator = windowMock.navigator;
+
+    const toasts = [];
+    windowMock.App.showToast = (m, kind) => toasts.push({ m, kind });
+    windowMock.Auth = { getUser: () => ({ id: 'user-1' }) };
+    windowMock.SupabaseClient = {
+      client: {
+        from: () => ({
+          update: () => ({ eq: () => Promise.resolve({ error: { message: 'denied' } }) })
+        })
+      }
+    };
+
+    delete require.cache[require.resolve('../js/ai-provider.js')];
+    require('../js/ai-provider.js');
+    windowMock.AIProvider.initUI();
+    documentMock.getElementById('btn-clear-ai-keys').click();
+    await new Promise(r => setTimeout(r, 10));
+
+    assert.ok(!toasts.some(t => t.kind === 'success'), 'no cleared message when the revoke failed');
+  });
+
   test('Consent dialog and preview modal exist in index.html with modal-overlay and ARIA attributes', () => {
     const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 

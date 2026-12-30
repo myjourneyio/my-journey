@@ -267,6 +267,28 @@ window.AIProvider = (function() {
     }
   }
 
+  // Clearing on the device must also withdraw the consent recorded for the account.
+  // Otherwise the next cloud request finds consent still granted and never asks again.
+  async function revokeCloudConsent() {
+    const user = window.Auth && typeof window.Auth.getUser === 'function' ? window.Auth.getUser() : null;
+    const client = window.SupabaseClient && window.SupabaseClient.client;
+    if (!user || !user.id || !client || typeof client.from !== 'function') return true;
+    try {
+      const { error } = await client
+        .from('user_ai_settings')
+        .update({ cloud_consent_granted: false, consent_timestamp: new Date().toISOString() })
+        .eq('user_id', user.id);
+      if (error) {
+        console.warn('Could not revoke cloud consent:', error);
+        return false;
+      }
+      return true;
+    } catch (e) {
+      console.warn('Could not revoke cloud consent:', e);
+      return false;
+    }
+  }
+
   function clearCredentials() {
     settings.apiKey = '';
     settings.mode = 'local';
@@ -275,9 +297,12 @@ window.AIProvider = (function() {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
     localStorage.removeItem('mj_ai_remote_consent');
     syncUIFromSettings();
-    if (window.App && window.App.showToast) {
+    const announce = (revoked) => {
+      // Only claim the consent record was cleared when it actually was.
+      if (!revoked || !window.App || !window.App.showToast) return;
       window.App.showToast('All stored AI keys and remote consent tokens cleared.', 'success');
-    }
+    };
+    revokeCloudConsent().then(announce, () => announce(false));
   }
 
   function exportPrivacyAudit() {
