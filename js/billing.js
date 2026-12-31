@@ -307,8 +307,15 @@ window.Billing = (function() {
       return;
     }
 
-    // Require an authenticated account so purchases are tied permanently to user
-    const session = await getAuthSession();
+    // Require an authenticated account so purchases are tied permanently to user.
+    // A rejected session lookup is a failed purchase, not a click that does nothing.
+    let session = null;
+    try {
+      session = await getAuthSession();
+    } catch (_err) {
+      window.App.showToast(t('billing.purchase_failed', 'Purchase could not be completed.'), 'error');
+      return;
+    }
     if (!session || !session.user) {
       window.App.showToast(t('billing.signin_required_subscribe', 'Sign in from Settings, then Sync, before subscribing. Core features stay free on this device.'), 'warning');
       return;
@@ -394,7 +401,14 @@ window.Billing = (function() {
    * Plan pane is refreshed from that state.
    */
   async function restorePurchases() {
-    const session = await getAuthSession();
+    // Same rule as purchase(): a lookup that fails has to say so.
+    let session = null;
+    try {
+      session = await getAuthSession();
+    } catch (_err) {
+      window.App.showToast(t('billing.restore_failed', 'Could not restore purchases.'), 'error');
+      return;
+    }
     if (!session || !session.user) {
       window.App.showToast(t('billing.signin_required_restore', 'Sign in from Settings, then Sync, to restore purchases. Core features stay free on this device.'), 'warning');
       return;
@@ -679,7 +693,9 @@ window.Billing = (function() {
       // Restore purchases button
       if (e.target.closest('#btn-paywall-restore') || e.target.closest('#btn-restore-purchases-settings')) {
         e.preventDefault();
-        restorePurchases();
+        restorePurchases().catch(() => {
+          if (window.App && window.App.showToast) window.App.showToast(t('billing.restore_failed', 'Could not restore purchases.'), 'error');
+        });
       }
 
       if (e.target.closest('#btn-paywall-retry-prices') || e.target.closest('#btn-plan-retry-prices')) {
@@ -690,7 +706,9 @@ window.Billing = (function() {
       // Subscribe button
       if (e.target.closest('#btn-paywall-subscribe')) {
         e.preventDefault();
-        purchase(selectedProductId);
+        purchase(selectedProductId).catch(() => {
+          if (window.App && window.App.showToast) window.App.showToast(t('billing.purchase_failed', 'Purchase could not be completed.'), 'error');
+        });
       }
     });
   }
