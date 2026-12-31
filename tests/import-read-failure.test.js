@@ -69,6 +69,7 @@ function load({ readerMode }) {
   };
   vm.createContext(sandbox);
   vm.runInContext(SOURCE, sandbox, { filename: 'js/backup.js' });
+  toasts.__window = window;
   return { Backup: window.Backup, toasts };
 }
 
@@ -91,4 +92,20 @@ test('a read that produced no text is reported', () => {
   Backup.handleFileSelected({ name: 'backup.json', size: 10 });
   assert.equal(toasts.length, 1);
   assert.equal(toasts[0].type, 'error');
+});
+
+test('a Markdown import is announced only after the write lands', async () => {
+  const { Backup, toasts } = load({ readerMode: 'ok' });
+  const storage = { pendingWrite: () => Promise.resolve(false), addItem: () => ({ id: 'x' }), getData: () => [] };
+  // The module reads MJStorage from window at call time.
+  const sandboxWindow = toasts.__window;
+  assert.ok(sandboxWindow, 'harness exposes its window');
+  sandboxWindow.MJStorage = storage;
+
+  Backup.importMarkdown({ title: 'Note', body: 'Body', frontmatter: {} }, 'braindump');
+  await new Promise((resolve) => setTimeout(resolve, 10));
+
+  assert.equal(toasts.filter((toast) => toast.type === 'success').length, 0,
+    'a refused write must not be announced as an import');
+  assert.equal(toasts.filter((toast) => toast.type === 'error').length, 1);
 });

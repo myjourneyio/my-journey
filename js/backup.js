@@ -1594,6 +1594,7 @@ window.Backup = (function() {
 
   function importMarkdown(inspected, target = 'braindump') {
     if (!inspected || !inspected.body) return false;
+    let announce = null;
 
     if (target === 'journal') {
       const importedDate = inspected.frontmatter.date;
@@ -1610,9 +1611,11 @@ window.Backup = (function() {
         tags
       });
 
-      if (window.App && window.App.showToast) {
-        window.App.showToast(t('backup.imported_journal', 'Imported journal entry: {title}', { title: title }), 'success');
-      }
+      announce = () => {
+        if (window.App && window.App.showToast) {
+          window.App.showToast(t('backup.imported_journal', 'Imported journal entry: {title}', { title: title }), 'success');
+        }
+      };
     } else {
       const title = inspected.title || t('backup.imported_note_default', 'Imported Note');
       const folder = inspected.frontmatter.folder || '';
@@ -1636,12 +1639,37 @@ window.Backup = (function() {
         tags
       });
 
-      if (window.App && window.App.showToast) {
-        window.App.showToast(t('backup.imported_note', 'Imported note: {title}', { title: title }), 'success');
-      }
+      announce = () => {
+        if (window.App && window.App.showToast) {
+          window.App.showToast(t('backup.imported_note', 'Imported note: {title}', { title: title }), 'success');
+        }
+      };
     }
 
-    refreshActiveSection(target === 'journal' ? 'journal' : null);
+    const finish = () => {
+      if (announce) announce();
+      refreshActiveSection(target === 'journal' ? 'journal' : null);
+    };
+
+    // addItem returns before the write commits and a refused write is rolled back, so
+    // the import must not be announced until the storage layer has the row.
+    const pending = window.MJStorage && typeof window.MJStorage.pendingWrite === 'function'
+      ? window.MJStorage.pendingWrite()
+      : null;
+    if (pending && typeof pending.then === 'function') {
+      pending.then((ok) => {
+        if (ok === false) {
+          if (window.App && window.App.showToast) {
+            window.App.showToast(t('backup.import_failed', 'Failed to import data'), 'error');
+          }
+          return;
+        }
+        finish();
+      }, () => {});
+      return true;
+    }
+
+    finish();
     return true;
   }
 
