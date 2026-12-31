@@ -114,6 +114,24 @@ self.addEventListener('install', event => {
   );
 });
 
+// The Settings cache purge deletes every cache, including this shell. The page asks
+// for the shell back so a later offline open still has its scripts and styles.
+self.addEventListener('message', event => {
+  const data = event.data || {};
+  if (data.type !== 'recache-shell') return;
+  const reply = ok => {
+    if (event.ports && event.ports[0]) {
+      try { event.ports[0].postMessage({ ok }); } catch (e) {}
+    }
+  };
+  event.waitUntil(
+    caches.open(CACHE_NAME)
+      .then(cache => cache.addAll(ASSETS))
+      .then(() => reply(true))
+      .catch(() => reply(false))
+  );
+});
+
 // Activate Event
 self.addEventListener('activate', event => {
   event.waitUntil(

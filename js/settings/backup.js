@@ -424,6 +424,47 @@ window.SettingsBackup = (function() {
     }
   }
 
+  // Asks the service worker to re-cache the shell after the purge. Resolves true when
+  // there is no worker to ask (nothing was cached to lose) or the worker confirmed.
+  function recacheAppShell() {
+    return new Promise(resolve => {
+      const sw = typeof navigator !== 'undefined' ? navigator.serviceWorker : null;
+      if (!sw || !sw.controller) {
+        resolve(true);
+        return;
+      }
+      let settled = false;
+      let channel = null;
+      const finish = value => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (channel) {
+          try {
+            channel.port1.onmessage = null;
+            channel.port1.close();
+          } catch (closeErr) {
+            // A port that cannot be closed is left to the page's lifetime.
+          }
+        }
+        resolve(value);
+      };
+      const timer = setTimeout(() => finish(false), 8000);
+      try {
+        channel = typeof MessageChannel === 'function' ? new MessageChannel() : null;
+        if (!channel) {
+          sw.controller.postMessage({ type: 'recache-shell' });
+          finish(true);
+          return;
+        }
+        channel.port1.onmessage = event => finish(Boolean(event.data && event.data.ok));
+        sw.controller.postMessage({ type: 'recache-shell' }, [channel.port2]);
+      } catch (err) {
+        finish(false);
+      }
+    });
+  }
+
   async function clearAppCache() {
     try {
       localStorage.removeItem('mj_search_cache');
@@ -433,6 +474,15 @@ window.SettingsBackup = (function() {
         const keys = await caches.keys();
         for (const key of keys) {
           await caches.delete(key);
+        }
+        // Deleting every cache also deletes the app shell. Ask the worker to put it
+        // back, or the next offline open gets a page with no scripts or styles.
+        const reprimed = await recacheAppShell();
+        if (!reprimed) {
+          if (window.App && window.App.showToast) {
+            window.App.showToast('Failed to clear cache', 'error');
+          }
+          return;
         }
       }
 
