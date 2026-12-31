@@ -315,8 +315,16 @@ window.Referrals = (function() {
         textarea.style.opacity = '0';
         doc.body.appendChild(textarea);
         textarea.select();
-        if (doc.execCommand) doc.execCommand('copy');
+        // execCommand reports a refused copy by returning false. Ignoring that told
+        // the inviter the link was ready when the clipboard still held old text.
+        const copied = doc.execCommand ? doc.execCommand('copy') : undefined;
         doc.body.removeChild(textarea);
+        if (copied === false) {
+          if (window.App && window.App.showToast) {
+            window.App.showToast(t('settings.invite_copy_failed_toast'), 'error');
+          }
+          return;
+        }
       }
       if (window.App && window.App.showToast) {
         window.App.showToast(t('settings.invite_copied_toast'), 'success');

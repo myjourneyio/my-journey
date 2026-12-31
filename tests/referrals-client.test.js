@@ -449,6 +449,41 @@ describe('Referrals Client Module Test Suite', () => {
     assert.ok(mockEnv.getClipboard().includes('ref=SHARECODE'));
   });
 
+  test('a refused fallback copy says so instead of claiming the link is ready', async () => {
+    Referrals.setUserReferralCode('COPYFAIL');
+    const clipboard = global.window.navigator.clipboard;
+    delete global.window.navigator.clipboard;
+    global.window.document.execCommand = () => false;
+    mockEnv.toasts.length = 0;
+    try {
+      await Referrals.copyInviteLink();
+    } finally {
+      global.window.navigator.clipboard = clipboard;
+      delete global.window.document.execCommand;
+    }
+    const messages = mockEnv.toasts.map((toast) => toast.msg);
+    assert.ok(messages.includes('settings.invite_copy_failed_toast'), 'a refused copy must be reported');
+    assert.ok(!messages.includes('settings.invite_copied_toast'), 'a refused copy must not claim success');
+    assert.equal(mockEnv.toasts.find((toast) => toast.msg === 'settings.invite_copy_failed_toast').type, 'error');
+  });
+
+  test('a fallback copy the browser accepted still confirms success', async () => {
+    Referrals.setUserReferralCode('COPYOK');
+    const clipboard = global.window.navigator.clipboard;
+    delete global.window.navigator.clipboard;
+    global.window.document.execCommand = () => true;
+    mockEnv.toasts.length = 0;
+    try {
+      await Referrals.copyInviteLink();
+    } finally {
+      global.window.navigator.clipboard = clipboard;
+      delete global.window.document.execCommand;
+    }
+    const messages = mockEnv.toasts.map((toast) => toast.msg);
+    assert.ok(messages.includes('settings.invite_copied_toast'));
+    assert.ok(!messages.includes('settings.invite_copy_failed_toast'));
+  });
+
   // ---- 8. Privacy & Zero Emojis Audits ----
   test('Referrals module contains zero emojis and never logs user data or codes', () => {
     const filePath = path.join(root, 'js', 'referrals.js');
