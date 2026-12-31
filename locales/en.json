@@ -1036,7 +1036,7 @@
   "reminders.due_today": "Due Today",
   "reminders.due_tomorrow": "Due Tomorrow ({date})",
   "reminders.notif_test_alert_title": "My Journey Alert",
-  "reminders.notif_test_alert_body": "Notifications and reminder tones are active and working reliably.",
+  "reminders.notif_test_alert_body": "Notifications are on, and this test alert was delivered.",
   "reminders.habit_logged": "Logged habit: {name}",
   "reminders.task_completed_toast": "Task marked as completed",
   "search.loading_model": "Loading semantic model: {percent}%...",
@@ -1496,5 +1496,7 @@
   "goals.milestone_numbered": "Milestone {number}",
   "goals.days_left_few": "{days} days left",
   "progress.streak_count_few": "{count}-day streak",
-  "braindump.ticked_items_count_few": "+ {count} ticked items"
+  "braindump.ticked_items_count_few": "+ {count} ticked items",
+  "reminders.notif_test_in_app_only": "This test appeared in the app only. Android did not schedule a notification, so reminders may not arrive while the app is closed.",
+  "reminders.notif_test_tone_muted": "Reminder tones are off because the sound is muted."
 }

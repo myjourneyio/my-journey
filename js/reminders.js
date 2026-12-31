@@ -222,6 +222,7 @@ window.Reminders = (function() {
 
     const settings = getSettings();
     let delivered = false;
+    let nativeDelivered = false;
 
     // 1. Try Native Capacitor LocalNotifications
     const isNative = typeof window !== 'undefined' && window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform();
@@ -244,6 +245,7 @@ window.Reminders = (function() {
           ]
         });
         delivered = true;
+        nativeDelivered = true;
       } catch (err) {
         console.warn('Capacitor LocalNotifications schedule failed', err);
       }
@@ -321,7 +323,9 @@ window.Reminders = (function() {
     }
 
     if (!checkingReminders) updateRemindersBadge();
-    return true;
+    // Callers that make a claim about system notifications need to know whether one
+    // was actually scheduled, not just whether something was shown.
+    return { shown: perceived, native: nativeDelivered };
   }
 
   // ----------------------------------------------------
@@ -734,7 +738,9 @@ window.Reminders = (function() {
         }
       }
     }
-    if (typeof window !== 'undefined' && 'Notification' in window && typeof window.Notification.requestPermission === 'function') {
+    // A native app can expose the key with no API behind it, so read it before asking it
+    // for anything: the old order threw on a property of undefined.
+    if (typeof window !== 'undefined' && window.Notification && typeof window.Notification.requestPermission === 'function') {
       try {
         const promise = window.Notification.requestPermission();
         if (promise && typeof promise.then === 'function') return await promise;
@@ -749,8 +755,8 @@ window.Reminders = (function() {
 
   async function sendTestNotification() {
     let perm = 'default';
-    if (typeof window !== 'undefined' && 'Notification' in window) {
-      perm = window.Notification.permission;
+    if (typeof window !== 'undefined' && window.Notification) {
+      perm = window.Notification.permission || 'default';
     }
     if (perm !== 'granted') {
       const res = await requestNotificationPermission();
@@ -762,14 +768,37 @@ window.Reminders = (function() {
       }
     }
 
-    await sendNotification({
+    const settings = getSettings();
+    const muted = settings.sound === 'mute';
+    const plugins = typeof window !== 'undefined' && window.Capacitor ? window.Capacitor.Plugins : null;
+    const localNotifs = plugins && plugins.LocalNotifications;
+    const nativeReady = Boolean(
+      typeof window !== 'undefined' && window.Capacitor &&
+      typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform() &&
+      localNotifs && typeof localNotifs.schedule === 'function'
+    );
+
+    // The body is chosen from what this device can actually do, and a native attempt
+    // that fails afterwards is corrected out loud instead of leaving the claim standing.
+    let body = nativeReady
+      ? t('reminders.notif_test_alert_body', 'Notifications are on, and this test alert was delivered.')
+      : t('reminders.notif_test_in_app_only', 'This test appeared in the app only. Android did not schedule a notification, so reminders may not arrive while the app is closed.');
+    if (muted) {
+      body = `${body} ${t('reminders.notif_test_tone_muted', 'Reminder tones are off because the sound is muted.')}`;
+    }
+
+    const result = await sendNotification({
       title: t('reminders.notif_test_alert_title', 'My Journey Alert'),
-      body: t('reminders.notif_test_alert_body', 'Desktop notifications and reminder tones are active and functioning reliably.'),
+      body,
       tag: `test-reminder-${Date.now()}`,
       section: 'dashboard',
       sound: true,
       force: true
     });
+
+    if (nativeReady && result && result.native === false && window.App && window.App.showToast) {
+      window.App.showToast(t('reminders.notif_test_in_app_only', 'This test appeared in the app only. Android did not schedule a notification, so reminders may not arrive while the app is closed.'), 'info');
+    }
   }
 
   async function testMobilePushReadiness() {

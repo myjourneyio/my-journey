@@ -321,7 +321,7 @@ test('sendNotification calls LocalNotifications.schedule on Capacitor native pla
     force: true
   });
 
-  assert.strictEqual(sent, true);
+  assert.strictEqual(sent.shown, true);
   assert.ok(scheduled, 'LocalNotifications.schedule should have been called');
   assert.strictEqual(scheduled.notifications.length, 1);
   assert.strictEqual(scheduled.notifications[0].title, 'Daily Habits');
@@ -352,7 +352,7 @@ test('sendNotification falls back to in-app toast if LocalNotifications.schedule
     force: true
   });
 
-  assert.strictEqual(sent, true);
+  assert.strictEqual(sent.shown, true);
   assert.ok(env.toasts.some(t => t.msg === 'Reminder Title: Reminder Body' && t.type === 'info'));
 });
 
@@ -378,7 +378,7 @@ test('sendNotification uses web Notification on desktop browsers when granted', 
     force: true
   });
 
-  assert.strictEqual(sent, true);
+  assert.strictEqual(sent.shown, true);
   assert.ok(createdNotif, 'Web Notification must be created');
   assert.strictEqual(createdNotif.title, 'Web Alert');
   assert.strictEqual(createdNotif.opts.body, 'Web Body');
@@ -411,7 +411,7 @@ test('sendNotification uses Service Worker showNotification on browsers when ava
     force: true
   });
 
-  assert.strictEqual(sent, true);
+  assert.strictEqual(sent.shown, true);
   assert.ok(swNotification, 'SW showNotification must be called');
   assert.strictEqual(swNotification.title, 'SW Alert');
   assert.strictEqual(swNotification.opts.body, 'SW Body');
@@ -893,7 +893,7 @@ test('a reminder that was neither delivered nor visible stays pending for the da
     ? JSON.parse(env.localStorageData['mj_notified_reminders'])
     : {};
   assert.equal(records['task-quiet-2026-12-30'], undefined, 'the day is not spent');
-  assert.equal(sent, true);
+  assert.equal(sent.shown, false, 'and nothing was shown to the user');
 });
 
 test('a reminder shown on a visible page is spent for the day', async () => {
@@ -932,7 +932,7 @@ test('a service worker that never becomes ready still lets the reminder show in 
     tag: 'task-stuck-2026-12-30'
   });
 
-  assert.equal(sent, true);
+  assert.equal(sent.shown, true);
   assert.ok(env.toasts.some(t => String(t.msg).indexOf('Stuck Worker') !== -1), 'the in-app fallback ran');
 });
 
@@ -953,7 +953,7 @@ test('a reminder whose in-app toast was dropped is not spent for the day', async
     : {};
   assert.equal(records['task-dropped-2026-12-30'], undefined, 'the day is not spent');
   assert.ok(!env.toasts.some(t => String(t.msg).indexOf('Dropped Reminder') !== -1), 'no toast was rendered');
-  assert.equal(sent, true);
+  assert.equal(sent.shown, false, 'and nothing was shown to the user');
 });
 
 test('a reminder with no toast host on a visible page is not spent for the day', async () => {
@@ -1026,7 +1026,7 @@ test('the tab that claims the reminder delivers it once', async () => {
     tag: 'task-claimed-2026-12-30'
   });
 
-  assert.equal(first, true);
+  assert.equal(first.shown, true);
   assert.equal(second, false, 'the second call in the same tab is suppressed by the record');
   assert.equal(requests, 2, 'each call goes through the claim');
   const shown = env.toasts.filter(t => String(t.msg).indexOf('Claimed Reminder') !== -1);
@@ -1043,6 +1043,61 @@ test('without the lock API a reminder still goes out', async () => {
     tag: 'task-plain-2026-12-30'
   });
 
-  assert.equal(sent, true);
+  assert.equal(sent.shown, true);
   assert.ok(env.toasts.some(t => String(t.msg).indexOf('Plain Reminder') !== -1));
+});
+
+test('the test notification claims delivery only when the native schedule landed', async () => {
+  const env = setupTestEnv({
+    capacitor: {
+      isNativePlatform: () => true,
+      Plugins: {
+        LocalNotifications: {
+          requestPermissions: async () => ({ display: 'granted' }),
+          schedule: async (opts) => ({ notifications: opts.notifications })
+        }
+      }
+    }
+  });
+  env.sandbox.window.Settings.getNotificationSettings = () => ({ sound: 'chime' });
+
+  await env.Reminders.sendTestNotification();
+
+  const shown = env.toasts.map(t => String(t.msg)).join('\n');
+  assert.match(shown, /Notifications are on, and this test alert was delivered\./);
+  assert.doesNotMatch(shown, /app only/);
+});
+
+test('a failed native schedule is corrected out loud instead of claiming delivery', async () => {
+  const env = setupTestEnv({
+    capacitor: {
+      isNativePlatform: () => true,
+      Plugins: {
+        LocalNotifications: {
+          requestPermissions: async () => ({ display: 'granted' }),
+          schedule: async () => { throw new Error('schedule refused'); }
+        }
+      }
+    }
+  });
+  env.sandbox.window.Settings.getNotificationSettings = () => ({ sound: 'chime' });
+
+  await env.Reminders.sendTestNotification();
+
+  const shown = env.toasts.map(t => String(t.msg)).join('\n');
+  assert.match(shown, /app only/, 'the correction names what actually happened');
+  // The device looked ready, so the first line may still claim delivery; the correction is
+  // the last thing the user reads, which is what they act on.
+  assert.ok(shown.trim().endsWith('the app is closed.'), 'the correction is the last word');
+});
+
+test('a muted sound is not claimed as working in the test notification', async () => {
+  const env = setupTestEnv({});
+  env.sandbox.window.Notification = { permission: 'granted', requestPermission: async () => 'granted' };
+  env.sandbox.window.Settings.getNotificationSettings = () => ({ sound: 'mute' });
+
+  await env.Reminders.sendTestNotification();
+
+  const shown = env.toasts.map(t => String(t.msg)).join('\n');
+  assert.match(shown, /Reminder tones are off because the sound is muted\./);
 });
