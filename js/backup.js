@@ -1892,8 +1892,20 @@ window.Backup = (function() {
     if (!file) return;
 
     const reader = new FileReader();
+    const reportUnreadable = function() {
+      if (window.App && window.App.showToast) {
+        window.App.showToast(t('backup.import_failed', 'Failed to import data'), 'error');
+      }
+    };
+    // A file the browser cannot read used to do nothing at all: the picker cleared and
+    // the user was left guessing whether the import ran.
+    reader.onerror = reportUnreadable;
     reader.onload = function(e) {
-      const content = e.target.result;
+      const content = e && e.target ? e.target.result : null;
+      if (typeof content !== 'string') {
+        reportUnreadable();
+        return;
+      }
       const inspected = inspectFile(content, file.name);
 
       if (!inspected.valid) {
@@ -1919,7 +1931,11 @@ window.Backup = (function() {
         }
       }
     };
-    reader.readAsText(file);
+    try {
+      reader.readAsText(file);
+    } catch (err) {
+      reportUnreadable();
+    }
   }
 
   let pendingEncryptedEnvelope = null;
