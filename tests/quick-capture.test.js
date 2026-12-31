@@ -2994,10 +2994,10 @@ test('Static & privacy guards: TABLE_COLUMNS, zero console/emoji, 29 i18n keys a
     assert.equal(I18n.locales.ar[key], arJson[key], `js/i18n.js AR mismatch for ${key}`);
   }
 
-  // 5. sw.js CACHE_NAME === 'my-journey-v608' + ASSETS precaching & index.html script order
+  // 5. sw.js CACHE_NAME === 'my-journey-v609' + ASSETS precaching & index.html script order
   const swSrc = readRel('sw.js');
   const cacheMatch = swSrc.match(/const\s+CACHE_NAME\s*=\s*['"]([^'"]+)['"]/);
-  assert.ok(cacheMatch && cacheMatch[1] === 'my-journey-v608', 'sw.js CACHE_NAME must be my-journey-v608');
+  assert.ok(cacheMatch && cacheMatch[1] === 'my-journey-v609', 'sw.js CACHE_NAME must be my-journey-v609');
   assert.ok(swSrc.includes("'./js/quick-parse.js'"));
   assert.ok(swSrc.includes("'./js/quick-capture.js'"));
 
