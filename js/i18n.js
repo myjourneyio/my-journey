@@ -1476,7 +1476,26 @@
     "permissions.notifications_title": "Notifications",
     "permissions.notifications_body": "Used for reminders about habits, tasks, and goal deadlines. You can change this later in Settings.",
     "permissions.allow": "Allow",
-    "permissions.not_now": "Not now"
+    "permissions.not_now": "Not now",
+    "settings.accent_title_indigo": "Journey Indigo",
+    "settings.accent_title_terracotta": "Terracotta Warm",
+    "settings.accent_title_emerald": "Forest Sage",
+    "settings.accent_title_ocean": "Ocean Blue",
+    "settings.accent_title_violet": "Lavender Dusk",
+    "settings.accent_title_rose": "Soft Rose",
+    "settings.accent_title_amber": "Golden Amber",
+    "settings.notes_view_grid_title": "Multi-column masonry sticky cards",
+    "settings.notes_view_list_title": "Full-width vertical list of notes",
+    "settings.note_color_butter_title": "Warm Butter",
+    "settings.note_color_sky_title": "Sky Blue",
+    "settings.note_color_mint_title": "Mint Green",
+    "settings.note_color_pink_title": "Soft Pink",
+    "settings.note_color_lavender_title": "Lavender Purple",
+    "settings.note_color_orange_title": "Warm Orange",
+    "settings.notif_test_title": "Send a test reminder to verify notifications",
+    "settings.notif_test_sound_title": "Test reminder sound",
+    "settings.backup_delete_cloud_title": "Delete cloud copy only",
+    "settings.account_delete_title": "Delete your account"
   };
 
   const AR = {
@@ -2945,7 +2964,26 @@
     "permissions.notifications_title": "الإشعارات",
     "permissions.notifications_body": "تُستخدم لتذكيرات العادات والمهام ومواعيد الأهداف. يمكنك تغيير ذلك لاحقا من الإعدادات.",
     "permissions.allow": "السماح",
-    "permissions.not_now": "ليس الآن"
+    "permissions.not_now": "ليس الآن",
+    "settings.accent_title_indigo": "نيلي الرحلة",
+    "settings.accent_title_terracotta": "طيني دافئ",
+    "settings.accent_title_emerald": "أخضر غابة",
+    "settings.accent_title_ocean": "أزرق محيط",
+    "settings.accent_title_violet": "بنفسجي الغروب",
+    "settings.accent_title_rose": "وردي هادئ",
+    "settings.accent_title_amber": "عنبري ذهبي",
+    "settings.notes_view_grid_title": "بطاقات ملصقة في أعمدة متعددة",
+    "settings.notes_view_list_title": "قائمة ملاحظات عمودية بعرض كامل",
+    "settings.note_color_butter_title": "أصفر زبدي دافئ",
+    "settings.note_color_sky_title": "أزرق سماوي",
+    "settings.note_color_mint_title": "أخضر نعناعي",
+    "settings.note_color_pink_title": "وردي فاتح",
+    "settings.note_color_lavender_title": "بنفسجي لافندر",
+    "settings.note_color_orange_title": "برتقالي دافئ",
+    "settings.notif_test_title": "أرسل تذكيرًا تجريبيًا للتأكد من عمل الإشعارات",
+    "settings.notif_test_sound_title": "تجربة صوت التذكير",
+    "settings.backup_delete_cloud_title": "حذف النسخة السحابية فقط",
+    "settings.account_delete_title": "حذف حسابك"
   };
 
   const locales = {
