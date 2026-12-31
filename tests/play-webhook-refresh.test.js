@@ -105,7 +105,7 @@ async function runWebhookSimulation(opts) {
   } = opts;
   const packageName = Object.prototype.hasOwnProperty.call(opts, "packageName")
     ? opts.packageName
-    : "com.myjourney.app";
+    : "com.mjourny.app";
   const serviceAccountJson = Object.prototype.hasOwnProperty.call(opts, "serviceAccountJson")
     ? opts.serviceAccountJson
     : TEST_SA_JSON;

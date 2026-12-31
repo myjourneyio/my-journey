@@ -280,7 +280,7 @@ test("normal path verifies with Google Play Developer API and grants on success"
     purchaseToken: "real_token_12345",
     orderId: "GPA.1234-5678-9012",
     productId: "plus_annual",
-    packageName: "com.myjourney.app",
+    packageName: "com.mjourny.app",
     verifyWithGooglePlay: async (params) => {
       googlePlayCalled = true;
       assert.equal(params.productId, "plus_annual");

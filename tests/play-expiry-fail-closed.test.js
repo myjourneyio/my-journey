@@ -66,7 +66,7 @@ describe("Google Play subscription expiry fail-closed verification", () => {
       async () => {
         await verifyWithGooglePlay({
           serviceAccountJson: mockServiceAccount,
-          packageName: "com.myjourney.app",
+          packageName: "com.mjourny.app",
           productId: "plus_monthly",
           purchaseToken: "valid_token_missing_expiry",
           fetchImpl: createMockFetch({ expiryTimeMillis: undefined }),
@@ -81,7 +81,7 @@ describe("Google Play subscription expiry fail-closed verification", () => {
       async () => {
         await verifyWithGooglePlay({
           serviceAccountJson: mockServiceAccount,
-          packageName: "com.myjourney.app",
+          packageName: "com.mjourny.app",
           productId: "plus_monthly",
           purchaseToken: "valid_token_null_expiry",
           fetchImpl: createMockFetch({ expiryTimeMillis: null }),
@@ -96,7 +96,7 @@ describe("Google Play subscription expiry fail-closed verification", () => {
       async () => {
         await verifyWithGooglePlay({
           serviceAccountJson: mockServiceAccount,
-          packageName: "com.myjourney.app",
+          packageName: "com.mjourny.app",
           productId: "plus_monthly",
           purchaseToken: "valid_token_empty_expiry",
           fetchImpl: createMockFetch({ expiryTimeMillis: "   " }),
@@ -120,7 +120,7 @@ describe("Google Play subscription expiry fail-closed verification", () => {
       serviceAccountJson: JSON.stringify(mockServiceAccount),
       purchaseToken: "real_token_without_expiry",
       productId: "plus_monthly",
-      packageName: "com.myjourney.app",
+      packageName: "com.mjourny.app",
       verifyWithGooglePlay: async () => ({
         orderId: null,
         startTimeMillis: null,
@@ -155,7 +155,7 @@ describe("Google Play subscription expiry fail-closed verification", () => {
       serviceAccountJson: JSON.stringify(mockServiceAccount),
       purchaseToken: "real_renewal_token_no_expiry",
       productId: "plus_monthly",
-      packageName: "com.myjourney.app",
+      packageName: "com.mjourny.app",
       verifyWithGooglePlay: async () => ({
         orderId: null,
         startTimeMillis: null,
@@ -180,7 +180,7 @@ describe("Google Play subscription expiry fail-closed verification", () => {
       async () => {
         await verifyWithGooglePlay({
           serviceAccountJson: mockServiceAccount,
-          packageName: "com.myjourney.app",
+          packageName: "com.mjourny.app",
           productId: "plus_monthly",
           purchaseToken: "valid_token_alpha_expiry",
           fetchImpl: createMockFetch({ expiryTimeMillis: "invalid-timestamp" }),
@@ -195,7 +195,7 @@ describe("Google Play subscription expiry fail-closed verification", () => {
       async () => {
         await verifyWithGooglePlay({
           serviceAccountJson: mockServiceAccount,
-          packageName: "com.myjourney.app",
+          packageName: "com.mjourny.app",
           productId: "plus_monthly",
           purchaseToken: "valid_token_boolean_expiry",
           fetchImpl: createMockFetch({ expiryTimeMillis: true }),
@@ -210,7 +210,7 @@ describe("Google Play subscription expiry fail-closed verification", () => {
       async () => {
         await verifyWithGooglePlay({
           serviceAccountJson: mockServiceAccount,
-          packageName: "com.myjourney.app",
+          packageName: "com.mjourny.app",
           productId: "plus_monthly",
           purchaseToken: "valid_token_object_expiry",
           fetchImpl: createMockFetch({ expiryTimeMillis: { time: 12345 } }),
@@ -234,7 +234,7 @@ describe("Google Play subscription expiry fail-closed verification", () => {
       serviceAccountJson: JSON.stringify(mockServiceAccount),
       purchaseToken: "token_abc",
       productId: "plus_monthly",
-      packageName: "com.myjourney.app",
+      packageName: "com.mjourny.app",
       verifyWithGooglePlay: async () => ({
         orderId: "GPA.1234",
         startTimeMillis: "1763000000000",
@@ -263,7 +263,7 @@ describe("Google Play subscription expiry fail-closed verification", () => {
       serviceAccountJson: JSON.stringify(mockServiceAccount),
       purchaseToken: "token_abc",
       productId: "plus_monthly",
-      packageName: "com.myjourney.app",
+      packageName: "com.mjourny.app",
       verifyWithGooglePlay: async () => ({
         orderId: "GPA.1234",
         startTimeMillis: "1763000000000",
@@ -289,7 +289,7 @@ describe("Google Play subscription expiry fail-closed verification", () => {
       async () => {
         await verifyWithGooglePlay({
           serviceAccountJson: mockServiceAccount,
-          packageName: "com.myjourney.app",
+          packageName: "com.mjourny.app",
           productId: "plus_monthly",
           purchaseToken: "expired_token",
           fetchImpl: createMockFetch({ expiryTimeMillis: pastExpiry }),
@@ -304,7 +304,7 @@ describe("Google Play subscription expiry fail-closed verification", () => {
       serviceAccountJson: JSON.stringify(mockServiceAccount),
       purchaseToken: "token_past",
       productId: "plus_monthly",
-      packageName: "com.myjourney.app",
+      packageName: "com.mjourny.app",
       verifyWithGooglePlay: async () => ({
         orderId: "GPA.PAST",
         startTimeMillis: "1700000000000",
@@ -329,7 +329,7 @@ describe("Google Play subscription expiry fail-closed verification", () => {
     // 1. When Google returns orderId and startTimeMillis, they are preserved
     const resultWithDetails = await verifyWithGooglePlay({
       serviceAccountJson: mockServiceAccount,
-      packageName: "com.myjourney.app",
+      packageName: "com.mjourny.app",
       productId: "plus_monthly",
       purchaseToken: "token_with_details",
       fetchImpl: createMockFetch({
@@ -349,7 +349,7 @@ describe("Google Play subscription expiry fail-closed verification", () => {
     // 2. When Google does NOT return orderId or startTimeMillis, they must be null, never invented
     const resultWithoutDetails = await verifyWithGooglePlay({
       serviceAccountJson: mockServiceAccount,
-      packageName: "com.myjourney.app",
+      packageName: "com.mjourny.app",
       productId: "plus_monthly",
       purchaseToken: "token_without_details",
       fetchImpl: createMockFetch({
@@ -374,7 +374,7 @@ describe("Google Play subscription expiry fail-closed verification", () => {
       serviceAccountJson: JSON.stringify(mockServiceAccount),
       purchaseToken: "token_verified",
       productId: "plus_monthly",
-      packageName: "com.myjourney.app",
+      packageName: "com.mjourny.app",
       verifyWithGooglePlay: async () => resultWithoutDetails,
       recordVerifiedPurchase: async (details) => {
         recordedDetails = details;
@@ -399,7 +399,7 @@ describe("Google Play subscription expiry fail-closed verification", () => {
       serviceAccountJson: JSON.stringify(mockServiceAccount),
       purchaseToken: "token_verified_renewal",
       productId: "plus_monthly",
-      packageName: "com.myjourney.app",
+      packageName: "com.mjourny.app",
       verifyWithGooglePlay: async () => resultWithDetails,
     });
 
