@@ -1595,6 +1595,42 @@ window.Backup = (function() {
     return true;
   }
 
+  /**
+   * A due date the app cannot read is worse than no due date: the calendar skips a
+   * value it cannot parse, and the task list compares the raw string against today,
+   * so "12/31/2027" sorted before "2026-..." and the task was overdue a year early.
+   * Imported dates are normalised to the app's own YYYY-MM-DD form, and a value
+   * that cannot be read is dropped instead of being stored as a false due date.
+   */
+  function isValidCivilDate(year, month, day) {
+    if (!(year >= 1000 && year <= 9999) || !(month >= 1 && month <= 12) || !(day >= 1 && day <= 31)) return false;
+    const check = new Date(year, month - 1, day);
+    return check.getFullYear() === year && check.getMonth() === month - 1 && check.getDate() === day;
+  }
+
+  function normalizeImportedDate(value) {
+    const raw = String(value == null ? '' : value).trim();
+    if (!raw) return '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+      return isValidCivilDate(Number(raw.slice(0, 4)), Number(raw.slice(5, 7)), Number(raw.slice(8, 10))) ? raw : '';
+    }
+    const parts = /^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/.exec(raw);
+    if (parts) {
+      const month = Number(parts[1]);
+      const day = Number(parts[2]);
+      const year = Number(parts[3]);
+      if (isValidCivilDate(year, month, day)) {
+        return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      }
+    }
+    const parsed = Date.parse(raw);
+    if (!isNaN(parsed)) {
+      const d = new Date(parsed);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+    return '';
+  }
+
   function importTasksFromCSV(csvText) {
     const rows = parseCSV(csvText);
     if (rows.length < 2) return 0;
@@ -1627,7 +1663,7 @@ window.Backup = (function() {
       let priority = priorityIdx !== -1 ? (row[priorityIdx] || 'medium').trim().toLowerCase() : 'medium';
       if (!['low', 'medium', 'high'].includes(priority)) priority = 'medium';
 
-      const dueDate = dueIdx !== -1 ? (row[dueIdx] || '').trim() : '';
+      const dueDate = normalizeImportedDate(dueIdx !== -1 ? row[dueIdx] : '');
       const category = catIdx !== -1 ? (row[catIdx] || '').trim() : '';
 
       const created = window.MJStorage.addItem('mj_tasks', {
@@ -2107,6 +2143,7 @@ window.Backup = (function() {
     restoreSafetySnapshot,
     importMarkdown,
     importTasksFromCSV,
+    normalizeImportedDate,
     handleFileSelected,
     discardMarkdownImport,
     discardRestoreInspection,
