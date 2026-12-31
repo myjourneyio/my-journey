@@ -1094,8 +1094,6 @@ window.QuickCapture = (function() {
     capture.onCreated = null;
     if (onCreated) onCreated();
 
-    resetContextAfterSave(ctx);
-
     const storageAfter = typeof window !== 'undefined' && window.MJStorage &&
       typeof window.MJStorage.writeState === 'function' ? window.MJStorage.writeState() : null;
     if (storageBefore && storageAfter && storageAfter.count > storageBefore.count) {
@@ -1104,6 +1102,35 @@ window.QuickCapture = (function() {
       return false;
     }
 
+    // Everything below clears the sheet and announces the save, so it waits for the
+    // write to land: a refused write used to leave the user with an empty composer and
+    // no way back to what they had typed once they started the next item.
+    const finishCapture = () => {
+      if (createdId && failedCaptureIds[savedKind] === createdId) delete failedCaptureIds[savedKind];
+      resetContextAfterSave(ctx);
+      announceCapture(ctx, savedKind, savedCategory, createdId, payload);
+    };
+
+    if (typeof window !== 'undefined' && window.MJStorage && typeof window.MJStorage.pendingWrite === 'function') {
+      const pending = window.MJStorage.pendingWrite();
+      if (pending && typeof pending.then === 'function') {
+        pending.then((ok) => {
+          if (ok) {
+            finishCapture();
+            return;
+          }
+          // The draft stays exactly as typed, and the retry reuses the failed id.
+          if (createdId) failedCaptureIds[savedKind] = createdId;
+        }, () => {});
+        return true;
+      }
+    }
+
+    finishCapture();
+    return true;
+  }
+
+  function announceCapture(ctx, savedKind, savedCategory, createdId, payload) {
     if (!ctx.isSheet) {
       inlinePersist[savedKind].expanded = true;
       inlinePersist[savedKind].category = savedCategory;
@@ -1146,23 +1173,6 @@ window.QuickCapture = (function() {
       });
       if (ctx.isSheet) watchSheetUndoPlacement(ctx);
     }
-
-    if (typeof window !== 'undefined' && window.MJStorage && typeof window.MJStorage.pendingWrite === 'function') {
-      const pending = window.MJStorage.pendingWrite();
-      if (pending && typeof pending.then === 'function') {
-        pending.then((ok) => {
-          if (ok) {
-            if (createdId && failedCaptureIds[savedKind] === createdId) delete failedCaptureIds[savedKind];
-            return;
-          }
-          if (createdId) failedCaptureIds[savedKind] = createdId;
-          if (ctx.kind !== savedKind) return;
-          restoreComposerAfterFailedSave(ctx, composerState);
-        });
-      }
-    }
-
-    return true;
   }
 
   function watchSheetUndoPlacement(ctx) {

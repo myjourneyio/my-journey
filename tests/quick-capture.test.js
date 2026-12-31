@@ -3170,3 +3170,47 @@ test('a retried capture reuses the id of the attempt whose write failed', () => 
     h.cleanup();
   }
 });
+
+test('a refused write leaves the typed capture in the composer instead of clearing it', async () => {
+  const h = createQuickCaptureHarness({ innerWidth: 390 });
+  try {
+    const { QuickCapture } = h.window;
+    const q = s => h.document.querySelector('#quick-capture-sheet ' + s);
+    h.storage.pendingWrite = () => Promise.resolve(false);
+
+    QuickCapture.open({ kind: 'task', source: 'today' });
+    const title = q('.qc-title-input');
+    title.value = 'Draft that must survive';
+    title.dispatchEvent({ type: 'input', bubbles: true });
+    q('.qc-add-btn').click();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    assert.equal(q('.qc-title-input').value, 'Draft that must survive',
+      'the composer keeps what the user typed when the write was refused');
+    assert.equal(h.toasts.filter((toast) => /Task added/.test(toast.message || '')).length, 0,
+      'and the save is not announced');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('a confirmed write still clears the composer and announces the save', async () => {
+  const h = createQuickCaptureHarness({ innerWidth: 390 });
+  try {
+    const { QuickCapture } = h.window;
+    const q = s => h.document.querySelector('#quick-capture-sheet ' + s);
+    h.storage.pendingWrite = () => Promise.resolve(true);
+
+    QuickCapture.open({ kind: 'task', source: 'today' });
+    const title = q('.qc-title-input');
+    title.value = 'Task that saves';
+    title.dispatchEvent({ type: 'input', bubbles: true });
+    q('.qc-add-btn').click();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    assert.equal(q('.qc-title-input').value, '', 'the composer clears once the write landed');
+    assert.ok(h.toasts.some((toast) => /Task added/.test(toast.message || '')), 'and the save is announced');
+  } finally {
+    h.cleanup();
+  }
+});
