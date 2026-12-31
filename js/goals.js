@@ -544,24 +544,45 @@ window.Goals = (function() {
       if (created && created.id) markRecentlyAdded(created.id);
       window.App.showToast(t('goals.goal_created'), 'success');
     }
-    edit = null;
-    if (!returnTo) {
-      withTransition(render);
+    // The write is not durable yet. Discarding the editor now would take the typed
+    // goal and its milestones away before storage has confirmed anything, so the
+    // editor closes only once the write lands. A rejected write leaves it open.
+    const closeEditor = () => {
+      edit = null;
+      if (!returnTo) {
+        withTransition(render);
+        return;
+      }
+      withTransition(() => {
+        const restoreFocus = document.activeElement === keyboardSave &&
+          container.classList.contains('active') && container.contains(keyboardSave);
+        render();
+        if (!restoreFocus) return;
+        const opener = findGoalOpener(returnTo);
+        if (opener && opener.getClientRects().length &&
+            window.getComputedStyle(opener).visibility === 'visible') {
+          opener.focus();
+          revealGoalControl(opener);
+          if (returnTo.selector === '.edit-btn') revealReturnedGoalContext(opener);
+        }
+      });
+    };
+    finishAfterWrite(closeEditor);
+  }
+
+  /**
+   * Runs the follow-up only once the queued write has landed. A rejected write
+   * leaves the caller's editor in place instead of closing it over lost content.
+   */
+  function finishAfterWrite(fn) {
+    const pending = window.MJStorage && typeof window.MJStorage.pendingWrite === 'function'
+      ? window.MJStorage.pendingWrite()
+      : null;
+    if (pending && typeof pending.then === 'function') {
+      pending.then(ok => { if (ok) fn(); });
       return;
     }
-    withTransition(() => {
-      const restoreFocus = document.activeElement === keyboardSave &&
-        container.classList.contains('active') && container.contains(keyboardSave);
-      render();
-      if (!restoreFocus) return;
-      const opener = findGoalOpener(returnTo);
-      if (opener && opener.getClientRects().length &&
-          window.getComputedStyle(opener).visibility === 'visible') {
-        opener.focus();
-        revealGoalControl(opener);
-        if (returnTo.selector === '.edit-btn') revealReturnedGoalContext(opener);
-      }
-    });
+    fn();
   }
 
   function openAddGoalFlow(fromEmptyState) {
@@ -1485,5 +1506,5 @@ window.Goals = (function() {
     else if (window.lucide) window.lucide.createIcons({ root: container });
   }
 
-  return { init, render, discardGoalEdit, withTransition, markRecentlyAdded, leaveSection, launchGoalPlanner, revealKeywordGoal, getCategoryLabel: translateCategory, milestoneCompletion };
+  return { init, render, discardGoalEdit, withTransition, markRecentlyAdded, leaveSection, launchGoalPlanner, revealKeywordGoal, getCategoryLabel: translateCategory, milestoneCompletion, finishAfterWrite };
 })();

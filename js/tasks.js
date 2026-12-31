@@ -907,12 +907,22 @@ window.Tasks = (function() {
   let renderedDay;
 
   function refreshDesktopOverdue() {
-    if (!container || !container.classList.contains('active') || isMobileLayout()) return;
+    if (!container || !container.classList.contains('active')) return;
     const today = getLocalDateStr();
     if (today === renderedDay) return;
+    // The mobile list sorts tasks into Today/Overdue and Upcoming groups at render
+    // time, so a new day has to regroup rather than restyle: patching tags would
+    // leave yesterday's task sitting in Upcoming.
+    if (isMobileLayout()) {
+      render();
+      return;
+    }
     const list = container.querySelector('.task-list');
     // A grouped list needs an atomic regroup, even during a layout transition.
-    if (!list || list.querySelector('.mobile-group-items')) return;
+    if (!list || list.querySelector('.mobile-group-items')) {
+      render();
+      return;
+    }
     list.querySelectorAll('[data-task-due]').forEach(tag => {
       const overdue = getTaskDueDay(tag.dataset.taskDue) < today;
       if (tag.classList.contains('text-danger') === overdue) return;
