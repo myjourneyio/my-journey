@@ -409,38 +409,61 @@ window.Share = (function() {
       acceptBtn.addEventListener('click', () => {
         const challenge = window.pendingChallenge;
         if (!challenge) return;
-        window.pendingChallenge = null;
+        if (challenge.t !== 'habit' && challenge.t !== 'goal') return;
+        if (acceptBtn.disabled) return;
+        acceptBtn.disabled = true;
         let destination;
 
-        if (challenge.t === 'habit') {
-          window.MJStorage.addItem('mj_habits', {
-            name: challenge.n,
-            color: challenge.c || '#3B82F6',
-            entries: {},
-            isChallenge: true,
-            partner: 'Friend',
-            challengeDays: challenge.d || 30
-          });
-          window.App.showToast(shareT('challenge.accepted_habit', 'Challenge accepted! Added "{title}" to your habits.', { title: challenge.n }), 'success');
-          destination = 'progress';
-        } else if (challenge.t === 'goal') {
-          window.MJStorage.addItem('mj_goals', {
-            title: challenge.n,
-            description: `Partner accountability challenge (${challenge.d || 30} days).`,
-            category: 'Challenge',
-            deadline: getFutureDateString(challenge.d || 30),
-            status: 'active',
-            milestones: [
-              { id: 'm1', text: 'Day 1-7: Momentum build', completed: false },
-              { id: 'm2', text: 'Day 8-15: Halfway checkpoint', completed: false },
-              { id: 'm3', text: 'Day 16-30: Finish strong', completed: false }
-            ]
-          });
-          window.App.showToast(shareT('challenge.accepted_goal', 'Challenge accepted! Added "{title}" to your goals.', { title: challenge.n }), 'success');
-          destination = 'goals';
+        // The invitation and its ?challenge= link are the only way back to this decision,
+        // so neither is consumed until the write is confirmed.
+        const acceptChallenge = () => {
+          if (challenge.t === 'habit') {
+            window.MJStorage.addItem('mj_habits', {
+              name: challenge.n,
+              color: challenge.c || '#3B82F6',
+              entries: {},
+              isChallenge: true,
+              partner: 'Friend',
+              challengeDays: challenge.d || 30
+            });
+            window.App.showToast(shareT('challenge.accepted_habit', 'Challenge accepted! Added "{title}" to your habits.', { title: challenge.n }), 'success');
+            destination = 'progress';
+          } else {
+            window.MJStorage.addItem('mj_goals', {
+              title: challenge.n,
+              description: `Partner accountability challenge (${challenge.d || 30} days).`,
+              category: 'Challenge',
+              deadline: getFutureDateString(challenge.d || 30),
+              status: 'active',
+              milestones: [
+                { id: 'm1', text: 'Day 1-7: Momentum build', completed: false },
+                { id: 'm2', text: 'Day 8-15: Halfway checkpoint', completed: false },
+                { id: 'm3', text: 'Day 16-30: Finish strong', completed: false }
+              ]
+            });
+            window.App.showToast(shareT('challenge.accepted_goal', 'Challenge accepted! Added "{title}" to your goals.', { title: challenge.n }), 'success');
+            destination = 'goals';
+          }
+
+          window.pendingChallenge = null;
+          finishChallengeDecision(destination);
+        };
+
+        // A refused write leaves the invitation on screen with the button live again.
+        const keepInvitation = () => {
+          acceptBtn.disabled = false;
+        };
+
+        const storage = window.MJStorage;
+        if (storage && typeof storage.pendingWrite === 'function') {
+          const pending = storage.pendingWrite();
+          if (pending && typeof pending.then === 'function') {
+            pending.then((ok) => { if (ok) acceptChallenge(); else keepInvitation(); }, keepInvitation);
+            return;
+          }
         }
 
-        finishChallengeDecision(destination);
+        acceptChallenge();
       });
     }
 

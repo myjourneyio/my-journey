@@ -186,3 +186,31 @@ test('Accepting either challenge type shows its localized toast and Decline stay
     }
   }
 });
+
+test('A refused write keeps the invitation and its recovery link instead of consuming them', async () => {
+  const { sandbox, callbacks, calls, toasts } = receiveChallenge(false);
+  sandbox.window.MJStorage.pendingWrite = () => Promise.resolve(false);
+  callbacks['accept-challenge-btn']();
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.deepEqual(calls, [], 'nothing is added, closed, or navigated on a refused write');
+  assert.ok(sandbox.window.pendingChallenge, 'the invitation stays live so it can be accepted again');
+  assert.ok(sandbox.window.location.search.includes('challenge='), 'and its link stays in the URL');
+  assert.deepEqual(toasts, [], 'no acceptance is announced');
+});
+
+test('A confirmed write accepts the challenge and settles the invitation as before', async () => {
+  const { sandbox, callbacks, calls, toasts } = receiveChallenge(false);
+  sandbox.window.MJStorage.pendingWrite = () => Promise.resolve(true);
+  callbacks['accept-challenge-btn']();
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.deepEqual(calls, [
+    ['add', 'mj_habits', 'Morning walk'],
+    ['close', 'modal-accept-challenge'],
+    ['replace', { mj: 'section', section: 'dashboard', mjIdx: 1 }, 'https://example.test/?fixture=keep%20as%20typed#dashboard'],
+    ['navigate', 'progress']
+  ]);
+  assert.equal(sandbox.window.pendingChallenge, null);
+  assert.equal(toasts.length, 1);
+});
