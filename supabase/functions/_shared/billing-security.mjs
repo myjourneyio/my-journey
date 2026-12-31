@@ -508,10 +508,13 @@ export async function verifyWithGooglePlay(params) {
     throw new Error("google_play_expiry_in_past");
   }
 
-  // 2. Acknowledge Purchase if not yet acknowledged
+  // 2. Acknowledge Purchase if not yet acknowledged. Google refunds a purchase
+  // that is never acknowledged, so a failed acknowledgement must fail the
+  // verification instead of being recorded as done: the caller retries, and the
+  // retry re-runs the acknowledgement.
   if (!subData.acknowledgementState || subData.acknowledgementState === 0) {
     const ackUrl = `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${encodeURIComponent(params.packageName)}/purchases/subscriptions/${encodeURIComponent(params.productId)}/tokens/${encodeURIComponent(params.purchaseToken)}:acknowledge`;
-    await (params.fetchImpl || fetch)(ackUrl, {
+    const ackRes = await (params.fetchImpl || fetch)(ackUrl, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${accessToken}`,
@@ -519,6 +522,9 @@ export async function verifyWithGooglePlay(params) {
       },
       body: JSON.stringify({ developerPayload: "my-journey-ack" }),
     });
+    if (!ackRes || ackRes.ok !== true) {
+      throw new Error("google_play_acknowledgement_failed");
+    }
   }
 
   const orderId = subData.orderId != null && String(subData.orderId).trim() !== ""
