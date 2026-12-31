@@ -1689,15 +1689,21 @@ window.Auth = (function() {
       return { success: false, retried: 0, remaining: failed.length };
     }
 
+    // "Everything is synced" is a claim about the whole list, not about this attempt.
+    // Another account's set-aside writes are deliberately kept, so a retry that
+    // revived nothing can still leave work waiting; saying it all synced would
+    // contradict the row the user is looking at.
     if (revived === 0) {
-      return { success: true, retried: 0, remaining: getFailedSyncCount() };
+      const remaining = getFailedSyncCount();
+      return { success: remaining === 0, retried: 0, remaining };
     }
 
     const replay = await processPendingOfflineQueue();
+    const remaining = getFailedSyncCount();
     return {
-      success: !(replay && replay.success === false),
+      success: !(replay && replay.success === false) && remaining === 0,
       retried: revived,
-      remaining: getFailedSyncCount(),
+      remaining,
     };
   }
 

@@ -227,3 +227,15 @@ test("a sync tells Settings to re-check, even when the status widgets are absent
   const settings = fs.readFileSync(path.join(ROOT, "js", "settings", "account.js"), "utf8");
   assert.match(settings, /addEventListener\('myjourney:sync-status', refreshFailedSyncRow\)/);
 });
+
+test("a retry that leaves another account's writes waiting does not report success", async () => {
+  const otherOp = { action: "update", key: "mj_journal", id: "j2", userId: "u2", data: { id: "j2" }, retryCount: 3 };
+  const { Auth } = await setup({ [FAILED_KEY]: JSON.stringify([otherOp]) });
+
+  const result = await Auth.retryFailedSync();
+
+  assert.equal(result.retried, 0, "another account's write is not ours to send");
+  assert.equal(result.remaining, 1, "it is still waiting");
+  assert.equal(result.success, false,
+    "Settings must not announce everything synced while the row shows outstanding changes");
+});
