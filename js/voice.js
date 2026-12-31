@@ -6,13 +6,22 @@ window.Voice = (function() {
   let recognition = null;
   let isRecording = false;
 
+  // Dictation follows the language the app is showing. An Arabic user whose speech
+  // went to an English recognizer got unusable text back.
+  function recognitionLang() {
+    const locale = (typeof window !== 'undefined' && window.I18n && typeof window.I18n.getLocale === 'function')
+      ? window.I18n.getLocale()
+      : 'en';
+    return locale === 'ar' ? 'ar' : 'en-US';
+  }
+
   function init() {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (SpeechRecognition) {
       recognition = new SpeechRecognition();
       recognition.continuous = true; // keep recording until stopped
       recognition.interimResults = true; // return intermediate results
-      recognition.lang = 'en-US'; // Could be dynamic in settings
+      recognition.lang = recognitionLang();
     } else {
       console.warn('SpeechRecognition API not supported in this browser.');
     }
@@ -30,6 +39,8 @@ window.Voice = (function() {
     }
 
     isRecording = true;
+    // The language can change after init, so it is set again on every start.
+    try { recognition.lang = recognitionLang(); } catch (err) {}
     let finalTranscript = '';
 
     recognition.onresult = (event) => {
