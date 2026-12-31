@@ -3334,3 +3334,33 @@ test('a date picked by hand still saves when the text never held one', () => {
     h.cleanup();
   }
 });
+
+test('a plan requested for a saved goal cannot land on the next goal in the same sheet', () => {
+  const h = createQuickCaptureHarness({ innerWidth: 390 });
+  try {
+    const { QuickCapture } = h.window;
+    const plans = [];
+    h.window.Goals.launchGoalPlanner = (ctx) => { plans.push(ctx); };
+    const q = (selector) => h.document.querySelector('#quick-capture-sheet ' + selector);
+
+    const type = (text) => {
+      const title = q('.qc-title-input');
+      title.value = text;
+      title.dispatchEvent({ type: 'input', bubbles: true });
+    };
+    QuickCapture.open({ kind: 'goal', source: 'dashboard' });
+    type('Goal A');
+    q('.qc-ai-goal-plan-btn').click();
+    assert.equal(plans.length, 1);
+    assert.equal(plans[0].isCurrentGoalForm(), true, 'the plan is still about the goal on screen');
+
+    // Save Goal A; the sheet stays open and the user starts Goal B in it.
+    q('.qc-add-btn').click();
+    type('Goal B');
+
+    assert.equal(plans[0].isCurrentGoalForm(), false,
+      'the late answer for Goal A must not open against Goal B');
+  } finally {
+    h.cleanup();
+  }
+});

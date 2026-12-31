@@ -998,6 +998,8 @@ window.QuickCapture = (function() {
 
   function resetContextAfterSave(ctx) {
     clearParseTimer(ctx);
+    // A new capture begins here, which retires anything still in flight for the last one.
+    ctx.captureSerial = (ctx.captureSerial || 0) + 1;
     if (ctx.refs.titleInput) {
       ctx.refs.titleInput.value = '';
     }
@@ -1749,7 +1751,10 @@ window.QuickCapture = (function() {
     if (typeof window !== 'undefined' && window.Goals && typeof window.Goals.launchGoalPlanner === 'function') {
       const plannerContext = { getValues, applyPlan, focusTitle };
       if (ctx.isSheet) {
-        plannerContext.isCurrentGoalForm = isCurrentSheet;
+        // The sheet keeps the same context after a save, so being the open sheet is not
+        // enough: a plan requested for the previous goal must not land on the next one.
+        const serialAtRequest = ctx.captureSerial || 0;
+        plannerContext.isCurrentGoalForm = () => isCurrentSheet() && (ctx.captureSerial || 0) === serialAtRequest;
       }
       window.Goals.launchGoalPlanner(plannerContext);
       return;
