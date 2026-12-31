@@ -403,6 +403,7 @@ window.Billing = (function() {
     window.App.showToast(t('billing.checking_subscriptions', 'Checking Google Play for active subscriptions...'), 'info');
 
     let activeToken = '';
+    let verifiedPurchase = false;
 
     try {
       let hasPendingPurchase = false;
@@ -418,13 +419,17 @@ window.Billing = (function() {
         if (activePurchase) {
           activeToken = activePurchase.purchaseToken;
           const product = PRODUCTS[activePurchase.productId];
-          await verifyPurchaseWithBackend(
+          const verification = await verifyPurchaseWithBackend(
             activePurchase.purchaseToken,
             activePurchase.productId,
             product ? product.basePlanId : null,
             activePurchase.orderId,
             session.access_token
           );
+          // Play reported this purchase and the server confirmed it, so a restore
+          // actually happened. Plus alone proves nothing: referral credit and a
+          // cached snapshot both read as an active Plus plan.
+          verifiedPurchase = Boolean(verification && verification.success === true);
         }
       }
 
@@ -435,7 +440,7 @@ window.Billing = (function() {
       }
 
       const state = window.Entitlements.getState();
-      if (state.plan === 'plus' && state.status === 'active') {
+      if (verifiedPurchase && state.plan === 'plus' && state.status === 'active') {
         window.App.showToast(t('billing.purchases_restored', 'Purchases restored. Your Plus subscription is active.'), 'success');
       } else if (hasPendingPurchase) {
         window.App.showToast(t('billing.payment_pending', 'Payment pending. Plus will activate once Google Play confirms payment.'), 'info');
