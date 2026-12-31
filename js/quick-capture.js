@@ -406,6 +406,7 @@ window.QuickCapture = (function() {
       draft.batchCategory = ctx.batchCategory;
       draft.dateCleared = Boolean(ctx.dateCleared);
       draft.manualPriority = ctx.priorityMode === 'manual' ? ctx.priority : '';
+      draft.course = refs.courseSelect ? (refs.courseSelect.value || '') : '';
     } else {
       draft.detailsOpen = ctx.detailsOpen;
       draft.goalDesc = refs.goalDesc ? refs.goalDesc.value : '';
@@ -415,7 +416,7 @@ window.QuickCapture = (function() {
       draft.milestones = Array.from(rows, (input) => ({ id: input.dataset.id, text: input.value }));
     }
     const hasDetails = ctx.kind === 'task'
-      ? draft.desc.trim() || draft.manualPriority || (draft.category && draft.category !== ctx.batchCategory)
+      ? draft.desc.trim() || draft.manualPriority || draft.course || (draft.category && draft.category !== ctx.batchCategory)
       : draft.goalDesc.trim() || draft.goalPitfalls.trim() || draft.goalCat.trim() ||
         draft.milestones.some(row => row.text.trim());
     sheetDrafts[ctx.kind] = title.trim() || draft.manualDate || hasDetails ? draft : null;
@@ -468,6 +469,7 @@ window.QuickCapture = (function() {
         ctx.priority = draft.manualPriority;
         ctx.priorityMode = 'manual';
       }
+      if (draft.course && refs.courseSelect) refs.courseSelect.value = draft.course;
     } else {
       ctx.detailsOpen = draft.detailsOpen;
       if (refs.goalDesc) refs.goalDesc.value = draft.goalDesc;
@@ -1050,6 +1052,7 @@ window.QuickCapture = (function() {
       goalDeadline: refs.goalDeadline ? (refs.goalDeadline.value || '') : '',
       milestones: msInputs.map((input) => input.value || ''),
       category: ctx.category || '',
+      course: refs.courseSelect ? (refs.courseSelect.value || '') : '',
       dueDate: ctx.dueDate || '',
       dateMode: ctx.dateMode || 'none',
       dateCleared: Boolean(ctx.dateCleared),
@@ -1072,6 +1075,7 @@ window.QuickCapture = (function() {
     const currentTitle = refs.titleInput ? (refs.titleInput.value || '') : '';
     if (currentTitle && currentTitle !== state.title) return;
     if (refs.titleInput) refs.titleInput.value = state.title;
+    if (refs.courseSelect) refs.courseSelect.value = state.course || '';
     if (refs.descInput) refs.descInput.value = state.desc;
     if (ctx.kind === 'goal') {
       if (refs.goalDesc) refs.goalDesc.value = state.goalDesc;

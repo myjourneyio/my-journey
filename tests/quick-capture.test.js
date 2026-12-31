@@ -3269,3 +3269,23 @@ test('a refused save keeps its draft recoverable after the user moves on', async
     h.cleanup();
   }
 });
+
+test('a course picked in a sheet draft comes back with the draft', () => {
+  const h = createQuickCaptureHarness({ innerWidth: 390 });
+  try {
+    h.window.Courses = { getCourses: () => [{ id: 'course-bio', name: 'Biology' }] };
+    const { QuickCapture } = h.window;
+    QuickCapture.open({ kind: 'task', source: 'today' });
+    const select = h.document.querySelector('#quick-capture-sheet .qc-course-select');
+    assert.ok(select, 'the course chip renders when a course exists');
+    select.value = 'course-bio';
+    select.dispatchEvent({ type: 'change', bubbles: true });
+    QuickCapture.close();
+
+    QuickCapture.open({ kind: 'task', source: 'today' });
+    assert.equal(h.document.querySelector('#quick-capture-sheet .qc-course-select').value, 'course-bio',
+      'the reopened draft keeps the course instead of quietly unassigning the task');
+  } finally {
+    h.cleanup();
+  }
+});
