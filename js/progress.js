@@ -16,6 +16,14 @@ window.Progress = (function() {
     return key;
   }
 
+  function tCount(baseKey, count, params, fallback) {
+    if (typeof window !== 'undefined' && window.I18n && typeof window.I18n.tCount === 'function') {
+      const counted = window.I18n.tCount(baseKey, count, params);
+      if (counted && counted !== baseKey) return counted;
+    }
+    return t(baseKey, fallback, Object.assign({ count }, params || {}));
+  }
+
   // Pre-defined vibrant colors for the habit picker
   const vividColors = ['#3B82F6', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#EC4899'];
   const habitColorKeys = [
@@ -732,9 +740,7 @@ window.Progress = (function() {
           const todayToggleLabel = isDoneToday
             ? t('progress.logged_today', 'Logged Today')
             : t('progress.log_today', 'Log Today');
-          const streakLabel = streak === 1
-            ? t('progress.streak_count_single', '1-day streak')
-            : t('progress.streak_count', '{count}-day streak', { count: streak });
+          const streakLabel = tCount('progress.streak_count', streak, { count: streak }, '{count}-day streak');
           const challengeLabel = window.escapeHTML(t('progress.challenge_badge', 'Challenge'));
           const shareLabel = window.escapeHTML(t('goals.share_challenge', 'Invite a friend to this goal'));
           const deleteLabel = window.escapeHTML(t('common.delete', 'Delete'));

@@ -15,6 +15,15 @@ window.BrainDump = (function() {
     }
     return key;
   }
+
+  function tCount(baseKey, count, params, fallback) {
+    if (typeof window !== 'undefined' && window.I18n && typeof window.I18n.tCount === 'function') {
+      const counted = window.I18n.tCount(baseKey, count, params);
+      if (counted && counted !== baseKey) return counted;
+    }
+    return t(baseKey, fallback, Object.assign({ count }, params || {}));
+  }
+
   let currentFilter = 'all'; // all, pinned, archived, bin
   let currentFolder = null; // null for All Notes, otherwise the exact folder name
   let currentCourse = null; // null for every course, otherwise a course id
@@ -5390,7 +5399,7 @@ window.BrainDump = (function() {
       const shown = untickedPreview.slice(0, 8);
       const extraUnticked = untickedPreview.length > 8;
       const tickedLine = tickedCount > 0
-        ? t('braindump.ticked_items_count', '+ {count} ticked items', { count: tickedCount })
+        ? tCount('braindump.ticked_items_count', tickedCount, { count: tickedCount }, '+ {count} ticked items')
         : '';
       cardContentHtml = `
               <div class="braindump-checklist-preview bd-check-preview">

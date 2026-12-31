@@ -15,6 +15,14 @@ window.Goals = (function() {
     }
     return key;
   }
+
+  function tCount(baseKey, count, params, fallback) {
+    if (typeof window !== 'undefined' && window.I18n && typeof window.I18n.tCount === 'function') {
+      const counted = window.I18n.tCount(baseKey, count, params);
+      if (counted && counted !== baseKey) return counted;
+    }
+    return t(baseKey, fallback, Object.assign({ count }, params || {}));
+  }
   let currentFilter = 'all'; // all, active, completed, paused
   let filterRevision = 0;
 
@@ -996,7 +1004,8 @@ window.Goals = (function() {
     }
     if (days < 0) return t('goals.overdue');
     if (days === 0) return t('goals.due_today');
-    return days === 1 ? t('goals.day_left') : t('goals.days_left', { days });
+    if (days === 1) return t('goals.day_left', '1 day left');
+    return tCount('goals.days_left', days, { days }, '{days} days left');
   }
 
   function openGoalPlannerModal(plan, context) {

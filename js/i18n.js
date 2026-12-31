@@ -1495,7 +1495,21 @@
     "settings.notif_test_title": "Send a test reminder to verify notifications",
     "settings.notif_test_sound_title": "Test reminder sound",
     "settings.backup_delete_cloud_title": "Delete cloud copy only",
-    "settings.account_delete_title": "Delete your account"
+    "settings.account_delete_title": "Delete your account",
+    "goals.days_left_single": "1 day left",
+    "goals.days_left_two": "2 days left",
+    "goals.days_left_few": "{days} days left",
+    "goals.days_left_many": "{days} days left",
+    "progress.streak_count_single": "1-day streak",
+    "progress.streak_count_two": "2-day streak",
+    "progress.streak_count_few": "{count}-day streak",
+    "progress.streak_count_many": "{count}-day streak",
+    "braindump.ticked_items_count_single": "+ 1 ticked item",
+    "braindump.ticked_items_count_two": "+ 2 ticked items",
+    "braindump.ticked_items_count_few": "+ {count} ticked items",
+    "braindump.ticked_items_count_many": "+ {count} ticked items",
+    "quick_capture.remove_milestone_numbered": "Remove milestone {number}",
+    "goals.milestone_numbered": "Milestone {number}"
   };
 
   const AR = {
@@ -2983,7 +2997,21 @@
     "settings.notif_test_title": "أرسل تذكيرًا تجريبيًا للتأكد من عمل الإشعارات",
     "settings.notif_test_sound_title": "تجربة صوت التذكير",
     "settings.backup_delete_cloud_title": "حذف النسخة السحابية فقط",
-    "settings.account_delete_title": "حذف حسابك"
+    "settings.account_delete_title": "حذف حسابك",
+    "goals.days_left_single": "متبقي يوم واحد",
+    "goals.days_left_two": "متبقي يومان",
+    "goals.days_left_few": "متبقي {days} أيام",
+    "goals.days_left_many": "متبقي {days} يومًا",
+    "progress.streak_count_single": "سلسلة إنجاز يوم واحد",
+    "progress.streak_count_two": "سلسلة إنجاز يومين",
+    "progress.streak_count_few": "سلسلة إنجاز {count} أيام",
+    "progress.streak_count_many": "سلسلة إنجاز {count} يومًا",
+    "braindump.ticked_items_count_single": "+ عنصر واحد مكتمل",
+    "braindump.ticked_items_count_two": "+ عنصران مكتملان",
+    "braindump.ticked_items_count_few": "+ {count} عناصر مكتملة",
+    "braindump.ticked_items_count_many": "+ {count} عنصرًا مكتملًا",
+    "quick_capture.remove_milestone_numbered": "إزالة المحطة {number}",
+    "goals.milestone_numbered": "المحطة {number}"
   };
 
   const locales = {
@@ -3014,6 +3042,34 @@
       }
     } catch (e) {}
     return 'en';
+  }
+
+  /**
+   * Picks the counted form of a phrase. Arabic counts a noun differently at 1, 2,
+   * 3-10 and 11 or more: يوم واحد، يومان، أيام، يومًا. Keys carry the forms as
+   * base_single, base_two, base_few and base_many; English only splits 1 from the rest.
+   */
+  function countFormSuffix(count) {
+    const n = Math.abs(Number(count) || 0);
+    if (currentLocale === 'ar') {
+      if (n === 1) return '_single';
+      if (n === 2) return '_two';
+      if (n >= 3 && n <= 10) return '_few';
+      if (n >= 11) return '_many';
+      return '';
+    }
+    return n === 1 ? '_single' : '';
+  }
+
+  function tCount(baseKey, count, params) {
+    const suffix = countFormSuffix(count);
+    const args = Object.assign({ count, number: count, days: count }, params || {});
+    const dict = locales[currentLocale] || locales.en;
+    const formKey = suffix ? baseKey + suffix : baseKey;
+    if (suffix && typeof dict[formKey] === 'string' && dict[formKey] !== '') {
+      return t(formKey, args);
+    }
+    return t(baseKey, args);
   }
 
   function getLocale() {
@@ -3285,6 +3341,7 @@
     getDirection,
     setLocale,
     t,
+    tCount,
     formatNumber,
     formatDate,
     translateDOM,

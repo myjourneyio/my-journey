@@ -1483,5 +1483,18 @@
   "settings.notif_test_title": "أرسل تذكيرًا تجريبيًا للتأكد من عمل الإشعارات",
   "settings.notif_test_sound_title": "تجربة صوت التذكير",
   "settings.backup_delete_cloud_title": "حذف النسخة السحابية فقط",
-  "settings.account_delete_title": "حذف حسابك"
+  "settings.account_delete_title": "حذف حسابك",
+  "goals.days_left_single": "متبقي يوم واحد",
+  "goals.days_left_two": "متبقي يومان",
+  "goals.days_left_many": "متبقي {days} يومًا",
+  "progress.streak_count_two": "سلسلة إنجاز يومين",
+  "progress.streak_count_many": "سلسلة إنجاز {count} يومًا",
+  "braindump.ticked_items_count_single": "+ عنصر واحد مكتمل",
+  "braindump.ticked_items_count_two": "+ عنصران مكتملان",
+  "braindump.ticked_items_count_many": "+ {count} عنصرًا مكتملًا",
+  "quick_capture.remove_milestone_numbered": "إزالة المحطة {number}",
+  "goals.milestone_numbered": "المحطة {number}",
+  "goals.days_left_few": "متبقي {days} أيام",
+  "progress.streak_count_few": "سلسلة إنجاز {count} أيام",
+  "braindump.ticked_items_count_few": "+ {count} عناصر مكتملة"
 }
