@@ -873,10 +873,12 @@ function createFakeStorage(seed = {}) {
       const found = (collections[col] || []).find((i) => i.id === id);
       return found ? JSON.parse(JSON.stringify(found)) : null;
     },
-    addItem(col, item) {
+    addItem(col, item, options) {
+      // Mirrors real storage: the id comes from the options, never from the item.
+      const forcedId = options && typeof options.id === 'string' ? options.id : '';
       const created = {
         ...JSON.parse(JSON.stringify(item)),
-        id: item.id || ('id_' + idSeq++),
+        id: forcedId || ('id_' + idSeq++),
         createdAt: item.createdAt || '2026-11-27T10:00:00.000Z'
       };
       if (!collections[col]) collections[col] = [];
@@ -3145,8 +3147,8 @@ test('a retried capture reuses the id of the attempt whose write failed', () => 
     let failNext = true;
     const realAdd = h.storage.addItem;
     h.storage.writeState = () => ({ failing: failNext, count: writeCount });
-    h.storage.addItem = (col, item) => {
-      const created = realAdd(col, item);
+    h.storage.addItem = (col, item, options) => {
+      const created = realAdd(col, item, options);
       if (failNext) writeCount += 1;
       return created;
     };

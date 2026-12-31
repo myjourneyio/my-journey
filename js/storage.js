@@ -867,11 +867,18 @@ window.MJStorage = (function() {
     return data.find(item => item.id === id) || null;
   }
 
-  function addItem(key, item) {
+  function addItem(key, item, options) {
     const data = getData(key);
+    // A retry after a refused write passes the id it already tried, so the record it may
+    // have created upstream is reused instead of duplicated.
+    const forcedId = options && typeof options.id === 'string' && options.id ? options.id : '';
+    if (forcedId) {
+      const existing = data.find(entry => entry && entry.id === forcedId);
+      if (existing) return existing;
+    }
     const newItem = {
       ...item,
-      id: generateId(),
+      id: forcedId || generateId(),
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString()
     };

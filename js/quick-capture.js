@@ -1117,10 +1117,7 @@ window.QuickCapture = (function() {
 
     const payload = computeSubmitPayload(ctx, rawTitle);
     if (!payload) return false;
-    const retryId = failedCaptureIds[ctx.kind];
-    if (retryId && payload.item && !payload.item.id) {
-      payload.item.id = retryId;
-    }
+    const retryId = failedCaptureIds[ctx.kind] || '';
 
     const composerState = captureComposerState(ctx);
     const storageBefore = typeof window !== 'undefined' && window.MJStorage &&
@@ -1128,7 +1125,9 @@ window.QuickCapture = (function() {
 
     let created = null;
     if (typeof window !== 'undefined' && window.MJStorage && typeof window.MJStorage.addItem === 'function') {
-      created = window.MJStorage.addItem(payload.collection, payload.item);
+      created = retryId
+        ? window.MJStorage.addItem(payload.collection, payload.item, { id: retryId })
+        : window.MJStorage.addItem(payload.collection, payload.item);
     }
 
     const savedKind = ctx.kind;
