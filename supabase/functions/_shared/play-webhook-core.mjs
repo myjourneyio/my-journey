@@ -425,6 +425,173 @@ export async function resolveWebhookPlayEntitlement(input) {
   });
 }
 
+/**
+ * Refund and chargeback notifications.
+ *
+ * Google sends three kinds of notification this handler used to drop on the
+ * floor: voidedPurchaseNotification (a refund), pendingRefundReviewNotification
+ * (a chargeback we are invited to answer within 24 hours) and
+ * oneTimeProductNotification (not applicable here, no one-time products).
+ *
+ * Nothing here changes an entitlement. Play's subscription state stays the
+ * authority for access; a refund that revokes access also arrives as
+ * SUBSCRIPTION_REVOKED or EXPIRED and is handled by the subscription path. What
+ * this records is the financial event, so a refund or a chargeback stops being
+ * invisible.
+ */
+export const REFUND_EVENT_KINDS = {
+  VOIDED_PURCHASE: "voided_purchase",
+  PENDING_REFUND_REVIEW: "pending_refund_review",
+};
+
+function trimmedString(value) {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function optionalInt(value) {
+  const num = Number(value);
+  return Number.isFinite(num) ? Math.trunc(num) : null;
+}
+
+/**
+ * Reads whichever refund-shaped notification the envelope carries.
+ * Returns null for anything else, so the caller keeps its existing path.
+ */
+export function classifyRefundNotification(notification) {
+  if (!notification || typeof notification !== "object") return null;
+
+  const voided = notification.voidedPurchaseNotification;
+  if (voided && typeof voided === "object") {
+    return {
+      kind: REFUND_EVENT_KINDS.VOIDED_PURCHASE,
+      orderId: trimmedString(voided.orderId),
+      purchaseToken: trimmedString(voided.purchaseToken),
+      pendingRefundToken: "",
+      productType: optionalInt(voided.productType),
+      refundType: optionalInt(voided.refundType),
+    };
+  }
+
+  const pending = notification.pendingRefundReviewNotification;
+  if (pending && typeof pending === "object") {
+    return {
+      kind: REFUND_EVENT_KINDS.PENDING_REFUND_REVIEW,
+      orderId: trimmedString(pending.orderId),
+      purchaseToken: trimmedString(pending.purchaseToken),
+      pendingRefundToken: trimmedString(pending.pendingRefundToken),
+      productType: optionalInt(pending.productType),
+      refundType: optionalInt(pending.refundType),
+    };
+  }
+
+  return null;
+}
+
+async function sha256Hex(value) {
+  const buf = new TextEncoder().encode(value);
+  const digest = await crypto.subtle.digest("SHA-256", buf);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+/**
+ * Stores the refund event. Never binds a token to a user, never writes an
+ * entitlement, never answers a chargeback.
+ *
+ * Returns { ok, status, body } in the same shape the handler returns.
+ */
+export async function recordRefundEvent(input) {
+  const notification = input.notification;
+  const supabaseAdmin = input.supabaseAdmin;
+  const classified = classifyRefundNotification(notification);
+
+  if (!classified) {
+    return { ok: false, status: 200, body: { received: true, ignored: true } };
+  }
+
+  if (!classified.orderId) {
+    // A refund event we cannot key is useless, and retrying will not fix it.
+    console.error("[RTDN Webhook] Refund notification without an orderId");
+    return {
+      ok: false,
+      status: 200,
+      body: { received: true, recorded: false, reason: "missing_order_id" },
+    };
+  }
+
+  const tokenHash = classified.purchaseToken ? await sha256Hex(classified.purchaseToken) : null;
+  const pendingTokenHash = classified.pendingRefundToken
+    ? await sha256Hex(classified.pendingRefundToken)
+    : null;
+
+  let userId = null;
+  if (tokenHash) {
+    const { data: purchaseRecord, error: findError } = await supabaseAdmin
+      .from("billing_purchases")
+      .select("user_id")
+      .eq("purchase_token_hash", tokenHash)
+      .maybeSingle();
+
+    if (findError) {
+      console.error("[RTDN Webhook] Refund event could not look up the purchase");
+      return { ok: false, status: 500, body: { error: "purchase_lookup_failed" } };
+    }
+    userId = purchaseRecord && purchaseRecord.user_id ? purchaseRecord.user_id : null;
+  }
+
+  const payloadHash = await sha256Hex(JSON.stringify({
+    kind: classified.kind,
+    orderId: classified.orderId,
+    tokenHash,
+    pendingTokenHash,
+    productType: classified.productType,
+    refundType: classified.refundType,
+    eventTimeMillis: trimmedString(input.eventTimeMillis),
+  }));
+
+  const { error: insertError } = await supabaseAdmin
+    .from("play_refund_events")
+    .insert({
+      kind: classified.kind,
+      order_id: classified.orderId,
+      user_id: userId,
+      purchase_token_hash: tokenHash,
+      pending_refund_token_hash: pendingTokenHash,
+      product_type: classified.productType,
+      refund_type: classified.refundType,
+      event_time_ms: optionalInt(input.eventTimeMillis),
+      message_id: trimmedString(input.messageId) || null,
+      payload_hash: payloadHash,
+    });
+
+  if (insertError) {
+    // 23505 is a redelivery of a notification we already stored.
+    if (insertError.code === "23505") {
+      return {
+        ok: true,
+        status: 200,
+        body: { received: true, recorded: false, duplicate: true, kind: classified.kind },
+      };
+    }
+    console.error("[RTDN Webhook] Refund event could not be stored");
+    return { ok: false, status: 500, body: { error: "refund_event_store_failed" } };
+  }
+
+  console.warn(`[RTDN Webhook] Recorded refund event: ${classified.kind}`);
+
+  return {
+    ok: true,
+    status: 200,
+    body: {
+      received: true,
+      recorded: true,
+      kind: classified.kind,
+      linkedToUser: Boolean(userId),
+    },
+  };
+}
+
 export async function applyPlayEntitlementUpdate(input) {
   const { supabaseAdmin, purchaseRecordId, entitlement } = input;
   const ownerId = input.userId;

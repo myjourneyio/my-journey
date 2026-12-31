@@ -15,7 +15,9 @@ import { authorizePubSubPush, resolvePurchaseTokenClaim } from "../_shared/billi
 import {
   EXPECTED_PACKAGE_NAME,
   applyPlayEntitlementUpdate,
+  classifyRefundNotification,
   isExpectedPlayPackage,
+  recordRefundEvent,
   resolveWebhookPlayEntitlement,
 } from "../_shared/play-webhook-core.mjs";
 
@@ -125,6 +127,46 @@ Deno.serve(async (req: Request) => {
     return new Response(JSON.stringify({ success: true, test: true }), { status: 200, headers: CORS_HEADERS });
   }
 
+  // 3b. Service-role client. Created here because the refund path below needs it
+  // before the subscription path does.
+  const supabaseUrl = Deno.env.get("SUPABASE_URL");
+  const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+
+  if (!supabaseUrl || !supabaseServiceKey) {
+    console.error("Missing Supabase backend credentials");
+    return new Response(JSON.stringify({ error: "server_misconfigured" }), { status: 500, headers: CORS_HEADERS });
+  }
+
+  const supabaseAdmin = createClient(supabaseUrl, supabaseServiceKey);
+
+  // 3c. Refunds and chargebacks. These used to fall through the
+  // subscriptionNotification guard below and be acknowledged without a trace.
+  // They are recorded here and nothing else: Play's subscription state stays the
+  // authority for access, and a chargeback is answered by a human, not by this
+  // handler, because Google records only the first ReviewRefund call for an
+  // order and ignores every later one.
+  if (classifyRefundNotification(notification)) {
+    if (!isExpectedPlayPackage(notification.packageName)) {
+      console.warn("[RTDN Webhook] Ignored refund notification for unexpected packageName");
+      return new Response(JSON.stringify({ received: true, ignored: true, reason: "package_mismatch" }), {
+        status: 200,
+        headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+      });
+    }
+
+    const recorded = await recordRefundEvent({
+      supabaseAdmin,
+      notification,
+      eventTimeMillis: notification.eventTimeMillis,
+      messageId: payload.message?.messageId,
+    });
+
+    return new Response(JSON.stringify(recorded.body), {
+      status: recorded.status,
+      headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+    });
+  }
+
   const subNotif = notification.subscriptionNotification;
   if (!subNotif || !subNotif.purchaseToken) {
     console.log("[RTDN Webhook] No subscriptionNotification in payload. Ignored.");
@@ -146,16 +188,7 @@ Deno.serve(async (req: Request) => {
 
   console.log(`[RTDN Webhook] Event: ${typeName} (${notificationType}) for product: ${subscriptionId}`);
 
-  // 4. Initialize Database Admin Client
-  const supabaseUrl = Deno.env.get("SUPABASE_URL");
-  const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-
-  if (!supabaseUrl || !supabaseServiceKey) {
-    console.error("Missing Supabase backend credentials");
-    return new Response(JSON.stringify({ error: "server_misconfigured" }), { status: 500, headers: CORS_HEADERS });
-  }
-
-  const supabaseAdmin = createClient(supabaseUrl, supabaseServiceKey);
+  // 4. Service-role client was created above, before the refund path.
 
   // 5. Hash Purchase Token to Locate Corresponding Purchase Record
   const tokenHash = await sha256(purchaseToken.trim());
