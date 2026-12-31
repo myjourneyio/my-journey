@@ -4758,3 +4758,64 @@ test('Task and Goal editors prefill the legacy due day without saving an untouch
     h.cleanup();
   }
 });
+
+test('an open journal entry relabels itself in the new language without touching the draft', () => {
+  const h = createAppHarness({ innerWidth: 390, extraModules: ['js/journal.js'] });
+  try {
+    const { App, I18n } = h.window;
+    const doc = h.document;
+    App.navigate('journal');
+    doc.getElementById('new-entry-btn').click();
+
+    const title = doc.getElementById('journal-title');
+    const content = doc.getElementById('journal-content');
+    const tags = doc.getElementById('journal-tags');
+    assert.ok(content, 'the journal editor must open');
+    title.value = 'Draft title';
+    content.value = 'Draft body that must survive';
+    tags.value = 'one, two';
+    content.focus();
+
+    assert.equal(doc.getElementById('save-entry').textContent, 'Save Entry');
+    assert.equal(content.getAttribute('placeholder'), 'Write your thoughts...');
+
+    // The open editor is deliberately left alone by the section re-render, so the
+    // language switch has to relabel the controls it already has on screen.
+    I18n.setLocale('ar', false);
+
+    assert.equal(doc.getElementById('journal-content'), content, 'the editor must not be rebuilt');
+    assert.equal(content.value, 'Draft body that must survive');
+    assert.equal(title.value, 'Draft title');
+    assert.equal(tags.value, 'one, two');
+    assert.equal(doc.activeElement, content, 'focus must stay in the draft');
+
+    assert.equal(content.getAttribute('placeholder'), 'دوّن أفكارك ومشاعرك...');
+    assert.equal(content.getAttribute('aria-label'), 'دوّن أفكارك ومشاعرك...');
+    assert.equal(title.getAttribute('placeholder'), 'العنوان');
+    assert.equal(tags.getAttribute('placeholder'), 'الوسوم (مفصولة بفاصلة)');
+    assert.equal(doc.getElementById('journal-date').getAttribute('aria-label'), 'تاريخ التدوينة');
+    assert.equal(doc.getElementById('save-entry').textContent, 'حفظ التدوينة');
+    assert.equal(doc.getElementById('cancel-entry').textContent, 'إلغاء');
+    assert.equal(doc.querySelector('#section-journal .section-title').textContent, 'تدوينة جديدة');
+
+    const moodButtons = doc.querySelectorAll('.mood-select-btn');
+    const okay = Array.from(moodButtons).find((b) => b.getAttribute('data-mood') === 'okay');
+    assert.equal(okay.getAttribute('aria-label'), 'عادي');
+    assert.equal(Array.from(moodButtons).filter((b) => b.getAttribute('aria-checked') === 'true').length, 1,
+      'the selected mood must not change with the language');
+
+    const grammar = doc.querySelector('#journal-ai-toolbar .ai-toolbar-btn[data-ai-action="grammar"]');
+    assert.equal(grammar.textContent.trim(), 'تصحيح القواعد');
+    assert.equal(grammar.getAttribute('title'), 'تصحيح القواعد');
+    assert.ok(grammar.querySelector('i[data-lucide]'), 'the toolbar icon must survive the relabel');
+
+    // And back again, still without touching the draft.
+    I18n.setLocale('en', false);
+    assert.equal(content.value, 'Draft body that must survive');
+    assert.equal(content.getAttribute('placeholder'), 'Write your thoughts...');
+    assert.equal(doc.getElementById('save-entry').textContent, 'Save Entry');
+    assert.equal(grammar.textContent.trim(), 'Fix Grammar');
+  } finally {
+    h.cleanup();
+  }
+});

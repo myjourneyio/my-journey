@@ -932,24 +932,31 @@ window.Journal = (function() {
     const safeContent = window.escapeHTML(entry.content || '');
     const safeTags = window.escapeHTML((entry.tags || []).join(', '));
 
+    const aiSettings = window.AIProvider && typeof window.AIProvider.getSettings === 'function' ? window.AIProvider.getSettings() : null;
+    const aiSignedIn = Boolean(window.Auth && typeof window.Auth.getUser === 'function' && window.Auth.getUser());
+    const aiHasKey = Boolean(aiSettings && aiSettings.mode === 'byok' && aiSettings.apiKey);
+    const aiIsLocal = !aiHasKey && (!aiSignedIn || (aiSettings && (aiSettings.allowRemote === false || aiSettings.mode === 'local')));
+    const aiBadgeKey = aiIsLocal ? 'ai.local_fixes_badge' : 'braindump.ai_assistant';
+    const aiBadgeFallback = aiIsLocal ? 'Local fixes, no AI connected' : 'AI Assistant:';
+
     let html = `
       <div class="section-header">
-        <h2 class="section-title">${editingId ? t('journal.edit_entry') : t('journal.new_entry')}</h2>
+        <h2 class="section-title" data-i18n="${editingId ? 'journal.edit_entry' : 'journal.new_entry'}">${editingId ? t('journal.edit_entry') : t('journal.new_entry')}</h2>
       </div>
       <div class="card" style="padding: 1.5rem; margin-bottom: 2rem;">
         <div style="display: grid; gap: 1rem;">
           <div class="journal-form-row">
-            <input type="text" id="journal-title" class="input" dir="auto" placeholder="${t('journal.entry_title_placeholder')}" aria-label="${window.escapeHTML(t('journal.entry_title_placeholder', 'Title'))}" value="${safeTitle}">
-            <input type="date" id="journal-date" class="input" aria-label="${window.escapeHTML(t('journal.entry_date_aria', 'Journal entry date'))}" value="${safeDate}">
+            <input type="text" id="journal-title" class="input" dir="auto" data-i18n-placeholder="journal.entry_title_placeholder" data-i18n-aria-label="journal.entry_title_placeholder" placeholder="${t('journal.entry_title_placeholder')}" aria-label="${window.escapeHTML(t('journal.entry_title_placeholder', 'Title'))}" value="${safeTitle}">
+            <input type="date" id="journal-date" class="input" data-i18n-aria-label="journal.entry_date_aria" aria-label="${window.escapeHTML(t('journal.entry_date_aria', 'Journal entry date'))}" value="${safeDate}">
           </div>
           
-          <textarea id="journal-content" class="textarea" dir="auto" placeholder="${t('journal.content_placeholder')}" aria-label="${window.escapeHTML(t('journal.content_placeholder', 'Write your thoughts...'))}" style="min-height: 200px;">${safeContent}</textarea>
+          <textarea id="journal-content" class="textarea" dir="auto" data-i18n-placeholder="journal.content_placeholder" data-i18n-aria-label="journal.content_placeholder" placeholder="${t('journal.content_placeholder')}" aria-label="${window.escapeHTML(t('journal.content_placeholder', 'Write your thoughts...'))}" style="min-height: 200px;">${safeContent}</textarea>
 
           <div>
-            <label style="display: block; margin-bottom: 0.5rem; color: var(--text-secondary);">${t('journal.feeling_label')}</label>
-            <div style="display: flex; gap: 0.75rem; flex-wrap: wrap;" role="radiogroup" aria-label="${window.escapeHTML(t('journal.feeling_label', 'How are you feeling?'))}">
+            <label data-i18n="journal.feeling_label" style="display: block; margin-bottom: 0.5rem; color: var(--text-secondary);">${t('journal.feeling_label')}</label>
+            <div style="display: flex; gap: 0.75rem; flex-wrap: wrap;" role="radiogroup" data-i18n-aria-label="journal.feeling_label" aria-label="${window.escapeHTML(t('journal.feeling_label', 'How are you feeling?'))}">
               ${Object.keys(moodIcons).map(m => `
-                <button type="button" class="mood-select-btn ${mood === m ? 'selected' : ''}" data-mood="${window.escapeHTML(m)}" role="radio" tabindex="${mood === m ? 0 : -1}" aria-checked="${mood === m}" aria-label="${window.escapeHTML(t('journal.mood_' + m, m))}" style="background: none; border: none; cursor: pointer; transition: transform 0.2s; color: ${moodColors[m] || 'inherit'}; ${mood === m ? 'transform: scale(1.2);' : ''}">
+                <button type="button" class="mood-select-btn ${mood === m ? 'selected' : ''}" data-mood="${window.escapeHTML(m)}" role="radio" tabindex="${mood === m ? 0 : -1}" aria-checked="${mood === m}" data-i18n-aria-label="journal.mood_${window.escapeHTML(m)}" aria-label="${window.escapeHTML(t('journal.mood_' + m, m))}" style="background: none; border: none; cursor: pointer; transition: transform 0.2s; color: ${moodColors[m] || 'inherit'}; ${mood === m ? 'transform: scale(1.2);' : ''}">
                   <i data-lucide="${moodIcons[m]}" style="width: 32px; height: 32px;"></i>
                 </button>
               `).join('')}
@@ -957,32 +964,26 @@ window.Journal = (function() {
           </div>
 
           <div class="ai-assistant-toolbar" id="journal-ai-toolbar" style="margin-top: 0.5rem;">
-            <span class="ai-toolbar-label"><i data-lucide="sparkles"></i> ${(() => {
-              const s = window.AIProvider && typeof window.AIProvider.getSettings === 'function' ? window.AIProvider.getSettings() : null;
-              const signedIn = Boolean(window.Auth && typeof window.Auth.getUser === 'function' && window.Auth.getUser());
-              const hasKey = Boolean(s && s.mode === 'byok' && s.apiKey);
-              const isLocal = !hasKey && (!signedIn || (s && (s.allowRemote === false || s.mode === 'local')));
-              return isLocal ? window.escapeHTML(t('ai.local_fixes_badge', 'Local fixes, no AI connected')) : t('braindump.ai_assistant', 'AI Assistant:');
-            })()}</span>
-            <button type="button" class="ai-toolbar-btn" data-ai-action="grammar" data-target="journal" title="${window.escapeHTML(t('braindump.fix_grammar', 'Fix Grammar'))}">
-              <i data-lucide="check-check"></i> ${t('braindump.fix_grammar', 'Fix Grammar')}
+            <span class="ai-toolbar-label"><i data-lucide="sparkles"></i> <span data-i18n="${aiBadgeKey}">${window.escapeHTML(t(aiBadgeKey, aiBadgeFallback))}</span></span>
+            <button type="button" class="ai-toolbar-btn" data-ai-action="grammar" data-target="journal" data-i18n-title="braindump.fix_grammar" title="${window.escapeHTML(t('braindump.fix_grammar', 'Fix Grammar'))}">
+              <i data-lucide="check-check"></i> <span data-i18n="braindump.fix_grammar">${t('braindump.fix_grammar', 'Fix Grammar')}</span>
             </button>
-            <button type="button" class="ai-toolbar-btn" data-ai-action="refine" data-target="journal" title="${window.escapeHTML(t('braindump.refine_voice', 'Refine Voice'))}">
-              <i data-lucide="sparkles"></i> ${t('braindump.refine_voice', 'Refine Voice')}
+            <button type="button" class="ai-toolbar-btn" data-ai-action="refine" data-target="journal" data-i18n-title="braindump.refine_voice" title="${window.escapeHTML(t('braindump.refine_voice', 'Refine Voice'))}">
+              <i data-lucide="sparkles"></i> <span data-i18n="braindump.refine_voice">${t('braindump.refine_voice', 'Refine Voice')}</span>
             </button>
-            <button type="button" class="ai-toolbar-btn" data-ai-action="summarize" data-target="journal" title="${window.escapeHTML(t('braindump.summarize', 'Summarize'))}">
-              <i data-lucide="file-text"></i> ${t('braindump.summarize', 'Summarize')}
+            <button type="button" class="ai-toolbar-btn" data-ai-action="summarize" data-target="journal" data-i18n-title="braindump.summarize" title="${window.escapeHTML(t('braindump.summarize', 'Summarize'))}">
+              <i data-lucide="file-text"></i> <span data-i18n="braindump.summarize">${t('braindump.summarize', 'Summarize')}</span>
             </button>
-            <button type="button" class="ai-toolbar-btn" data-ai-action="tasks" data-target="journal" title="${window.escapeHTML(t('braindump.extract_tasks', 'Extract Tasks'))}">
-              <i data-lucide="list-todo"></i> ${t('braindump.extract_tasks', 'Extract Tasks')}
+            <button type="button" class="ai-toolbar-btn" data-ai-action="tasks" data-target="journal" data-i18n-title="braindump.extract_tasks" title="${window.escapeHTML(t('braindump.extract_tasks', 'Extract Tasks'))}">
+              <i data-lucide="list-todo"></i> <span data-i18n="braindump.extract_tasks">${t('braindump.extract_tasks', 'Extract Tasks')}</span>
             </button>
           </div>
 
-          <input type="text" id="journal-tags" class="input" dir="auto" placeholder="${t('journal.tags_placeholder')}" aria-label="${window.escapeHTML(t('journal.tags_placeholder', 'Tags (comma separated)'))}" value="${safeTags}">
+          <input type="text" id="journal-tags" class="input" dir="auto" data-i18n-placeholder="journal.tags_placeholder" data-i18n-aria-label="journal.tags_placeholder" placeholder="${t('journal.tags_placeholder')}" aria-label="${window.escapeHTML(t('journal.tags_placeholder', 'Tags (comma separated)'))}" value="${safeTags}">
 
           <div style="display: flex; gap: 1rem; justify-content: flex-end; margin-top: 1rem;">
-            <button id="cancel-entry" class="btn btn-secondary">${t('common.cancel')}</button>
-            <button id="save-entry" class="btn btn-primary">${t('journal.save_entry')}</button>
+            <button id="cancel-entry" class="btn btn-secondary" data-i18n="common.cancel">${t('common.cancel')}</button>
+            <button id="save-entry" class="btn btn-primary" data-i18n="journal.save_entry">${t('journal.save_entry')}</button>
           </div>
         </div>
       </div>
