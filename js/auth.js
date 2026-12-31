@@ -2940,7 +2940,10 @@ window.Auth = (function() {
     let cleared = true;
     try {
       if (window.MJStorage && typeof window.MJStorage.wipeDeviceData === 'function') {
-        await window.MJStorage.wipeDeviceData();
+        // The wipe reports a failed clear by resolving false, not by throwing, so
+        // the result has to be read or the user hears the clean-delete message.
+        const wiped = await window.MJStorage.wipeDeviceData();
+        if (wiped === false) cleared = false;
       }
       if (typeof localStorage !== 'undefined' && localStorage) {
         localStorage.removeItem('mj_search_cache');
