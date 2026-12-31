@@ -524,6 +524,7 @@ window.Goals = (function() {
     const returnTo = origin && origin.id === editingId ? origin : null;
 
     let milestones = [];
+    let savedMessage = '';
     if (editingId) {
       const updates = {};
       const msContainer = container.querySelector('#milestones-container');
@@ -545,17 +546,19 @@ window.Goals = (function() {
       if (goalValueChanged(deadlineEl)) updates.deadline = deadline;
       if (goalValueChanged(statusEl)) updates.status = status;
       window.MJStorage.updateItem('mj_goals', editingId, updates);
-      window.App.showToast(t('goals.goal_updated'), 'success');
+      savedMessage = t('goals.goal_updated');
     } else {
       milestones = msInputs.map(input => ({ id: window.MJStorage.generateId(), text: input.value.trim(), completed: false })).filter(m => m.text);
       const created = window.MJStorage.addItem('mj_goals', { title, description, pitfalls, category, deadline, status, milestones, tags: [] });
       if (created && created.id) markRecentlyAdded(created.id);
-      window.App.showToast(t('goals.goal_created'), 'success');
+      savedMessage = t('goals.goal_created');
     }
     // The write is not durable yet. Discarding the editor now would take the typed
     // goal and its milestones away before storage has confirmed anything, so the
     // editor closes only once the write lands. A rejected write leaves it open.
     const closeEditor = () => {
+      // Only now is the goal really saved, so only now is it announced.
+      window.App.showToast(savedMessage, 'success');
       edit = null;
       if (!returnTo) {
         withTransition(render);
@@ -1515,5 +1518,5 @@ window.Goals = (function() {
     else if (window.lucide) window.lucide.createIcons({ root: container });
   }
 
-  return { init, render, discardGoalEdit, withTransition, markRecentlyAdded, leaveSection, launchGoalPlanner, revealKeywordGoal, getCategoryLabel: translateCategory, milestoneCompletion, finishAfterWrite };
+  return { init, render, discardGoalEdit, withTransition, markRecentlyAdded, leaveSection, launchGoalPlanner, revealKeywordGoal, getCategoryLabel: translateCategory, milestoneCompletion, finishAfterWrite, _saveGoalFromForm: saveGoalFromForm };
 })();
