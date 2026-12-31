@@ -1315,6 +1315,7 @@ function createAppHarness(options = {}) {
     parseInt,
     parseFloat,
     isNaN,
+    ...(options.Intl ? { Intl: options.Intl } : {}),
     globalThis: win
   };
 
@@ -4815,6 +4816,52 @@ test('an open journal entry relabels itself in the new language without touching
     assert.equal(content.getAttribute('placeholder'), 'Write your thoughts...');
     assert.equal(doc.getElementById('save-entry').textContent, 'Save Entry');
     assert.equal(grammar.textContent.trim(), 'Fix Grammar');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('a device time zone change while the calendar stays open rebuilds the grid', () => {
+  // Timestamp-bearing items are placed by the device's local day. A zone change
+  // (travel, or the OS correcting itself) moves them, so the open grid has to be
+  // rebuilt instead of only re-marking today.
+  let zone = 'Asia/Hebron';
+  const RealIntl = globalThis.Intl;
+  const zoneIntl = {
+    DateTimeFormat: function DateTimeFormat(...args) {
+      const instance = new RealIntl.DateTimeFormat(...args);
+      const originalResolved = instance.resolvedOptions.bind(instance);
+      instance.resolvedOptions = () => Object.assign(originalResolved(), { timeZone: zone });
+      return instance;
+    },
+    NumberFormat: RealIntl.NumberFormat,
+    getCanonicalLocales: RealIntl.getCanonicalLocales,
+    supportedLocalesOf: RealIntl.supportedLocalesOf
+  };
+
+  const h = createAppHarness({ innerWidth: 390, extraModules: ['js/calendar.js'], Intl: zoneIntl });
+  try {
+    const { App, Calendar } = h.window;
+    const doc = h.document;
+    App.navigate('calendar');
+
+    const section = doc.getElementById('section-calendar');
+    const firstDay = section.querySelector('.calendar-day[data-date]');
+    assert.equal(Boolean(firstDay), true, 'the calendar grid must render');
+    firstDay.setAttribute('data-probe', 'kept');
+
+    Calendar.refreshTodayMarker();
+    assert.equal(Boolean(section.querySelector('[data-probe="kept"]')), true, 'the same zone must not rebuild the grid');
+
+    zone = 'America/New_York';
+    Calendar.refreshTodayMarker();
+    assert.equal(Boolean(section.querySelector('[data-probe="kept"]')), false, 'a new zone must rebuild the grid');
+    assert.equal(Boolean(section.querySelector('.calendar-day[data-date]')), true, 'the rebuilt grid still renders');
+
+    // And once rebuilt, the same zone settles again instead of rebuilding every minute.
+    section.querySelector('.calendar-day[data-date]').setAttribute('data-probe', 'second');
+    Calendar.refreshTodayMarker();
+    assert.equal(Boolean(section.querySelector('[data-probe="second"]')), true, 'a settled zone must not rebuild again');
   } finally {
     h.cleanup();
   }

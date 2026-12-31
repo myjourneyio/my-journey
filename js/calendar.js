@@ -112,6 +112,21 @@ window.Calendar = (function() {
 
   let currentDate = new Date();
   let selectedDate = new Date();
+
+  // Timestamp-bearing items land on the device's local day, so a time zone or DST
+  // change while the calendar stays open moves them to a different cell.
+  function deviceDayClock() {
+    let zone = '';
+    try {
+      if (typeof Intl !== 'undefined' && Intl.DateTimeFormat) {
+        zone = String(Intl.DateTimeFormat().resolvedOptions().timeZone || '');
+      }
+    } catch (err) {}
+    let offset = '';
+    try { offset = String(new Date().getTimezoneOffset()); } catch (err) {}
+    return zone + '|' + offset;
+  }
+  let renderedDayClock = null;
   const eventFields = ['title', 'notes', 'date', 'type', 'color'];
   let initialEventValues = null;
 
@@ -537,6 +552,11 @@ window.Calendar = (function() {
 
   function refreshTodayMarker() {
     if (!container || !container.classList.contains('active')) return;
+    const clock = deviceDayClock();
+    if (renderedDayClock !== null && clock !== renderedDayClock) {
+      render({ preserveOpenEventForm: true });
+      return;
+    }
     const previous = container.querySelector('.calendar-day.today');
     const today = container.querySelector(`.calendar-day[data-date="${getLocalDateStr()}"]`);
     if (previous === today) return;
@@ -551,6 +571,7 @@ window.Calendar = (function() {
   }
 
   function render(options) {
+    renderedDayClock = deviceDayClock();
     const openPanel = options && options.preserveOpenEventForm === true && container.classList.contains('active')
       ? container.querySelector('#event-form-panel') : null;
     const draftPanel = openPanel && openPanel.style.display === 'block' ? openPanel : null;
