@@ -23,6 +23,8 @@ const root = path.join(__dirname, '..');
 // Helper to create an in-memory mock Supabase client for testing
 function createMockSupabase() {
   const db = {
+    // Tests put a user id here to make that user's referral_credits write fail.
+    failCreditWritesFor: new Set(),
     referral_codes: new Map(),
     referrals: new Map(),
     referral_credits: new Map(),
@@ -121,6 +123,13 @@ function createMockSupabase() {
         },
 
         upsert(record) {
+          if (tableName === 'referral_credits' && db.failCreditWritesFor && db.failCreditWritesFor.has(record.user_id)) {
+            const failure = { data: null, error: { message: 'write failed' } };
+            return {
+              select: () => ({ single: async () => failure, maybeSingle: async () => failure }),
+              then: (resolve) => Promise.resolve(failure).then(resolve)
+            };
+          }
           const table = db[tableName];
           if (!table) db[tableName] = new Map();
           const key = record.user_id || record.id;
@@ -576,6 +585,63 @@ describe('Referrals & Plus Credits Test Suite', async () => {
     // user_entitlements must NOT be touched or created
     assert.strictEqual(mock._db.user_entitlements.get(referrerId), undefined);
     assert.strictEqual(mock._db.user_entitlements.get(referredId), undefined);
+  });
+
+  test('a failed grant leaves the referral pending instead of burning the reward', async () => {
+    const mock = createMockSupabase();
+    const referrerId = 'referrer_E';
+    const referredId = 'referred_F';
+
+    mock._db.auth_users.set(referredId, {
+      id: referredId,
+      created_at: new Date(Date.now() - 4 * 24 * 60 * 60 * 1000).toISOString(),
+    });
+    mock._db.referrals.set('ref_300', {
+      id: 'ref_300',
+      referrer_id: referrerId,
+      referred_id: referredId,
+      status: 'pending',
+      created_at: new Date(Date.now() - 4 * 24 * 60 * 60 * 1000).toISOString(),
+    });
+    mock._db.failCreditWritesFor.add(referredId);
+
+    const res = await processCheck({ supabaseAdmin: mock, user: { id: referrerId }, referralId: 'ref_300' });
+
+    assert.strictEqual(res.ok, true);
+    assert.strictEqual(res.data.rewarded.length, 0, 'a failed grant is not a reward');
+    assert.strictEqual(res.data.failed.length, 1);
+    assert.strictEqual(res.data.failed[0].reason, 'credit_update_failed');
+    assert.strictEqual(mock._db.referrals.get('ref_300').status, 'pending',
+      'the referral must stay pending so the next check can pay it');
+  });
+
+  test('a referral where neither side can gain days is spent but not reported as a reward', async () => {
+    const mock = createMockSupabase();
+    const referrerId = 'referrer_G';
+    const referredId = 'referred_H';
+    const cappedUntil = new Date(Date.now() + 200 * 24 * 60 * 60 * 1000).toISOString();
+
+    mock._db.auth_users.set(referredId, {
+      id: referredId,
+      created_at: new Date(Date.now() - 4 * 24 * 60 * 60 * 1000).toISOString(),
+    });
+    mock._db.referral_credits.set(referrerId, { user_id: referrerId, credit_until: cappedUntil, total_days: 180 });
+    mock._db.referral_credits.set(referredId, { user_id: referredId, credit_until: cappedUntil, total_days: 180 });
+    mock._db.referrals.set('ref_400', {
+      id: 'ref_400',
+      referrer_id: referrerId,
+      referred_id: referredId,
+      status: 'pending',
+      created_at: new Date(Date.now() - 4 * 24 * 60 * 60 * 1000).toISOString(),
+    });
+
+    const res = await processCheck({ supabaseAdmin: mock, user: { id: referrerId }, referralId: 'ref_400' });
+
+    assert.strictEqual(res.ok, true);
+    assert.strictEqual(res.data.rewarded.length, 0, 'nobody gained days, so this is not a reward');
+    assert.strictEqual(res.data.skipped.length, 1);
+    assert.strictEqual(mock._db.referrals.get('ref_400').status, 'rewarded',
+      'a capped referral is spent, not retried forever');
   });
 
   test('Play subscriber gets credit in referral_credits and Play row is untouched', async () => {

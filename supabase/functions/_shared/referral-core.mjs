@@ -7,6 +7,11 @@
 
 export const MAX_REFERRAL_DAYS = 180;
 export const DAYS_PER_REWARD = 30;
+
+// A grant that failed for one of these reasons can succeed on the next check. The
+// referral stays pending so that retry can happen; anything else (a capped or
+// missing account) is final and the referral is spent without granting again.
+const RETRYABLE_GRANT_FAILURES = new Set(["database_error", "credit_update_failed"]);
 export const MAX_REWARDS_PER_USER = 6; // 180 / 30
 export const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 export const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
@@ -401,6 +406,8 @@ export async function processCheck({ supabaseAdmin, user, referralId, now = new 
   }
 
   const rewarded = [];
+  const skipped = [];
+  const failed = [];
 
   for (const ref of pendingReferrals) {
     // 2. Fetch referred user account creation timestamp
@@ -431,7 +438,39 @@ export async function processCheck({ supabaseAdmin, user, referralId, now = new 
       continue;
     }
 
-    // 3. Mark referral as rewarded atomically
+    // 3. Grant both sides first, then mark. Marking first burned the reward
+    // whenever a grant failed: the row left the pending query and nobody could
+    // retry it, while the user was told they had earned days. A retry after a
+    // partial failure can grant the side that succeeded a second time, which the
+    // 180-day cap bounds; losing the reward outright is the worse outcome.
+    const referrerCredit = await grantReferralCredit({
+      supabaseAdmin,
+      userId: ref.referrer_id,
+      now,
+    });
+
+    const referredCredit = await grantReferralCredit({
+      supabaseAdmin,
+      userId: ref.referred_id,
+      now,
+    });
+
+    const retryableFailure = [referrerCredit, referredCredit].find(
+      (credit) => credit && credit.granted === false && RETRYABLE_GRANT_FAILURES.has(credit.reason)
+    );
+
+    if (retryableFailure) {
+      // Nothing is marked, so the next check picks this referral up again.
+      failed.push({
+        referral_id: ref.id,
+        referrer_id: ref.referrer_id,
+        referred_id: ref.referred_id,
+        reason: retryableFailure.reason,
+      });
+      continue;
+    }
+
+    // 4. Mark the referral rewarded only now that the grants have run.
     const { data: updatedRef, error: updateErr } = await supabaseAdmin
       .from("referrals")
       .update({
@@ -444,30 +483,30 @@ export async function processCheck({ supabaseAdmin, user, referralId, now = new 
       .maybeSingle();
 
     if (updateErr || !updatedRef) {
+      failed.push({
+        referral_id: ref.id,
+        referrer_id: ref.referrer_id,
+        referred_id: ref.referred_id,
+        reason: "mark_failed",
+      });
       continue;
     }
 
-    // 4. Grant 30 days of Plus in referral_credits to referrer
-    const referrerCredit = await grantReferralCredit({
-      supabaseAdmin,
-      userId: ref.referrer_id,
-      now,
-    });
-
-    // 5. Grant 30 days of Plus in referral_credits to referred new user
-    const referredCredit = await grantReferralCredit({
-      supabaseAdmin,
-      userId: ref.referred_id,
-      now,
-    });
-
-    rewarded.push({
+    const entry = {
       referral_id: ref.id,
       referrer_id: ref.referrer_id,
       referred_id: ref.referred_id,
       referrer_credit: referrerCredit,
       referred_credit: referredCredit,
-    });
+    };
+
+    // Neither side gained days (both at the cap, say). The referral is spent, but
+    // calling it a reward would tell the user they earned days they did not get.
+    if (referrerCredit.granted === true || referredCredit.granted === true) {
+      rewarded.push(entry);
+    } else {
+      skipped.push(entry);
+    }
   }
 
   return {
@@ -476,6 +515,8 @@ export async function processCheck({ supabaseAdmin, user, referralId, now = new 
     data: {
       checked: pendingReferrals.length,
       rewarded,
+      skipped,
+      failed,
     },
   };
 }
