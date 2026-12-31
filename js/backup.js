@@ -1216,10 +1216,29 @@ window.Backup = (function() {
     }
   }
 
+  function restoreUniqueId() {
+    if (window.MJStorage && typeof window.MJStorage.generateId === 'function') {
+      return window.MJStorage.generateId();
+    }
+    return 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+  }
+
   function stampRestoredItems(items, nowIso) {
     if (!Array.isArray(items)) return [];
     const stamp = nowIso || new Date().toISOString();
-    return items.map(item => (item && typeof item === 'object' ? { ...item, updatedAt: stamp } : item));
+    // Two restored records cannot share an id: every later lookup returns the first
+    // one and deleting either removes both. A duplicate gets a fresh id so both
+    // survive, which is the only way to keep everything the backup carried.
+    const seen = new Set();
+    return items.map(item => {
+      if (!item || typeof item !== 'object') return item;
+      const next = { ...item, updatedAt: stamp };
+      if (next.id) {
+        if (seen.has(next.id)) next.id = restoreUniqueId();
+        seen.add(next.id);
+      }
+      return next;
+    });
   }
 
   function restoreSafetySnapshot() {
@@ -2082,6 +2101,7 @@ window.Backup = (function() {
     exportSingleJournalMarkdown,
     inspectFile,
     restoreFromJSON,
+    planRestore,
     createSafetySnapshot,
     getSafetySnapshot,
     restoreSafetySnapshot,
