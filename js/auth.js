@@ -1256,7 +1256,10 @@ window.Auth = (function() {
   }
 
   function getPendingSyncCount(userId) {
-    const queue = getPendingSyncQueue();
+    // A queue the device would not store lives only in memory, and the replay sends
+    // it first. It is still unsent work, so the count behind the sign-out warning has
+    // to include it or the user is warned about nothing and loses it on reload.
+    const queue = offlineQueueMemory ? offlineQueueMemory.slice() : getPendingSyncQueue();
     if (!queue.length) return 0;
     if (!userId) return queue.length;
     return queue.filter(op => !op || !op.userId || op.userId === userId).length;
@@ -3015,6 +3018,7 @@ window.Auth = (function() {
     uploadToCloud,
     syncBidirectional,
     getPendingOfflineQueue,
+    getPendingSyncCount,
     processPendingOfflineQueue,
     retryFailedSync,
     getFailedSyncCount,

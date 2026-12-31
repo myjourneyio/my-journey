@@ -64,7 +64,10 @@ async function setup(initialStore = {}, options = {}) {
     console: { log() {}, warn() {}, error() {} },
     localStorage: {
       getItem: (k) => (k in store ? store[k] : null),
-      setItem: (k, v) => { store[k] = String(v); },
+      setItem: (k, v) => {
+        if (options.refuseQueueWrites && k === QUEUE_KEY) throw new Error('QuotaExceededError');
+        store[k] = String(v);
+      },
       removeItem: (k) => { delete store[k]; },
     },
     setTimeout, clearTimeout, setInterval() {}, clearInterval() {},
@@ -238,4 +241,17 @@ test("a retry that leaves another account's writes waiting does not report succe
   assert.equal(result.remaining, 1, "it is still waiting");
   assert.equal(result.success, false,
     "Settings must not announce everything synced while the row shows outstanding changes");
+});
+
+test("a queue the device would not store is still counted as unsent work", async () => {
+  // The device refuses to store the queue, so the operation lives only in memory.
+  const { Auth, store } = await setup({}, { online: false, refuseQueueWrites: true });
+  assert.equal(Auth.getPendingSyncCount('u1'), 0);
+
+  Auth.syncAdd('mj_journal', { id: 'j-memory', title: 'Written offline' });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  assert.equal(store[QUEUE_KEY], undefined, 'the queue really was not stored');
+  assert.equal(Auth.getPendingSyncCount('u1'), 1,
+    'the sign-out warning must count a write held only in memory');
 });
