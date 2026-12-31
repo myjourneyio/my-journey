@@ -1718,11 +1718,33 @@ window.Backup = (function() {
       if (created && created.id) count++;
     }
 
-    if (window.App && window.App.showToast) {
-      window.App.showToast(t('backup.tasks_imported_csv', 'Successfully imported {count} tasks from CSV', { count: count }), 'success');
+    const announceImported = () => {
+      if (window.App && window.App.showToast) {
+        window.App.showToast(t('backup.tasks_imported_csv', 'Successfully imported {count} tasks from CSV', { count: count }), 'success');
+      }
+      refreshActiveSection();
+    };
+
+    // addItem hands back an id before the write commits, and a refused write is rolled
+    // back by the storage layer. Counting rows that are still in flight lets the import
+    // claim twenty tasks the user is about to watch disappear.
+    const pending = window.MJStorage && typeof window.MJStorage.pendingWrite === 'function'
+      ? window.MJStorage.pendingWrite()
+      : null;
+    if (pending && typeof pending.then === 'function') {
+      pending.then((ok) => {
+        if (ok === false) {
+          if (window.App && window.App.showToast) {
+            window.App.showToast(t('backup.import_failed', 'Failed to import data'), 'error');
+          }
+          return;
+        }
+        announceImported();
+      }, () => {});
+      return count;
     }
 
-    refreshActiveSection();
+    announceImported();
     return count;
   }
 

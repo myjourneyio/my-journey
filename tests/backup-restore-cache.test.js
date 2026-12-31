@@ -1383,3 +1383,48 @@ test('an overwrite restore tells the cloud about the items it removed', async ()
     delete global.window.Auth;
   }
 });
+
+test('a CSV import waits for the write before it reports the tasks as imported', async () => {
+  const { Backup, Storage } = setupTestEnvironment();
+  const toasts = [];
+  const realShowToast = global.window.App.showToast;
+  global.window.App.showToast = (message, type) => toasts.push({ message, type });
+
+  const realPendingWrite = global.window.MJStorage.pendingWrite;
+  global.window.MJStorage.pendingWrite = () => Promise.resolve(false);
+
+  try {
+    const csv = 'title,status\nBuy milk,todo\nWalk the dog,todo\n';
+    const count = Backup.importTasksFromCSV(csv);
+    assert.equal(count, 2, 'the count still reports the rows that were built');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    const messages = toasts.map((toast) => toast.message);
+    assert.ok(!messages.includes('Successfully imported 2 tasks from CSV'),
+      'a refused write must not be reported as a successful import');
+    assert.ok(messages.includes('Failed to import data'), 'the failure has to be said out loud');
+    assert.equal(toasts.find((toast) => toast.message === 'Failed to import data').type, 'error');
+  } finally {
+    global.window.App.showToast = realShowToast;
+    global.window.MJStorage.pendingWrite = realPendingWrite;
+  }
+});
+
+test('a CSV import still confirms success once the write lands', async () => {
+  const { Backup } = setupTestEnvironment();
+  const toasts = [];
+  const realShowToast = global.window.App.showToast;
+  global.window.App.showToast = (message, type) => toasts.push({ message, type });
+  const realPendingWrite = global.window.MJStorage.pendingWrite;
+  global.window.MJStorage.pendingWrite = () => Promise.resolve(true);
+
+  try {
+    Backup.importTasksFromCSV('title,status\nBuy milk,todo\n');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.ok(toasts.some((toast) => toast.type === 'success' && /imported/i.test(toast.message)),
+      'a committed import still confirms');
+  } finally {
+    global.window.App.showToast = realShowToast;
+    global.window.MJStorage.pendingWrite = realPendingWrite;
+  }
+});
