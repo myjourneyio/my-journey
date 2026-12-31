@@ -417,8 +417,14 @@ window.Share = (function() {
         // The invitation and its ?challenge= link are the only way back to this decision,
         // so neither is consumed until the write is confirmed.
         const acceptChallenge = () => {
+          // One invitation, one record: a retry after a refused write reuses this id
+          // instead of adding the goal or habit twice.
+          const attemptId = pendingChallengeToken ? `challenge-${pendingChallengeToken}` : '';
+          const addChallenge = (collection, item) => (attemptId
+            ? window.MJStorage.addItem(collection, item, { id: attemptId })
+            : window.MJStorage.addItem(collection, item));
           if (challenge.t === 'habit') {
-            window.MJStorage.addItem('mj_habits', {
+            addChallenge('mj_habits', {
               name: challenge.n,
               color: challenge.c || '#3B82F6',
               entries: {},
@@ -429,7 +435,7 @@ window.Share = (function() {
             window.App.showToast(shareT('challenge.accepted_habit', 'Challenge accepted! Added "{title}" to your habits.', { title: challenge.n }), 'success');
             destination = 'progress';
           } else {
-            window.MJStorage.addItem('mj_goals', {
+            addChallenge('mj_goals', {
               title: challenge.n,
               description: `Partner accountability challenge (${challenge.d || 30} days).`,
               category: 'Challenge',

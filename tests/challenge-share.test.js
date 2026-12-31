@@ -91,7 +91,12 @@ function receiveChallenge(useLayer = true, type = 'habit', locale = null, name =
           sandbox.window.location = new URL(url);
         }
       },
-      MJStorage: { addItem(key, item) { calls.push(['add', key, (item.name || item.title)]); } },
+      MJStorage: {
+        addItem(key, item, options) {
+          calls.push(['add', key, (item.name || item.title)]);
+          if (options && options.id) calls.push(['add-id', options.id]);
+        }
+      },
       addEventListener(event, callback, options) {
         assert.equal(event, 'popstate');
         assert.equal(options.once, true);
@@ -114,18 +119,18 @@ function receiveChallenge(useLayer = true, type = 'habit', locale = null, name =
   vm.runInNewContext(shareSource, sandbox);
   sandbox.window.Share.init();
   assert.equal(sandbox.window.location.href, invite);
-  return { sandbox, callbacks, calls, baseState, name, toasts };
+  return { sandbox, callbacks, calls, baseState, name, toasts, token };
 }
 
 test('Accepting an invite waits for modal history to settle before stripping the query and navigating', () => {
-  const { sandbox, callbacks, calls, baseState, name } = receiveChallenge();
+  const { sandbox, callbacks, calls, baseState, name, token } = receiveChallenge();
   callbacks['accept-challenge-btn']();
   callbacks['accept-challenge-btn']();
-  assert.deepEqual(calls, [['add', 'mj_habits', name], ['close', 'modal-accept-challenge']]);
+  assert.deepEqual(calls, [['add', 'mj_habits', name], ['add-id', `challenge-${token}`], ['close', 'modal-accept-challenge']]);
   assert.equal(sandbox.window.pendingChallenge, null);
   sandbox.window.history.state = baseState;
   callbacks.popstate();
-  assert.deepEqual(calls.slice(2), [
+  assert.deepEqual(calls.slice(3), [
     ['replace', baseState, 'https://example.test/?fixture=keep%20as%20typed#dashboard'],
     ['navigate', 'progress']
   ]);
@@ -200,13 +205,14 @@ test('A refused write keeps the invitation and its recovery link instead of cons
 });
 
 test('A confirmed write accepts the challenge and settles the invitation as before', async () => {
-  const { sandbox, callbacks, calls, toasts } = receiveChallenge(false);
+  const { sandbox, callbacks, calls, toasts, token } = receiveChallenge(false);
   sandbox.window.MJStorage.pendingWrite = () => Promise.resolve(true);
   callbacks['accept-challenge-btn']();
   await new Promise((resolve) => setImmediate(resolve));
 
   assert.deepEqual(calls, [
     ['add', 'mj_habits', 'Morning walk'],
+    ['add-id', `challenge-${token}`],
     ['close', 'modal-accept-challenge'],
     ['replace', { mj: 'section', section: 'dashboard', mjIdx: 1 }, 'https://example.test/?fixture=keep%20as%20typed#dashboard'],
     ['navigate', 'progress']
