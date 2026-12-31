@@ -1555,10 +1555,21 @@ window.Backup = (function() {
     }
     if (mode === 'overwrite') forgetRemovedItems(plan.removed);
     const settings = parsedObj.settings || {};
-    // Restore only allowlisted safe settings (silently ignore secrets/denied keys)
-    applyAllowedSettings(settings, parsedObj);
+    // The collections are committed by now. A settings or timestamp write that
+    // throws here must not swallow the outcome: the restore did happen, and the
+    // caller has to be able to say so instead of leaving the user with nothing.
+    try {
+      // Restore only allowlisted safe settings (silently ignore secrets/denied keys)
+      applyAllowedSettings(settings, parsedObj);
+    } catch (err) {
+      console.warn('Restore applied the collections but not the saved settings:', err && err.message ? err.message : err);
+    }
 
-    localStorage.setItem('mj_last_restore', new Date().toISOString());
+    try {
+      localStorage.setItem('mj_last_restore', new Date().toISOString());
+    } catch (err) {
+      console.warn('Could not record the restore time');
+    }
 
     if (window.Settings && window.Settings.loadSettings) {
       window.Settings.loadSettings();

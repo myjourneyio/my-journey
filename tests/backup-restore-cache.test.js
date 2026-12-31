@@ -1428,3 +1428,29 @@ test('a CSV import still confirms success once the write lands', async () => {
     global.window.MJStorage.pendingWrite = realPendingWrite;
   }
 });
+
+test('a settings write that fails does not hide a restore that already happened', async () => {
+  const { Backup, Storage, localStorage } = setupTestEnvironment();
+  Storage.setData('mj_braindump', []);
+
+  // The restored collections commit, then the saved settings cannot be written.
+  const realSetItem = localStorage.setItem.bind(localStorage);
+  localStorage.setItem = (key, value) => {
+    if (key === 'mj_theme') throw new Error('QuotaExceededError');
+    realSetItem(key, value);
+  };
+
+  let result;
+  try {
+    result = Backup.restoreFromJSON({
+      version: '2.0.0',
+      data: { mj_braindump: [{ id: 'restored-note', title: 'Restored' }] },
+      settings: { mj_theme: 'dark' }
+    }, 'overwrite', false);
+  } finally {
+    localStorage.setItem = realSetItem;
+  }
+
+  assert.equal(result && result.success, true, 'the restore is reported even though a setting could not be saved');
+  assert.deepEqual(Storage.getData('mj_braindump').map((item) => item.id), ['restored-note']);
+});
