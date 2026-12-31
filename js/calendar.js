@@ -56,6 +56,15 @@ window.Calendar = (function() {
     return new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
   }
 
+  // Visible day numbers and overflow counts use the interface's number format, so
+  // they match the locale-formatted accessible label next to them.
+  function calendarNumber(value) {
+    if (window.I18n && typeof window.I18n.formatNumber === 'function') {
+      try { return window.I18n.formatNumber(value); } catch (err) { /* fall through */ }
+    }
+    return String(value);
+  }
+
   function calendarDateKey(value) {
     if (typeof value !== 'string') return null;
 
@@ -613,14 +622,14 @@ window.Calendar = (function() {
         if(item._itemType === 'goal') color = 'var(--accent-success)';
         return `<div class="event-dot" style="background-color:${color};"></div>`;
       }).join('');
-      const moreIndicator = dayItems.length > 3 ? `<div style="font-size: 0.7rem; font-weight: bold; color: var(--text-tertiary); margin-inline-start: 2px;">+${dayItems.length - 3}</div>` : '';
+      const moreIndicator = dayItems.length > 3 ? `<div style="font-size: 0.7rem; font-weight: bold; color: var(--text-tertiary); margin-inline-start: 2px;">+${calendarNumber(dayItems.length - 3)}</div>` : '';
 
       calendarDaysHtml += `
         <div class="calendar-day ${isToday ? 'today' : ''} ${isSelected ? 'selected' : ''}" data-date="${dateStr}"
              role="button" tabindex="${d === tabDay ? 0 : -1}" aria-label="${window.escapeHTML(label)}"
              aria-pressed="${isSelected}"${isToday ? ' aria-current="date"' : ''}>
           <div style="display:flex; justify-content:flex-end;">
-            <div class="calendar-day-num">${d}</div>
+            <div class="calendar-day-num">${calendarNumber(d)}</div>
           </div>
           <div style="display:flex; gap:4px; margin-top: auto; flex-wrap: wrap; align-items: center;">${dotsHtml}${moreIndicator}</div>
         </div>
@@ -844,5 +853,5 @@ window.Calendar = (function() {
     timeout = window.setTimeout(cancel, 1500);
   }
 
-  return { init, render, discardEventDraft, refreshTodayMarker, showEventDate, getDateLabel, getCalendarDateKey: calendarDateKey, revealKeywordEvent, reopenEventFormWith };
+  return { init, render, discardEventDraft, refreshTodayMarker, showEventDate, getDateLabel, getCalendarDateKey: calendarDateKey, revealKeywordEvent, reopenEventFormWith, calendarNumber };
 })();

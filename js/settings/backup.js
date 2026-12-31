@@ -358,11 +358,21 @@ window.SettingsBackup = (function() {
       }
     }
 
+    // Sizes and counts are shown in the interface's number format, so an Arabic
+    // screen does not mix locale digits with a fixed "1.5 KB" style.
+    const formatNumber = (value, options) => {
+      if (window.I18n && typeof window.I18n.formatNumber === 'function') {
+        try { return window.I18n.formatNumber(value, options); } catch (err) { /* fall through */ }
+      }
+      return options && typeof options.maximumFractionDigits === 'number'
+        ? Number(value).toFixed(options.maximumFractionDigits)
+        : String(value);
+    };
     const formatSize = (bytes) => {
-      if (bytes < 1024) return `${bytes} B`;
-      if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-      if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-      return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+      if (bytes < 1024) return `${formatNumber(bytes)} B`;
+      if (bytes < 1024 * 1024) return `${formatNumber(bytes / 1024, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} KB`;
+      if (bytes < 1024 * 1024 * 1024) return `${formatNumber(bytes / (1024 * 1024), { minimumFractionDigits: 2, maximumFractionDigits: 2 })} MB`;
+      return `${formatNumber(bytes / (1024 * 1024 * 1024), { minimumFractionDigits: 2, maximumFractionDigits: 2 })} GB`;
     };
 
     // 3. Check for navigator.storage estimate
@@ -378,34 +388,36 @@ window.SettingsBackup = (function() {
     }
 
     if (actualQuota > 0) {
-      const pct = Math.min(100, Math.max(0.1, ((actualUsage / actualQuota) * 100))).toFixed(1);
+      const pctValue = Math.min(100, Math.max(0.1, ((actualUsage / actualQuota) * 100)));
+      const pct = formatNumber(pctValue, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
       textEl.textContent = t('settings.storage_usage_quota',
         `${formatSize(actualUsage)} of ${formatSize(actualQuota)} available (${pct}%)`,
         { used: formatSize(actualUsage), quota: formatSize(actualQuota), percent: pct });
-      if (barEl) barEl.style.width = `${Math.max(1, pct)}%`;
+      if (barEl) barEl.style.width = `${pctValue}%`;
     } else {
       const maxStorage = 5 * 1024 * 1024;
-      const percent = Math.min(100, Math.max(1, ((totalBytes / maxStorage) * 100))).toFixed(1);
+      const percentValue = Math.min(100, Math.max(1, ((totalBytes / maxStorage) * 100)));
+      const percent = formatNumber(percentValue, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
       textEl.textContent = t('settings.storage_usage_estimate',
         `${formatSize(totalBytes)} of ~5 MB (${percent}%)`,
         { used: formatSize(totalBytes), percent: percent });
-      if (barEl) barEl.style.width = `${percent}%`;
+      if (barEl) barEl.style.width = `${percentValue}%`;
     }
 
     if (notesEl) {
       notesEl.textContent = t('settings.storage_size_items',
         `${formatSize(notesBytes)} (${notesCount} items)`,
-        { size: formatSize(notesBytes), count: notesCount });
+        { size: formatSize(notesBytes), count: formatNumber(notesCount) });
     }
     if (journalEl) {
       journalEl.textContent = t('settings.storage_size_entries',
         `${formatSize(journalBytes)} (${journalCount} entries)`,
-        { size: formatSize(journalBytes), count: journalCount });
+        { size: formatSize(journalBytes), count: formatNumber(journalCount) });
     }
     if (tasksEl) {
       tasksEl.textContent = t('settings.storage_size_items',
         `${formatSize(tasksBytes)} (${tasksCount + goalsCount} items)`,
-        { size: formatSize(tasksBytes), count: tasksCount + goalsCount });
+        { size: formatSize(tasksBytes), count: formatNumber(tasksCount + goalsCount) });
     }
     if (otherEl) {
       otherEl.textContent = `${formatSize(otherBytes)}`;
