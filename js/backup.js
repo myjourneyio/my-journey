@@ -1418,6 +1418,7 @@ window.Backup = (function() {
   function planRestore(parsedObj, mode) {
     const sourceData = parsedObj.data || parsedObj;
     const changes = {};
+    const removed = {};
     const nowIso = new Date().toISOString();
     let totalRestored = 0;
 
@@ -1428,6 +1429,17 @@ window.Backup = (function() {
         const listToSet = stampRestoredItems(incomingList || [], nowIso);
         changes[key] = listToSet;
         totalRestored += listToSet.length;
+        // An overwrite also removes whatever the backup does not contain. Those
+        // removals have to be recorded, or the next sync merge takes the cloud's
+        // copy back into the workspace and the notes the user removed return.
+        const incomingIds = new Set(listToSet.map(item => item && item.id).filter(Boolean));
+        const currentList = (window.MJStorage && typeof window.MJStorage.getData === 'function')
+          ? (window.MJStorage.getData(key) || [])
+          : [];
+        const goneHere = currentList
+          .map(item => item && item.id)
+          .filter(id => id && !incomingIds.has(id));
+        if (goneHere.length) removed[key] = goneHere;
       } else {
         // Safe non-destructive merge
         if (!incomingList) return;
@@ -1502,7 +1514,24 @@ window.Backup = (function() {
       }
     }
 
-    return { changes, totalRestored };
+    return { changes, totalRestored, removed };
+  }
+
+  // Tells storage and the cloud that an overwrite removed these items: a tombstone
+  // so a later merge will not restore them, and the same delete a user removal uses.
+  function forgetRemovedItems(removed) {
+    if (!removed || typeof removed !== 'object') return;
+    Object.keys(removed).forEach(key => {
+      (removed[key] || []).forEach(id => {
+        if (window.MJStorage && typeof window.MJStorage.recordTombstone === 'function') {
+          window.MJStorage.recordTombstone(key, id);
+        }
+        const signedIn = window.Auth && typeof window.Auth.getUser === 'function' && window.Auth.getUser();
+        if (signedIn && typeof window.Auth.syncDelete === 'function') {
+          window.Auth.syncDelete(key, id);
+        }
+      });
+    });
   }
 
   function restoreFromJSON(parsedObj, mode = 'merge', saveSnapshot = true, refreshSection = null, committed = null) {
@@ -1518,11 +1547,13 @@ window.Backup = (function() {
     if (mode === 'overwrite' && window.Tasks && window.Tasks.discardTaskEdit) window.Tasks.discardTaskEdit();
     if (mode === 'overwrite' && window.Goals && window.Goals.discardGoalEdit) window.Goals.discardGoalEdit();
     if (mode === 'overwrite' && window.QuickCapture && window.QuickCapture.discardSheetDrafts) window.QuickCapture.discardSheetDrafts();
-    const { changes, totalRestored } = committed || planRestore(parsedObj, mode);
+    const plan = committed || planRestore(parsedObj, mode);
+    const { changes, totalRestored } = plan;
     for (const key of Object.keys(changes)) {
       if (key === BIN_KEY && !committed) writeLocalBin(changes[key]);
       else window.MJStorage.setData(key, changes[key], !!committed);
     }
+    if (mode === 'overwrite') forgetRemovedItems(plan.removed);
     const settings = parsedObj.settings || {};
     // Restore only allowlisted safe settings (silently ignore secrets/denied keys)
     applyAllowedSettings(settings, parsedObj);

@@ -1348,3 +1348,38 @@ test('a safety snapshot that could not be saved does not leave the older one for
   assert.deepEqual(Storage.getData('mj_braindump'), [{ id: 'current-note', title: 'Current note' }],
     'the workspace is left exactly as it was');
 });
+
+test('an overwrite restore tells the cloud about the items it removed', async () => {
+  const { Backup, Storage } = setupTestEnvironment();
+  Storage.setData('mj_braindump', [
+    { id: 'keep-me', title: 'Kept' },
+    { id: 'drop-me', title: 'Removed by the overwrite' }
+  ]);
+
+  const deleted = [];
+  global.window.Auth = {
+    getUser: () => ({ id: 'user-1' }),
+    syncSetData: () => {},
+    syncDelete: (key, id) => deleted.push([key, id])
+  };
+
+  try {
+    const result = Backup.restoreFromJSON({
+      version: '2.0.0',
+      data: { mj_braindump: [{ id: 'keep-me', title: 'Kept' }] }
+    }, 'overwrite', false);
+
+    assert.equal(result.success, true);
+    assert.deepEqual(Storage.getData('mj_braindump').map((item) => item.id), ['keep-me'],
+      'the overwrite still replaces the collection');
+    assert.deepEqual(deleted, [['mj_braindump', 'drop-me']],
+      'the removed item must be deleted in the cloud, not left for the next merge to bring back');
+
+    const tombstones = JSON.parse(global.localStorage.getItem('mj_deleted_ids') || '{}');
+    assert.ok(tombstones.mj_braindump && tombstones.mj_braindump['drop-me'],
+      'a tombstone must protect the removal from a later merge');
+    assert.ok(!(tombstones.mj_braindump && tombstones.mj_braindump['keep-me']));
+  } finally {
+    delete global.window.Auth;
+  }
+});
