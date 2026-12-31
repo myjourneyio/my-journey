@@ -1316,3 +1316,35 @@ test('exported stats count courses', async () => {
 
   assert.equal(backup.stats.courses, 1, 'courses appear in the exported statistics');
 });
+
+test('a safety snapshot that could not be saved does not leave the older one for Undo', async () => {
+  const { Backup, Storage, localStorage } = setupTestEnvironment();
+  const SNAPSHOT_KEY = 'mj_pre_restore_snapshot';
+
+  // An earlier restore left a snapshot behind.
+  localStorage.setItem(SNAPSHOT_KEY, JSON.stringify({
+    timestamp: '2026-01-01T00:00:00.000Z',
+    keys: { mj_braindump: [{ id: 'older-note', title: 'Older note' }] }
+  }));
+  Storage.setData('mj_braindump', [{ id: 'current-note', title: 'Current note' }]);
+
+  // This restore cannot write its own snapshot (quota, private mode, and so on).
+  const realSetItem = localStorage.setItem.bind(localStorage);
+  localStorage.setItem = (key, value) => {
+    if (key === SNAPSHOT_KEY) throw new Error('QuotaExceededError');
+    realSetItem(key, value);
+  };
+
+  try {
+    Backup.createSafetySnapshot();
+  } finally {
+    localStorage.setItem = realSetItem;
+  }
+
+  assert.equal(localStorage.getItem(SNAPSHOT_KEY), null,
+    'the older snapshot must not survive a failed write');
+  assert.equal(Backup.getSafetySnapshot(), null, 'no undo is offered');
+  assert.equal(Backup.restoreSafetySnapshot(), false, 'Undo must not revert to an older workspace');
+  assert.deepEqual(Storage.getData('mj_braindump'), [{ id: 'current-note', title: 'Current note' }],
+    'the workspace is left exactly as it was');
+});

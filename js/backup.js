@@ -1194,7 +1194,15 @@ window.Backup = (function() {
       try {
         localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(snapshot));
       } catch (err) {
-        // Ignore localStorage quota limit, IndexedDB snapshot will store it below
+        // Undo Last Restore reads only this copy. A failed write must not leave the
+        // previous restore's snapshot behind: that would revert the workspace to an
+        // older state while the banner still calls it the last restore. The
+        // IndexedDB snapshot below is kept for the record, but no undo is offered.
+        try {
+          localStorage.removeItem(SNAPSHOT_KEY);
+        } catch (removeErr) {
+          // Nothing more can be done here.
+        }
       }
       if (!committed && window.MJStorage && window.MJStorage.saveSnapshot) {
         window.MJStorage.saveSnapshot('Pre-restore safety snapshot').catch(() => {});
