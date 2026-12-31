@@ -198,3 +198,25 @@ test('a refused milestone write never celebrates the goal', async () => {
   assert.deepEqual(h.toasts, [], 'a refused write is not a completion');
   assert.equal(h.statusBadge.className, 'status-badge active');
 });
+
+test('applying a plan reports its tasks only after they are saved', async () => {
+  let resolve;
+  const pending = new Promise((res) => { resolve = res; });
+  const { Goals, toasts } = load(() => pending);
+
+  Goals._announcePlanApplied(3, 2);
+  assert.deepEqual(toasts, [], 'nothing is announced while the task writes are in flight');
+
+  resolve(true);
+  await pending;
+  await Promise.resolve();
+  assert.equal(toasts.length, 1);
+  assert.match(toasts[0][0], /3 milestones and 2 new tasks/);
+});
+
+test('a refused plan write does not report the plan as applied', async () => {
+  const { Goals, toasts } = load(() => Promise.resolve(false));
+  Goals._announcePlanApplied(3, 2);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual(toasts, [], 'a refused write reports nothing');
+});

@@ -1060,6 +1060,19 @@ window.Goals = (function() {
     if (window.lucide) window.lucide.createIcons();
   }
 
+  // The plan's tasks are only really added once their writes land, so the count and the
+  // confirmation wait for that instead of reporting what was attempted.
+  function announcePlanApplied(milestoneCount, tasksCreated) {
+    finishAfterWrite(() => {
+      if (window.Tasks && document.getElementById('section-tasks') &&
+          document.getElementById('section-tasks').classList.contains('active')) {
+        window.Tasks.render();
+      }
+      window.App.showToast(t('goals.plan_applied', 'Plan applied with {milestones} milestones and {tasks} new tasks.', { milestones: milestoneCount, tasks: tasksCreated }), 'success');
+      if (window.lucide) window.lucide.createIcons();
+    });
+  }
+
   function setupGoalPlannerListeners() {
     const applyBtn = document.getElementById('btn-apply-goal-plan');
     if (applyBtn) {
@@ -1145,12 +1158,7 @@ window.Goals = (function() {
             }
           });
 
-          if (window.Tasks && document.getElementById('section-tasks') && document.getElementById('section-tasks').classList.contains('active')) {
-            window.Tasks.render();
-          }
-
-          window.App.showToast(t('goals.plan_applied', 'Plan applied with {milestones} milestones and {tasks} new tasks.', { milestones: selectedMsIndices.length, tasks: tasksCreated }), 'success');
-          if (window.lucide) window.lucide.createIcons();
+          announcePlanApplied(selectedMsIndices.length, tasksCreated);
         };
 
         const closePlanner = () => {
@@ -1522,5 +1530,5 @@ window.Goals = (function() {
     else if (window.lucide) window.lucide.createIcons({ root: container });
   }
 
-  return { init, render, discardGoalEdit, withTransition, markRecentlyAdded, leaveSection, launchGoalPlanner, revealKeywordGoal, getCategoryLabel: translateCategory, milestoneCompletion, finishAfterWrite, _saveGoalFromForm: saveGoalFromForm };
+  return { init, render, discardGoalEdit, withTransition, markRecentlyAdded, leaveSection, launchGoalPlanner, revealKeywordGoal, getCategoryLabel: translateCategory, milestoneCompletion, finishAfterWrite, _saveGoalFromForm: saveGoalFromForm, _announcePlanApplied: announcePlanApplied };
 })();
