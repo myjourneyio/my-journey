@@ -709,32 +709,52 @@ window.Share = (function() {
     return count;
   }
 
-  function drawCardBlocks(ctx, blocks, x, y, lineHeight, color) {
+  /**
+   * Arabic and Hebrew text reads right to left, so an exported checklist puts its
+   * checkbox on the right and its text against the right edge. The card is drawn on
+   * a canvas, which has no direction of its own, so the side is decided here.
+   */
+  function textLooksRtl(text) {
+    return /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/.test(String(text == null ? '' : text));
+  }
+
+  function drawCardBlocks(ctx, blocks, x, y, lineHeight, color, options) {
     const box = 16;
     const gap = 12;
+    const rtl = Boolean(options && options.rtl);
+    const width = options && typeof options.width === 'number' ? options.width : 0;
+    const previousAlign = ctx.textAlign;
     ctx.fillStyle = color;
     ctx.strokeStyle = color;
     (blocks || []).forEach(function(block) {
       if (block.type === 'item') {
         const boxY = y - 13;
+        const boxX = rtl ? x + Math.max(box, width) - box : x;
         ctx.lineWidth = 1.5;
-        ctx.strokeRect(x, boxY, box, box);
+        ctx.strokeRect(boxX, boxY, box, box);
         if (block.completed) {
           ctx.beginPath();
-          ctx.moveTo(x + 3, boxY + 8);
-          ctx.lineTo(x + 7, boxY + 13);
-          ctx.lineTo(x + 13, boxY + 4);
+          ctx.moveTo(boxX + 3, boxY + 8);
+          ctx.lineTo(boxX + 7, boxY + 13);
+          ctx.lineTo(boxX + 13, boxY + 4);
           ctx.stroke();
         }
         block.lines.forEach(function(line, index) {
           const lineY = y + (index * lineHeight);
-          ctx.fillText(line, x + box + gap, lineY);
+          const textX = rtl ? boxX - gap : x + box + gap;
+          ctx.textAlign = rtl ? 'right' : 'left';
+          ctx.fillText(line, textX, lineY);
           if (block.completed) {
-            const width = ctx.measureText(line).width;
+            const lineWidth = ctx.measureText(line).width;
             const strikeY = lineY - 6;
             ctx.beginPath();
-            ctx.moveTo(x + box + gap, strikeY);
-            ctx.lineTo(x + box + gap + width, strikeY);
+            if (rtl) {
+              ctx.moveTo(textX - lineWidth, strikeY);
+              ctx.lineTo(textX, strikeY);
+            } else {
+              ctx.moveTo(textX, strikeY);
+              ctx.lineTo(textX + lineWidth, strikeY);
+            }
             ctx.stroke();
           }
         });
@@ -742,10 +762,12 @@ window.Share = (function() {
         return;
       }
       block.lines.forEach(function(line) {
+        ctx.textAlign = 'left';
         ctx.fillText(line, x, y);
         y += lineHeight;
       });
     });
+    ctx.textAlign = previousAlign;
     return y;
   }
 
@@ -888,6 +910,12 @@ window.Share = (function() {
     ctx.font = fontBody;
     const bodyBlocks = buildCardBlocks(ctx, contentWidth, card);
     const bodyLineCount = cardBlockLineCount(bodyBlocks);
+    // The exported card mirrors for right-to-left content, the way the preview does.
+    const bodyRtl = textLooksRtl([
+      card.title || '',
+      card.text || '',
+      (card.cardItems || []).map(function(item) { return item && item.text ? item.text : ''; }).join(' ')
+    ].join(' '));
 
     ctx.font = fontHeading;
     const titleLines = card.title ? wrapTextLines(ctx, card.title, contentWidth) : [];
@@ -970,7 +998,7 @@ window.Share = (function() {
       ctx.shadowColor = 'rgba(0, 0, 0, 0.7)';
       ctx.shadowBlur = 8;
       ctx.shadowOffsetY = 1;
-      curY = drawCardBlocks(ctx, bodyBlocks, padding, curY, lineHeightBody, '#F8FAFC');
+      curY = drawCardBlocks(ctx, bodyBlocks, padding, curY, lineHeightBody, '#F8FAFC', { rtl: bodyRtl, width: contentWidth });
 
       // Reset shadow for footer
       ctx.shadowColor = 'transparent';
@@ -1048,7 +1076,7 @@ window.Share = (function() {
       ctx.font = fontBody;
       ctx.fillStyle = theme.text;
       ctx.shadowColor = 'transparent';
-      curY = drawCardBlocks(ctx, bodyBlocks, padding, curY, lineHeightBody, theme.text);
+      curY = drawCardBlocks(ctx, bodyBlocks, padding, curY, lineHeightBody, theme.text, { rtl: bodyRtl, width: contentWidth });
 
       // Reset shadow for footer
       ctx.shadowColor = 'transparent';
@@ -1264,6 +1292,8 @@ window.Share = (function() {
     openCardModal,
     clearCustomArtForOwnerChange,
     shareChallenge,
-    wrapTextLines
+    wrapTextLines,
+    drawCardBlocks,
+    textLooksRtl
   };
 })();
