@@ -700,6 +700,11 @@ window.MJStorage = (function() {
   // ----------------------------------------------------
   // Tombstones & Cloud Sync Helpers
   // ----------------------------------------------------
+  // A tombstone the device would not store is kept here for the session. The delete
+  // still happened, and without this the next merge would take the item back from the
+  // cloud because nothing says it was removed.
+  const tombstoneMemory = {};
+
   function recordTombstone(key, id) {
     try {
       const tombstones = JSON.parse(localStorage.getItem(DELETED_KEY) || '{}');
@@ -710,8 +715,20 @@ window.MJStorage = (function() {
         trackWrite(idbPut('meta', { key: 'tombstones', data: tombstones, updatedAt: new Date().toISOString() }));
       }
     } catch (e) {
+      if (!tombstoneMemory[key]) tombstoneMemory[key] = {};
+      tombstoneMemory[key][id] = Date.now();
       console.warn('Could not record tombstone', e);
     }
+  }
+
+  function mergeTombstoneMemory(key, stored) {
+    if (key) return Object.assign({}, stored || {}, tombstoneMemory[key] || {});
+    const merged = {};
+    Object.keys(stored || {}).forEach(k => { merged[k] = Object.assign({}, stored[k]); });
+    Object.keys(tombstoneMemory).forEach(k => {
+      merged[k] = Object.assign({}, merged[k] || {}, tombstoneMemory[k]);
+    });
+    return merged;
   }
 
   /**
@@ -731,7 +748,7 @@ window.MJStorage = (function() {
     }
 
     if (raw === null || raw === undefined || raw === '') {
-      return key ? {} : {};
+      return mergeTombstoneMemory(key, {});
     }
 
     let parsed;
@@ -745,7 +762,7 @@ window.MJStorage = (function() {
       throw new Error('tombstones_unreadable');
     }
 
-    return key ? (parsed[key] || {}) : parsed;
+    return mergeTombstoneMemory(key, key ? (parsed[key] || {}) : parsed);
   }
 
   function clearTombstone(key, id) {

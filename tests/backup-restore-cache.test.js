@@ -1454,3 +1454,26 @@ test('a settings write that fails does not hide a restore that already happened'
   assert.equal(result && result.success, true, 'the restore is reported even though a setting could not be saved');
   assert.deepEqual(Storage.getData('mj_braindump').map((item) => item.id), ['restored-note']);
 });
+
+test('a tombstone the device would not store still protects the deletion this session', async () => {
+  const { Storage, localStorage } = setupTestEnvironment();
+  Storage.setData('mj_braindump', [{ id: 'doomed-note', title: 'Delete me' }]);
+
+  const realSetItem = localStorage.setItem.bind(localStorage);
+  localStorage.setItem = (key, value) => {
+    if (key === 'mj_deleted_ids') throw new Error('QuotaExceededError');
+    realSetItem(key, value);
+  };
+
+  try {
+    Storage.deleteItem('mj_braindump', 'doomed-note');
+  } finally {
+    localStorage.setItem = realSetItem;
+  }
+
+  assert.equal(localStorage.getItem('mj_deleted_ids'), null, 'the record really was not stored');
+  const tombstones = Storage.getTombstones('mj_braindump');
+  assert.ok(tombstones['doomed-note'],
+    'the merge must still know the note was deleted, or the cloud copy comes back');
+  assert.deepEqual(Storage.getData('mj_braindump'), [], 'and the note is gone locally');
+});
