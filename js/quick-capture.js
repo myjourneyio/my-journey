@@ -33,6 +33,46 @@ window.QuickCapture = (function() {
   }
 
   const sheetDrafts = { task: null, goal: null };
+  // A draft whose write was refused, kept separately so typing the next item does not
+  // bury it. Offered back the next time the sheet opens with nothing newer in it.
+  const failedDrafts = { task: null, goal: null };
+  const SHEET_DRAFTS_KEY = 'mj.quickCapture.sheetDrafts';
+
+  // Android can kill the process while the sheet is open, so the drafts live in
+  // localStorage, the same way the journal and brain-dump editors keep theirs.
+  function persistSheetDrafts() {
+    try {
+      if (typeof localStorage === 'undefined' || !localStorage) return;
+      const payload = {
+        owner: sheetDraftOwner(),
+        task: sheetDrafts.task,
+        goal: sheetDrafts.goal,
+        failedTask: failedDrafts.task,
+        failedGoal: failedDrafts.goal
+      };
+      if (!payload.task && !payload.goal && !payload.failedTask && !payload.failedGoal) {
+        localStorage.removeItem(SHEET_DRAFTS_KEY);
+        return;
+      }
+      localStorage.setItem(SHEET_DRAFTS_KEY, JSON.stringify(payload));
+    } catch (e) {}
+  }
+
+  function hydrateSheetDrafts() {
+    try {
+      if (typeof localStorage === 'undefined' || !localStorage) return;
+      const raw = localStorage.getItem(SHEET_DRAFTS_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      if (!saved || typeof saved !== 'object') return;
+      if (saved.task && !sheetDrafts.task) sheetDrafts.task = saved.task;
+      if (saved.goal && !sheetDrafts.goal) sheetDrafts.goal = saved.goal;
+      if (saved.failedTask && !failedDrafts.task) failedDrafts.task = saved.failedTask;
+      if (saved.failedGoal && !failedDrafts.goal) failedDrafts.goal = saved.failedGoal;
+    } catch (e) {}
+  }
+
+  hydrateSheetDrafts();
   const inlinePersist = {
     task: createEmptyInlinePersist(),
     goal: createEmptyInlinePersist()
@@ -350,6 +390,7 @@ window.QuickCapture = (function() {
     const title = refs.titleInput.value || '';
     if (ctx.draftOwner !== sheetDraftOwner()) {
       sheetDrafts[ctx.kind] = null;
+      persistSheetDrafts();
       return;
     }
     const draft = {
@@ -378,6 +419,7 @@ window.QuickCapture = (function() {
       : draft.goalDesc.trim() || draft.goalPitfalls.trim() || draft.goalCat.trim() ||
         draft.milestones.some(row => row.text.trim());
     sheetDrafts[ctx.kind] = title.trim() || draft.manualDate || hasDetails ? draft : null;
+    persistSheetDrafts();
   }
 
   function discardSheetDrafts() {
@@ -394,11 +436,17 @@ window.QuickCapture = (function() {
     Object.keys(sheetDrafts).forEach((kind) => {
       if (sheetDrafts[kind] && sheetDrafts[kind].owner !== owner) sheetDrafts[kind] = null;
     });
+    persistSheetDrafts();
     if (isSheetOpen && sheetCtx && sheetCtx.draftOwner !== owner) close();
   }
 
   function restoreSheetDraft(ctx) {
     ctx.draftOwner = sheetDraftOwner();
+    if (!sheetDrafts[ctx.kind] && failedDrafts[ctx.kind] && failedDrafts[ctx.kind].owner === ctx.draftOwner) {
+      sheetDrafts[ctx.kind] = failedDrafts[ctx.kind];
+      failedDrafts[ctx.kind] = null;
+      persistSheetDrafts();
+    }
     const draft = sheetDrafts[ctx.kind];
     if (!draft || draft.owner !== ctx.draftOwner) {
       sheetDrafts[ctx.kind] = null;
@@ -948,7 +996,10 @@ window.QuickCapture = (function() {
     if (ctx.refs.titleInput) {
       ctx.refs.titleInput.value = '';
     }
-    if (ctx.isSheet) sheetDrafts[ctx.kind] = null;
+    if (ctx.isSheet) {
+      sheetDrafts[ctx.kind] = null;
+      persistSheetDrafts();
+    }
 
     ctx.dueDate = '';
     ctx.dateMode = 'none';
@@ -1121,6 +1172,11 @@ window.QuickCapture = (function() {
           }
           // The draft stays exactly as typed, and the retry reuses the failed id.
           if (createdId) failedCaptureIds[savedKind] = createdId;
+          if (ctx.isSheet && ctx.refs && ctx.refs.titleInput) {
+            captureSheetDraft(ctx);
+            failedDrafts[savedKind] = sheetDrafts[savedKind];
+            persistSheetDrafts();
+          }
         }, () => {});
         return true;
       }

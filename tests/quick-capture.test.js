@@ -931,7 +931,7 @@ function createQuickCaptureHarness(options = {}) {
   const winListeners = {};
   const timers = [];
   let timerSeq = 1;
-  const localStore = new Map();
+  const localStore = options.localStore || new Map();
   const localStorageMock = {
     getItem: (k) => (localStore.has(k) ? localStore.get(k) : null),
     setItem: (k, v) => { localStore.set(String(k), String(v)); },
@@ -1143,6 +1143,7 @@ function createQuickCaptureHarness(options = {}) {
     toasts,
     timers,
     todayStr,
+    localStore,
     flushTimers,
     cleanup
   };
@@ -3210,6 +3211,58 @@ test('a confirmed write still clears the composer and announces the save', async
 
     assert.equal(q('.qc-title-input').value, '', 'the composer clears once the write landed');
     assert.ok(h.toasts.some((toast) => /Task added/.test(toast.message || '')), 'and the save is announced');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('a sheet draft survives the app process being killed', async () => {
+  const first = createQuickCaptureHarness({ innerWidth: 390 });
+  const store = first.localStore;
+  try {
+    const { QuickCapture } = first.window;
+    QuickCapture.open({ kind: 'task', source: 'today' });
+    const title = first.document.querySelector('#quick-capture-sheet .qc-title-input');
+    title.value = 'Draft across a restart';
+    title.dispatchEvent({ type: 'input', bubbles: true });
+    QuickCapture.close();
+  } finally {
+    first.cleanup();
+  }
+
+  const second = createQuickCaptureHarness({ innerWidth: 390, localStore: store });
+  try {
+    const { QuickCapture } = second.window;
+    QuickCapture.open({ kind: 'task', source: 'today' });
+    assert.equal(second.document.querySelector('#quick-capture-sheet .qc-title-input').value,
+      'Draft across a restart', 'the draft comes back from storage after the process is gone');
+  } finally {
+    second.cleanup();
+  }
+});
+
+test('a refused save keeps its draft recoverable after the user moves on', async () => {
+  const h = createQuickCaptureHarness({ innerWidth: 390 });
+  try {
+    const { QuickCapture } = h.window;
+    const q = s => h.document.querySelector('#quick-capture-sheet ' + s);
+    h.storage.pendingWrite = () => Promise.resolve(false);
+
+    QuickCapture.open({ kind: 'task', source: 'today' });
+    const title = q('.qc-title-input');
+    title.value = 'Task whose write was refused';
+    title.dispatchEvent({ type: 'input', bubbles: true });
+    q('.qc-add-btn').click();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    // The user gives up on the failed item and clears the field.
+    title.value = '';
+    title.dispatchEvent({ type: 'input', bubbles: true });
+    QuickCapture.close();
+    QuickCapture.open({ kind: 'task', source: 'today' });
+
+    assert.equal(q('.qc-title-input').value, 'Task whose write was refused',
+      'the refused draft is offered again instead of being discarded');
   } finally {
     h.cleanup();
   }
