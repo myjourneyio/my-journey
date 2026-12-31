@@ -904,15 +904,19 @@ window.Goals = (function() {
           // Goal status update & celebratory toast on 100%
           const statusBadge = goalCard.querySelector('.status-badge');
           if (milestoneState.allDone && goal.status === 'active') {
-            goal.status = 'completed';
-            window.MJStorage.updateItem('mj_goals', goalId, { status: 'completed' });
-            if (statusBadge) {
-              statusBadge.className = 'status-badge completed';
-              statusBadge.textContent = translateGoalStatus('completed');
-            }
-            if (window.App && window.App.showToast) {
-              window.App.showToast(t('goals.completed_toast', 'Goal completed! Outstanding achievement.'), 'success');
-            }
+            // The milestone tick is saved; the goal is not completed until that write
+            // lands, so the badge and the celebration wait for it.
+            finishAfterWrite(() => {
+              goal.status = 'completed';
+              window.MJStorage.updateItem('mj_goals', goalId, { status: 'completed' });
+              if (statusBadge) {
+                statusBadge.className = 'status-badge completed';
+                statusBadge.textContent = translateGoalStatus('completed');
+              }
+              if (window.App && window.App.showToast) {
+                window.App.showToast(t('goals.completed_toast', 'Goal completed! Outstanding achievement.'), 'success');
+              }
+            });
           } else if (!milestoneState.allDone && goal.status === 'completed') {
             goal.status = 'active';
             window.MJStorage.updateItem('mj_goals', goalId, { status: 'active' });
