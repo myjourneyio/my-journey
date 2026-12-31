@@ -77,10 +77,38 @@ window.AIProvider = (function() {
   }
 
   function saveSettings() {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
-    if (window.App && window.App.showToast) {
+    return persistSettings(true);
+  }
+
+  // announce=false keeps a silent path silent on success but still says so on failure.
+  function persistSettings(announce) {
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    } catch (err) {
+      // The switch has already moved, and the handlers set the value in memory before
+      // saving. Put the stored settings back and say the change did not save, or the
+      // screen shows a preference the device never kept.
+      let stored = null;
+      try {
+        stored = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null');
+      } catch (readErr) {
+        stored = null;
+      }
+      settings = Object.assign({}, DEFAULT_SETTINGS, stored && typeof stored === 'object' ? stored : {});
+      try {
+        syncUIFromSettings();
+      } catch (syncErr) {
+        // The controls keep their old value if they cannot be reached.
+      }
+      if (window.App && window.App.showToast) {
+        window.App.showToast(tSafe('storage.write_failed_banner', 'Changes are not being saved right now. Try again in a moment.'), 'error');
+      }
+      return false;
+    }
+    if (announce && window.App && window.App.showToast) {
       window.App.showToast(tSafe('toast.ai_settings_saved', 'AI settings saved on this device'), 'success', { source: 'settings-save' });
     }
+    return true;
   }
 
   function syncUIFromSettings() {
@@ -1595,9 +1623,12 @@ window.AIProvider = (function() {
     getSettings: () => settings,
     revokeRemoteConsent() {
       settings.allowRemote = false;
-      localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
       const toggle = document.getElementById('ai-allow-remote');
       if (toggle) toggle.checked = false;
+      // A refused save puts the stored value back and says so, so the switch cannot
+      // keep showing a consent the device never recorded. Revoking stays silent on
+      // success, as it was before.
+      persistSettings(false);
     },
     CURRENT_CONSENT_VERSION,
     getConsentVersion: () => CURRENT_CONSENT_VERSION,
