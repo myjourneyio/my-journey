@@ -453,10 +453,20 @@ window.Calendar = (function() {
         }
 
         const savedEvent = window.MJStorage.addItem('mj_events', { title, date, type, color, notes });
+        const eventSnapshot = savedEvent ? { ...savedEvent } : null;
         initialEventValues = null;
         if (savedEvent) setEventDateState(savedEvent.date);
         window.App.showToast(t('calendar.event_saved'), 'success');
         closeEventForm(render, e);
+        // The write is not durable yet and the form is already closing. If storage
+        // rejects it, the event is gone: put the typed event back in the form so the
+        // user can save it again instead of retyping it from memory.
+        const pendingWrite = window.MJStorage && typeof window.MJStorage.pendingWrite === 'function'
+          ? window.MJStorage.pendingWrite()
+          : null;
+        if (pendingWrite && typeof pendingWrite.then === 'function' && eventSnapshot) {
+          pendingWrite.then(ok => { if (!ok) reopenEventFormWith(eventSnapshot); });
+        }
       }
       const deleteButton = e.target.closest('.delete-event-btn');
       if (deleteButton) {
@@ -737,6 +747,35 @@ window.Calendar = (function() {
     if (window.lucide) window.lucide.createIcons();
   }
 
+  /**
+   * Puts an event the storage layer rejected back into the event form. The form is
+   * only reopened when the calendar is the open section, so it cannot appear over
+   * whatever the user moved on to.
+   */
+  function reopenEventFormWith(event) {
+    if (!event || !container || typeof document === 'undefined') return false;
+    if (!container.classList || !container.classList.contains('active')) return false;
+    const panel = document.getElementById('event-form-panel');
+    if (!panel) return false;
+    const setValue = (selector, value) => {
+      const el = panel.querySelector(selector);
+      if (el) el.value = value;
+    };
+    setValue('#ev-title', event.title || '');
+    setValue('#ev-date', event.date || '');
+    setValue('#ev-type', event.type || 'event');
+    setValue('#ev-color', event.color || '');
+    setValue('#ev-notes', event.notes || '');
+    if (panel.style) panel.style.display = 'block';
+    initialEventValues = readEventValues(panel);
+    if (event.date) setEventDateState(event.date);
+    const titleField = panel.querySelector('#ev-title');
+    if (titleField && typeof titleField.focus === 'function') {
+      try { titleField.focus({ preventScroll: true }); } catch (err) { titleField.focus(); }
+    }
+    return true;
+  }
+
   function setEventDateState(value) {
     const key = calendarDateKey(value);
     if (!key) return false;
@@ -805,5 +844,5 @@ window.Calendar = (function() {
     timeout = window.setTimeout(cancel, 1500);
   }
 
-  return { init, render, discardEventDraft, refreshTodayMarker, showEventDate, getDateLabel, getCalendarDateKey: calendarDateKey, revealKeywordEvent };
+  return { init, render, discardEventDraft, refreshTodayMarker, showEventDate, getDateLabel, getCalendarDateKey: calendarDateKey, revealKeywordEvent, reopenEventFormWith };
 })();
