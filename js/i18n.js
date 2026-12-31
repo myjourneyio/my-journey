@@ -3260,7 +3260,15 @@
         try {
           storage.setItem(STORAGE_KEY, target);
           storage.setItem(STORAGE_KEY_ALT, target);
-        } catch (e) {}
+        } catch (e) {
+          // The interface switches either way, so without this the choice looks saved
+          // and the next launch quietly puts the old language back.
+          try {
+            if (typeof window !== 'undefined' && window.App && typeof window.App.showToast === 'function') {
+              window.App.showToast(t('storage.write_failed_banner'), 'error');
+            }
+          } catch (toastErr) {}
+        }
       }
     }
 
