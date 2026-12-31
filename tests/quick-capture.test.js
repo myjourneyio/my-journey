@@ -3289,3 +3289,48 @@ test('a course picked in a sheet draft comes back with the draft', () => {
     h.cleanup();
   }
 });
+
+test('a date removed from the text is not saved when Enter follows at once', () => {
+  const h = createQuickCaptureHarness({ innerWidth: 390 });
+  try {
+    const { QuickCapture } = h.window;
+    const q = s => h.document.querySelector('#quick-capture-sheet ' + s);
+    QuickCapture.open({ kind: 'task', source: 'today' });
+    const title = q('.qc-title-input');
+    title.value = 'Buy stamps tomorrow';
+    title.dispatchEvent({ type: 'input', bubbles: true });
+    h.flushTimers();
+
+    // The user deletes the date word and submits before the debounced parse runs.
+    title.value = 'Buy stamps';
+    q('.qc-add-btn').click();
+
+    const saved = h.storage.calls.add[h.storage.calls.add.length - 1].item;
+    assert.equal(saved.title, 'Buy stamps');
+    assert.equal(saved.dueDate || '', '', 'the removed date is not saved onto the task');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('a date picked by hand still saves when the text never held one', () => {
+  const h = createQuickCaptureHarness({ innerWidth: 390 });
+  try {
+    const { QuickCapture } = h.window;
+    const q = s => h.document.querySelector('#quick-capture-sheet ' + s);
+    QuickCapture.open({ kind: 'task', source: 'today' });
+    const title = q('.qc-title-input');
+    title.value = 'Buy stamps';
+    title.dispatchEvent({ type: 'input', bubbles: true });
+    h.flushTimers();
+    const due = q('.qc-date-input');
+    due.value = '2026-12-31';
+    due.dispatchEvent({ type: 'change', bubbles: true });
+
+    q('.qc-add-btn').click();
+    const saved = h.storage.calls.add[h.storage.calls.add.length - 1].item;
+    assert.equal(saved.dueDate, '2026-12-31', 'a hand-picked date survives submit');
+  } finally {
+    h.cleanup();
+  }
+});

@@ -893,9 +893,12 @@ window.QuickCapture = (function() {
       }
     }
 
+    // A date that came from the text must come from the text at submit time too: the live
+    // parse is debounced, so removing "tomorrow" and pressing Enter at once used to save
+    // the date the deleted word had set.
     const finalDueDate = ctx.dateMode === 'manual'
       ? (ctx.dueDate || '')
-      : (parsedDue || ctx.dueDate || '');
+      : (parsedDue || (ctx.dateMode === 'parsed' ? '' : (ctx.dueDate || '')));
 
     if (ctx.kind === 'goal') {
       const description = ctx.refs.goalDesc ? ctx.refs.goalDesc.value.trim() : '';
@@ -935,7 +938,7 @@ window.QuickCapture = (function() {
 
     const finalPriority = ctx.priorityMode === 'manual'
       ? (ctx.priority || 'medium')
-      : (parsedPriority || ctx.priority || 'medium');
+      : (parsedPriority || (ctx.priorityMode === 'parsed' ? 'medium' : (ctx.priority || 'medium')));
     const description = ctx.refs.descInput ? ctx.refs.descInput.value.trim() : '';
     const category = ctx.category ? ctx.category.trim() : '';
 
