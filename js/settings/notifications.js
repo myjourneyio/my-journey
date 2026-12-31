@@ -34,18 +34,54 @@ window.SettingsNotifications = (function() {
     element.textContent = t(key);
   }
 
+  function isNativePlatform() {
+    return typeof window !== 'undefined' && window.Capacitor &&
+      typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform();
+  }
+
+  // The Android app has no browser Notification API to ask, so the OS permission is read
+  // from the plugin. Without this the badge said "Not Enabled" for a permission the user
+  // had already granted.
+  function readNativeNotificationPermission() {
+    const plugins = typeof window !== 'undefined' && window.Capacitor ? window.Capacitor.Plugins : null;
+    const localNotifs = plugins && plugins.LocalNotifications;
+    if (!localNotifs || typeof localNotifs.checkPermissions !== 'function') return Promise.resolve('');
+    return Promise.resolve()
+      .then(() => localNotifs.checkPermissions())
+      .then((res) => {
+        const state = res && (res.display || res.receive);
+        if (state === 'granted' || state === 'denied') return state;
+        if (state === 'prompt' || state === 'prompt-with-rationale') return 'default';
+        return '';
+      })
+      .catch(() => '');
+  }
+
   function updateNotificationBadge() {
     const badge = document.getElementById('notification-permission-badge');
     const btnText = document.getElementById('btn-notification-perm-text');
     if (!badge) return;
 
     let perm = 'unsupported';
+    const native = isNativePlatform();
     if (typeof window !== 'undefined' && 'Notification' in window) {
       perm = window.Notification.permission;
-    } else if (typeof window !== 'undefined' && window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) {
+    } else if (native) {
       perm = 'default';
     }
 
+    applyNotificationBadge(badge, btnText, perm);
+
+    if (native && perm !== 'granted' && perm !== 'denied') {
+      readNativeNotificationPermission().then((state) => {
+        if (state && state !== perm && badge.isConnected !== false) {
+          applyNotificationBadge(badge, btnText, state);
+        }
+      });
+    }
+  }
+
+  function applyNotificationBadge(badge, btnText, perm) {
     if (perm === 'granted') {
       setPermissionLabel(badge, 'settings.notif_active');
       badge.style.background = 'rgba(16, 185, 129, 0.12)';

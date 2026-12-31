@@ -252,3 +252,58 @@ test('zero emojis exist in tests/android-notifications.test.js', () => {
   const emojiRegex = /[\u{1F300}-\u{1F9FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]/u;
   assert.strictEqual(emojiRegex.test(content), false, 'File must not contain emojis');
 });
+
+test('a native app badge reads the granted OS permission instead of Not Enabled', async () => {
+  const elements = {};
+  function getElement(id) {
+    if (!elements[id]) {
+      const attributes = Object.create(null);
+      elements[id] = {
+        id,
+        checked: false,
+        value: '',
+        textContent: '',
+        style: {},
+        setAttribute: (name, value) => { attributes[name] = String(value); },
+        getAttribute: (name) => (Object.hasOwn(attributes, name) ? attributes[name] : null),
+        addEventListener() {},
+        dispatchEvent() {}
+      };
+    }
+    return elements[id];
+  }
+
+  const sandbox = {
+    console,
+    Date,
+    String,
+    Boolean,
+    Object,
+    Array,
+    Promise,
+    setTimeout,
+    clearTimeout,
+    document: { getElementById: (id) => getElement(id) },
+    window: {
+      Capacitor: {
+        isNativePlatform: () => true,
+        Plugins: { LocalNotifications: { checkPermissions: () => Promise.resolve({ display: 'granted' }) } }
+      },
+      App: { showToast() {} },
+      I18n: { t: (k) => k }
+    }
+  };
+  sandbox.window.document = sandbox.document;
+
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(root, 'js', 'settings', 'notifications.js'), 'utf8'), sandbox);
+
+  sandbox.window.SettingsNotifications.updateNotificationBadge();
+  assert.equal(elements['notification-permission-badge'].getAttribute('data-i18n'), 'settings.notif_not_enabled',
+    'the first paint still cannot know the answer synchronously');
+  await new Promise((resolve) => setTimeout(resolve, 10));
+
+  assert.equal(elements['notification-permission-badge'].getAttribute('data-i18n'), 'settings.notif_active',
+    'the granted OS permission replaces the Not Enabled badge');
+  assert.equal(elements['btn-notification-perm-text'].getAttribute('data-i18n'), 'settings.notif_enabled');
+});
