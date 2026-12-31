@@ -293,15 +293,20 @@ export async function grantReferralCredit({ supabaseAdmin, userId, now = new Dat
     return { granted: false, daysGranted: 0, reason: "credit_update_failed" };
   }
 
-  // 5. Refresh AI usage period quota (100 credits for Plus)
+  // 5. Refresh AI usage period quota (100 credits for Plus). The referral days are
+  // granted either way, but a failed RPC must not be reported as a confirmed period.
+  let quotaConfirmed = true;
   try {
-    await supabaseAdmin.rpc("get_or_create_current_period", { p_user_id: userId });
+    const quotaResult = await supabaseAdmin.rpc("get_or_create_current_period", { p_user_id: userId });
+    quotaConfirmed = !(quotaResult && quotaResult.error);
   } catch (_e) {
     // Allowed to fail gracefully in test sandbox
+    quotaConfirmed = false;
   }
 
   return {
     granted: true,
+    quotaConfirmed,
     daysGranted: daysToGrant,
     creditUntil: newCreditUntil.toISOString(),
     totalDays: newTotalDays,

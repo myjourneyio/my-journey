@@ -198,8 +198,14 @@ Deno.serve(async (req: Request) => {
     return jsonResponse({ error: "entitlement_update_failed", message: "Failed to activate subscription plan" }, 500);
   }
 
-  // 9. Refresh Current AI Quota Period (Allocating 100 credits)
-  await supabaseAdmin.rpc("get_or_create_current_period", { p_user_id: user.id });
+  // 9. Refresh Current AI Quota Period (Allocating 100 credits). The client library
+  // reports a failed RPC in the result, not by throwing, so the error has to be read:
+  // otherwise activation claims 100 allocated credits that were never created.
+  const quotaResult = await supabaseAdmin.rpc("get_or_create_current_period", { p_user_id: user.id });
+  const quotaConfirmed = !(quotaResult && quotaResult.error);
+  if (!quotaConfirmed) {
+    console.error("Failed to initialize the usage period for an activated subscription");
+  }
 
   return jsonResponse({
     success: true,
@@ -212,7 +218,8 @@ Deno.serve(async (req: Request) => {
       expiresAt: updatedEntitlement.expires_at,
     },
     quota: {
-      allocatedCredits: 100,
+      allocatedCredits: quotaConfirmed ? 100 : null,
+      confirmed: quotaConfirmed,
     },
   }, 200);
 });

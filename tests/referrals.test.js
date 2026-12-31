@@ -25,6 +25,7 @@ function createMockSupabase() {
   const db = {
     // Tests put a user id here to make that user's referral_credits write fail.
     failCreditWritesFor: new Set(),
+    failUsagePeriodFor: new Set(),
     referral_codes: new Map(),
     referrals: new Map(),
     referral_credits: new Map(),
@@ -207,6 +208,9 @@ function createMockSupabase() {
         return Promise.resolve({ data: { allowed: true, retry_after_seconds: 0, remaining: limit - (attempts.length + 1) }, error: null });
       }
       if (funcName === 'get_or_create_current_period') {
+        if (db.failUsagePeriodFor && db.failUsagePeriodFor.has(params.p_user_id)) {
+          return Promise.resolve({ data: null, error: { message: 'period init failed' } });
+        }
         return Promise.resolve({ data: { success: true }, error: null });
       }
       return Promise.resolve({ data: null, error: null });
@@ -642,6 +646,27 @@ describe('Referrals & Plus Credits Test Suite', async () => {
     assert.strictEqual(res.data.skipped.length, 1);
     assert.strictEqual(mock._db.referrals.get('ref_400').status, 'rewarded',
       'a capped referral is spent, not retried forever');
+  });
+
+  test('a grant still grants the days when the usage period could not be created', async () => {
+    const mock = createMockSupabase();
+    const userId = 'period_fail_user';
+    mock._db.failUsagePeriodFor.add(userId);
+
+    const result = await grantReferralCredit({ supabaseAdmin: mock, userId });
+
+    assert.strictEqual(result.granted, true, 'the credit days are granted either way');
+    assert.strictEqual(result.daysGranted, 30);
+    assert.strictEqual(result.quotaConfirmed, false,
+      'a period that was never created must not be reported as confirmed');
+    assert.strictEqual(mock._db.referral_credits.get(userId).total_days, 30);
+  });
+
+  test('a successful grant reports the usage period as confirmed', async () => {
+    const mock = createMockSupabase();
+    const result = await grantReferralCredit({ supabaseAdmin: mock, userId: 'period_ok_user' });
+    assert.strictEqual(result.granted, true);
+    assert.strictEqual(result.quotaConfirmed, true);
   });
 
   test('Play subscriber gets credit in referral_credits and Play row is untouched', async () => {
