@@ -1487,12 +1487,24 @@ window.MJStorage = (function() {
     await wipeDeviceData();
   }
 
+  /**
+   * A habit day counts as logged whether it was recorded in entries or in history.
+   * Imported and older records keep their completions in history, so everything
+   * that shows or undoes a habit day has to read the same rule: the streak, the
+   * grid cells, today's state, and the toggle that clears a day.
+   */
+  function isHabitDayLogged(habitOrEntries, dateKey) {
+    if (!habitOrEntries || typeof habitOrEntries !== 'object' || !dateKey) return false;
+    const isHabitObj = ('entries' in habitOrEntries) || ('history' in habitOrEntries);
+    if (!isHabitObj) return Boolean(habitOrEntries[dateKey]);
+    const entries = habitOrEntries.entries || {};
+    const history = habitOrEntries.history || {};
+    return Boolean(entries[dateKey] || history[dateKey]);
+  }
+
   function calculateHabitStreak(habitOrEntries, referenceDate) {
     if (!habitOrEntries || typeof habitOrEntries !== 'object') return 0;
-    const isHabitObj = ('entries' in habitOrEntries) || ('history' in habitOrEntries);
-    const entries = isHabitObj ? (habitOrEntries.entries || {}) : habitOrEntries;
-    const history = isHabitObj ? (habitOrEntries.history || {}) : {};
-    const isLogged = dateKey => Boolean((entries && entries[dateKey]) || (history && history[dateKey]));
+    const isLogged = dateKey => isHabitDayLogged(habitOrEntries, dateKey);
     const d = referenceDate instanceof Date ? new Date(referenceDate.getTime()) : new Date();
     if (!isLogged(getLocalDateStr(d))) {
       d.setDate(d.getDate() - 1);
@@ -1557,6 +1569,7 @@ window.MJStorage = (function() {
     getLocalDateStr,
     parseLocalDate,
     calculateHabitStreak,
+    isHabitDayLogged,
     BACKUP_SETTINGS_ALLOWLIST,
     BACKUP_SETTINGS_DENYLIST,
     isBackupDeniedKey,

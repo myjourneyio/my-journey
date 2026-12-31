@@ -371,6 +371,17 @@ window.Dashboard = (function() {
     if (date.textContent !== day) date.textContent = day;
   }
 
+  // A habit day counts as logged whether it sits in entries or in history.
+  function habitDayLogged(habit, dateKey) {
+    if (!habit || !dateKey) return false;
+    if (window.MJStorage && typeof window.MJStorage.isHabitDayLogged === 'function') {
+      return window.MJStorage.isHabitDayLogged(habit, dateKey);
+    }
+    const entries = habit.entries || {};
+    const history = habit.history || {};
+    return Boolean(entries[dateKey] || history[dateKey]);
+  }
+
   function render() {
     const goals = window.MJStorage.getData('mj_goals');
     const tasks = window.MJStorage.getData('mj_tasks');
@@ -396,8 +407,9 @@ window.Dashboard = (function() {
            : (() => {
                let c = 0;
                const d = new Date();
-               if (!(h.entries && h.entries[getLocalDateStr(d)])) d.setDate(d.getDate() - 1);
-               while (h.entries && h.entries[getLocalDateStr(d)]) { c++; d.setDate(d.getDate() - 1); }
+               const logged = (date) => habitDayLogged(h, getLocalDateStr(date));
+               if (!logged(d)) d.setDate(d.getDate() - 1);
+               while (logged(d)) { c++; d.setDate(d.getDate() - 1); }
                return c;
              })();
          return Math.max(max, current);
@@ -616,7 +628,7 @@ window.Dashboard = (function() {
               </div>
               <div class="dashboard-swipe-row habits-swipe-row">
                 ${habits.slice(0, 6).map(h => {
-                  const doneToday = !!(h.entries && h.entries[today]);
+                  const doneToday = habitDayLogged(h, today);
                   return `
                   <button type="button" class="card stat-card-compact dashboard-habit-preview" style="padding: 1rem; margin-bottom: 0.5rem; display: flex; align-items: center; justify-content: space-between; cursor: pointer;" data-navigate="progress">
                     <span style="min-width: 0;">

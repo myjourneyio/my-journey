@@ -76,18 +76,34 @@ window.Progress = (function() {
     return '<span class="tag starter-badge" data-starter-badge="true">' + window.escapeHTML(label) + '</span>';
   }
 
+  // A day counts as logged whether it sits in entries or in history, matching the
+  // shared streak calculation. Falls back when the storage module is a stub.
+  function habitDayLogged(habit, dateKey) {
+    if (!habit || !dateKey) return false;
+    if (window.MJStorage && typeof window.MJStorage.isHabitDayLogged === 'function') {
+      return window.MJStorage.isHabitDayLogged(habit, dateKey);
+    }
+    const entries = habit.entries || {};
+    const history = habit.history || {};
+    return Boolean(entries[dateKey] || history[dateKey]);
+  }
+
   function toggleHabitDate(habitId, dateStr) {
     if (!habitId || !dateStr || !window.MJStorage) return null;
     const habit = window.MJStorage.getItem('mj_habits', habitId);
     if (!habit) return null;
     const entries = { ...(habit.entries || {}) };
-    const isNowCompleted = !entries[dateStr];
+    const history = { ...(habit.history || {}) };
+    const isNowCompleted = !habitDayLogged(habit, dateStr);
     if (isNowCompleted) {
       entries[dateStr] = true;
     } else {
+      // Clear the day wherever it was recorded, so unchecking a day that came in
+      // through history actually undoes the completion the streak counts.
       delete entries[dateStr];
+      delete history[dateStr];
     }
-    window.MJStorage.updateItem('mj_habits', habitId, { entries });
+    window.MJStorage.updateItem('mj_habits', habitId, { entries, history });
     if (typeof window !== 'undefined' && window.Reminders && typeof window.Reminders.updateRemindersBadge === 'function') {
       window.Reminders.updateRemindersBadge();
     }
@@ -411,7 +427,7 @@ window.Progress = (function() {
           for (let i = 0; i < 7; i++) {
             const d = new Date(todayObj);
             d.setDate(d.getDate() - i);
-            if (h.entries[getLocalDateString(d)]) completedThisWeek++;
+            if (habitDayLogged(h, getLocalDateString(d))) completedThisWeek++;
           }
         });
         const completionRate = possibleThisWeek === 0 ? 0 : Math.round((completedThisWeek / possibleThisWeek) * 100);
@@ -422,7 +438,7 @@ window.Progress = (function() {
           for (let i = 0; i < 28; i++) {
             const d = new Date(todayObj);
             d.setDate(d.getDate() - i);
-            if (h.entries[getLocalDateString(d)]) {
+            if (habitDayLogged(h, getLocalDateString(d))) {
               weekdayCounts[d.getDay()]++;
             }
           }
@@ -607,7 +623,7 @@ window.Progress = (function() {
       for(let i = 0; i < 7; i++) {
         const d = new Date(todayObj);
         d.setDate(d.getDate() - i);
-        if (h.entries && h.entries[getLocalDateString(d)]) completedThisWeek++;
+        if (habitDayLogged(h, getLocalDateString(d))) completedThisWeek++;
       }
     });
 
@@ -712,7 +728,7 @@ window.Progress = (function() {
           const displayColor = legacyMap[rawColor.toUpperCase()] || rawColor;
           const safeHabitId = window.escapeHTML(h.id);
           const safeHabitName = window.escapeHTML(h.name);
-          const isDoneToday = !!(h.entries && h.entries[todayStr]);
+          const isDoneToday = habitDayLogged(h, todayStr);
           const todayToggleLabel = isDoneToday
             ? t('progress.logged_today', 'Logged Today')
             : t('progress.log_today', 'Log Today');
@@ -735,7 +751,7 @@ window.Progress = (function() {
             const cellDate = new Date(startDate);
             cellDate.setDate(cellDate.getDate() + i);
             const dateStr = getLocalDateString(cellDate);
-            const isCompleted = !!h.entries[dateStr];
+            const isCompleted = habitDayLogged(h, dateStr);
             
             // Strictly check if cell is in the future
             const isFuture = dateStr > todayStr;
