@@ -97,6 +97,9 @@ window.QuickCapture = (function() {
   let localeChangeHandler = null;
   let sheetDraftAuthHandler = null;
   let inlineInstances = { task: null, goal: null };
+  // A capture whose local write failed may already have reached the cloud under the id
+  // it was given. The retry reuses that id so the cloud upserts one record, not two.
+  const failedCaptureIds = {};
 
   function t(key, fallback, params) {
     let actualFallback = typeof fallback === 'string' ? fallback : undefined;
@@ -1063,6 +1066,10 @@ window.QuickCapture = (function() {
 
     const payload = computeSubmitPayload(ctx, rawTitle);
     if (!payload) return false;
+    const retryId = failedCaptureIds[ctx.kind];
+    if (retryId && payload.item && !payload.item.id) {
+      payload.item.id = retryId;
+    }
 
     const composerState = captureComposerState(ctx);
     const storageBefore = typeof window !== 'undefined' && window.MJStorage &&
@@ -1092,6 +1099,7 @@ window.QuickCapture = (function() {
     const storageAfter = typeof window !== 'undefined' && window.MJStorage &&
       typeof window.MJStorage.writeState === 'function' ? window.MJStorage.writeState() : null;
     if (storageBefore && storageAfter && storageAfter.count > storageBefore.count) {
+      if (createdId) failedCaptureIds[savedKind] = createdId;
       restoreComposerAfterFailedSave(ctx, composerState);
       return false;
     }
@@ -1143,7 +1151,12 @@ window.QuickCapture = (function() {
       const pending = window.MJStorage.pendingWrite();
       if (pending && typeof pending.then === 'function') {
         pending.then((ok) => {
-          if (ok || ctx.kind !== savedKind) return;
+          if (ok) {
+            if (createdId && failedCaptureIds[savedKind] === createdId) delete failedCaptureIds[savedKind];
+            return;
+          }
+          if (createdId) failedCaptureIds[savedKind] = createdId;
+          if (ctx.kind !== savedKind) return;
           restoreComposerAfterFailedSave(ctx, composerState);
         });
       }

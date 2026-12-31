@@ -3127,3 +3127,46 @@ test('Desktop Keep composer plays expand/collapse motion once per transition and
 });
 
 
+
+test('a retried capture reuses the id of the attempt whose write failed', () => {
+  const h = createQuickCaptureHarness({ innerWidth: 390 });
+  try {
+    const { QuickCapture } = h.window;
+    const q = s => h.document.querySelector('#quick-capture-sheet ' + s);
+    const input = text => {
+      const title = q('.qc-title-input');
+      title.value = text;
+      title.dispatchEvent({ type: 'input', bubbles: true });
+    };
+
+    // Simulate the first capture's write failing after the record was created.
+    let writeCount = 0;
+    let failNext = true;
+    const realAdd = h.storage.addItem;
+    h.storage.writeState = () => ({ failing: failNext, count: writeCount });
+    h.storage.addItem = (col, item) => {
+      const created = realAdd(col, item);
+      if (failNext) writeCount += 1;
+      return created;
+    };
+
+    QuickCapture.open({ kind: 'task', source: 'today' });
+    input('Buy stamps');
+    q('.qc-add-btn').click();
+    const firstAttempt = h.storage.calls.add[h.storage.calls.add.length - 1];
+    assert.ok(firstAttempt, 'the first attempt reaches storage');
+    const failedId = firstAttempt.item.id;
+
+    // The retry: the same draft, a write that lands this time.
+    failNext = false;
+    QuickCapture.open({ kind: 'task', source: 'today' });
+    input('Buy stamps');
+    q('.qc-add-btn').click();
+    const retryAttempt = h.storage.calls.add[h.storage.calls.add.length - 1];
+
+    assert.equal(retryAttempt.item.id, failedId,
+      'the retry must reuse the failed id so the cloud upserts one record instead of two');
+  } finally {
+    h.cleanup();
+  }
+});
