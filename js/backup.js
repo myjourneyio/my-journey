@@ -66,6 +66,35 @@ window.Backup = (function() {
     return /(?:^|_)(?:pin|salt|lockout|secret|token|password|credential|api_?key)(?:$|_)/i.test(key);
   }
 
+  // A settings value can be a JSON object that carries a credential (a plugin
+  // config with an API key, for instance). Nothing secret travels in a backup,
+  // so those fields are removed before the value is written out.
+  const SECRET_FIELD = /(api_?key|^key$|token|secret|password|credential)/i;
+
+  function stripSecretsDeep(value) {
+    if (Array.isArray(value)) return value.map(stripSecretsDeep);
+    if (value && typeof value === 'object') {
+      const out = {};
+      Object.keys(value).forEach((k) => {
+        if (SECRET_FIELD.test(k)) return;
+        out[k] = stripSecretsDeep(value[k]);
+      });
+      return out;
+    }
+    return value;
+  }
+
+  function stripSecretsFromSetting(raw) {
+    if (typeof raw !== 'string') return raw;
+    const trimmed = raw.trim();
+    if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return raw;
+    try {
+      return JSON.stringify(stripSecretsDeep(JSON.parse(trimmed)));
+    } catch (err) {
+      return raw;
+    }
+  }
+
   function collectAllowedSettings() {
     if (typeof window !== 'undefined' && window.MJStorage && typeof window.MJStorage.collectSafeBackupSettings === 'function') {
       return window.MJStorage.collectSafeBackupSettings(localStorage);
@@ -74,7 +103,7 @@ window.Backup = (function() {
     SETTINGS_KEYS.forEach(sKey => {
       if (isBackupDeniedKey(sKey)) return;
       const val = localStorage.getItem(sKey);
-      if (val !== null && val !== undefined) collected[sKey] = val;
+      if (val !== null && val !== undefined) collected[sKey] = stripSecretsFromSetting(val);
     });
     return collected;
   }
@@ -83,15 +112,29 @@ window.Backup = (function() {
     if (typeof window !== 'undefined' && window.MJStorage && typeof window.MJStorage.applySafeBackupSettings === 'function') {
       return window.MJStorage.applySafeBackupSettings(nestedSettings, topLevelObj);
     }
-    const applied = {};
+    // Two passes: prepare every value before writing any of them. A value that
+    // cannot be serialised used to throw halfway and leave the settings partly
+    // restored, which is worse than restoring none of them.
+    const prepared = {};
     SETTINGS_KEYS.forEach(sKey => {
       if (isBackupDeniedKey(sKey)) return;
       const hasNested = nestedSettings && Object.prototype.hasOwnProperty.call(nestedSettings, sKey);
       const hasTop = topLevelObj && Object.prototype.hasOwnProperty.call(topLevelObj, sKey);
       const val = hasNested ? nestedSettings[sKey] : (hasTop ? topLevelObj[sKey] : undefined);
-      if (val !== undefined && val !== null) {
-        localStorage.setItem(sKey, typeof val === 'object' ? JSON.stringify(val) : String(val));
-        applied[sKey] = val;
+      if (val === undefined || val === null) return;
+      try {
+        prepared[sKey] = typeof val === 'object' ? JSON.stringify(val) : String(val);
+      } catch (err) {
+        // A value we cannot serialise is left out rather than aborting the rest.
+      }
+    });
+    const applied = {};
+    Object.keys(prepared).forEach(sKey => {
+      try {
+        localStorage.setItem(sKey, prepared[sKey]);
+        applied[sKey] = prepared[sKey];
+      } catch (err) {
+        // A quota failure skips this key only; the others still apply.
       }
     });
     return applied;
@@ -351,11 +394,20 @@ window.Backup = (function() {
   }
 
   function getBackupData() {
+    // Never build a backup out of a workspace we cannot read. An unreadable
+    // store used to export as empty collections, which produced a valid file
+    // with no notes in it and a user who believed they were backed up.
+    if (!window.MJStorage || typeof window.MJStorage.getData !== 'function') {
+      throw new Error(t('backup.storage_unavailable', 'Your workspace is still loading. Try the backup again in a moment.'));
+    }
     const data = {};
-    KEYS.forEach(key => {
-      data[key] = (window.MJStorage && window.MJStorage.getData(key)) || [];
-    });
-    data[BIN_KEY] = (window.MJStorage && window.MJStorage.getData(BIN_KEY)) || [];
+    for (const key of KEYS.concat([BIN_KEY])) {
+      const value = window.MJStorage.getData(key);
+      if (!Array.isArray(value)) {
+        throw new Error(t('backup.storage_unavailable', 'Your workspace is still loading. Try the backup again in a moment.'));
+      }
+      data[key] = value;
+    }
 
     const settings = collectAllowedSettings();
 
@@ -393,7 +445,13 @@ window.Backup = (function() {
   }
 
   function exportJSON() {
-    const backupObj = getBackupData();
+    let backupObj;
+    try {
+      backupObj = getBackupData();
+    } catch (err) {
+      if (window.App && window.App.showToast) window.App.showToast(err.message, 'error');
+      return false;
+    }
     const jsonStr = JSON.stringify(backupObj, null, 2);
     const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
     const filename = `my-journey-backup-${getTodayDateStr()}.json`;
@@ -413,8 +471,10 @@ window.Backup = (function() {
     if (!window.crypto || !window.crypto.subtle) {
       throw new Error('Web Crypto API is not supported in this browser environment.');
     }
-    if (!password || password.length < 6) {
-      throw new Error('Password must be at least 6 characters long.');
+    // A journal backup deserves better than six characters. Restores accept
+    // shorter passwords so older files still open.
+    if (!password || password.length < 8) {
+      throw new Error(t('backup.password_too_short', 'Use a password of at least 8 characters for the encrypted backup.'));
     }
 
     const backupObj = getBackupData();
@@ -1179,14 +1239,18 @@ window.Backup = (function() {
   // ----------------------------------------------------
   function createSafetySnapshot(committed = false) {
     try {
+      // A snapshot taken from an unreadable store would record empty collections,
+      // and undoing a restore would then wipe the workspace it was meant to save.
+      if (!window.MJStorage || typeof window.MJStorage.getData !== 'function') return false;
       const snapshot = {
         timestamp: new Date().toISOString(),
         keys: {}
       };
-      KEYS.forEach(key => {
-        snapshot.keys[key] = (window.MJStorage && window.MJStorage.getData(key)) || [];
-      });
-      snapshot.keys[BIN_KEY] = (window.MJStorage && window.MJStorage.getData(BIN_KEY)) || [];
+      for (const key of KEYS.concat([BIN_KEY])) {
+        const value = window.MJStorage.getData(key);
+        if (!Array.isArray(value)) return false;
+        snapshot.keys[key] = value;
+      }
       const safeSettings = collectAllowedSettings();
       Object.keys(safeSettings).forEach(sKey => {
         snapshot.keys[sKey] = safeSettings[sKey];
@@ -1538,7 +1602,16 @@ window.Backup = (function() {
     if (!window.MJStorage.supportsBackupVersion(parsedObj)) return false;
     try { localStorage.setItem('starterSeeded', 'true'); } catch (e) {}
     if (saveSnapshot) {
-      createSafetySnapshot(!!committed);
+      // A snapshot is the only undo an overwrite has, so no snapshot means no
+      // overwrite. A merge adds to what is there and never needs one, so it goes
+      // ahead without a recovery point rather than blocking the user.
+      const snapshotOk = createSafetySnapshot(!!committed);
+      if (!snapshotOk && mode === 'overwrite') {
+        if (window.App && window.App.showToast) {
+          window.App.showToast(t('backup.snapshot_failed', 'Could not save a safety copy of your workspace, so nothing was restored. Try again.'), 'error');
+        }
+        return false;
+      }
     }
 
     if (mode === 'overwrite' && window.Journal && window.Journal.discardDraft) window.Journal.discardDraft();
@@ -2083,6 +2156,16 @@ window.Backup = (function() {
           return;
         }
         const res = restoreFromJSON(parsed, mode, saveSnapshot, refreshSection, plan);
+        if (res === false) {
+          // The restore refused (no safety copy, unsupported version). It has
+          // already told the user why; never follow it with a success message.
+          if (window.App && typeof window.App.closeModal === 'function') {
+            window.App.closeModal('modal-restore-inspect');
+          } else {
+            modal.classList.remove('active');
+          }
+          return;
+        }
         if (window.App && typeof window.App.closeModal === 'function') {
           window.App.closeModal('modal-restore-inspect');
         } else {

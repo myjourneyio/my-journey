@@ -1501,5 +1501,8 @@
   "reminders.notif_test_tone_muted": "نغمات التذكير متوقفة لأن الصوت مكتوم.",
   "reminders.native_daily_body": "حان وقت متابعة عادات اليوم",
   "reminders.weekly_digest_title": "أسبوعك في رحلتي",
-  "reminders.weekly_digest_body": "هذا الأسبوع: {habitDays} تسجيل عادة، {tasksDone} مهمة منجزة، {goalsCompleted} هدف مكتمل."
+  "reminders.weekly_digest_body": "هذا الأسبوع: {habitDays} تسجيل عادة، {tasksDone} مهمة منجزة، {goalsCompleted} هدف مكتمل.",
+  "backup.storage_unavailable": "مساحة عملك قيد التحميل. أعد المحاولة بعد لحظات.",
+  "backup.password_too_short": "استخدم كلمة مرور من 8 أحرف على الأقل للنسخة المشفرة.",
+  "backup.snapshot_failed": "تعذّر حفظ نسخة أمان من مساحة عملك، لذلك لم تتم الاستعادة. أعد المحاولة."
 }
