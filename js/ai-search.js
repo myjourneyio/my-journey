@@ -28,10 +28,10 @@ window.AISearch = (function() {
       // Dynamically import transformers from local vendor folder without fetching from a CDN
       let transformers = null;
       try {
-        transformers = await import('../vendor/transformers.min.js');
+        transformers = await import('../vendor/transformers.min.mjs');
       } catch (e) {
         try {
-          transformers = await import('./vendor/transformers.min.js');
+          transformers = await import('./vendor/transformers.min.mjs');
         } catch (e2) {
           transformers = null;
         }

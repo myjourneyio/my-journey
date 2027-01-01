@@ -16,6 +16,21 @@ const EXPECTED_VENDOR_FILES = [
 ];
 
 describe('Vendor CDN libraries offline support', () => {
+  test('the semantic search library ships locally and exports pipeline', () => {
+    const libPath = path.join(root, 'vendor', 'transformers.min.mjs');
+    assert.ok(fs.existsSync(libPath), 'vendor/transformers.min.mjs must exist');
+    const source = fs.readFileSync(libPath, 'utf8');
+    assert.ok(source.length > 100000, 'the library is the real bundle, not a stub');
+    assert.match(source, /as pipeline[,}]/, 'it exports pipeline, which ai-search.js uses');
+    assert.match(source, /export\{/, 'and it is an ES module, because the app imports it dynamically');
+
+    const search = fs.readFileSync(path.join(root, 'js', 'ai-search.js'), 'utf8');
+    assert.ok(search.includes("import('../vendor/transformers.min.mjs')") ||
+      search.includes("import('./vendor/transformers.min.mjs')"),
+      'ai-search.js loads the local copy');
+    assert.ok(!/cdn\.jsdelivr|unpkg\.com/.test(search), 'and never a CDN');
+  });
+
   test('all vendor files exist in vendor/ and are non-empty', () => {
     const vendorDir = path.join(root, 'vendor');
     assert.ok(fs.existsSync(vendorDir), 'vendor/ directory must exist');
