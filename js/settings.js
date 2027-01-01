@@ -289,6 +289,11 @@ window.Settings = (function() {
       localStorage.setItem(NOTIFICATION_SETTINGS_KEY, JSON.stringify(notificationSettings));
       localStorage.setItem(SECURITY_SETTINGS_KEY, JSON.stringify(securitySettings));
       localStorage.setItem(ACCESSIBILITY_SETTINGS_KEY, JSON.stringify(accessibilitySettings));
+      // The reminder time can change here, so Android's copy of the schedule is refreshed
+      // with the settings that were just written.
+      if (window.Reminders && typeof window.Reminders.syncNativeSchedule === 'function') {
+        window.Reminders.syncNativeSchedule();
+      }
       return null;
     } catch (e) {
       console.error('Failed to save settings', e);

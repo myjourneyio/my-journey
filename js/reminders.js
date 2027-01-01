@@ -114,6 +114,82 @@ window.Reminders = (function() {
     return !!(item && (item.isStarter === true || item.is_starter === true));
   }
 
+  // Reminders used to exist only while a JavaScript context was alive: close the app and
+  // nothing fired. These ids are reserved for reminders registered with Android itself.
+  const NATIVE_SCHEDULE_BASE = 9000;
+  const NATIVE_SCHEDULE_SLOTS = 8;
+
+  function nativeScheduleIds() {
+    const ids = [];
+    for (let i = 1; i <= NATIVE_SCHEDULE_SLOTS; i++) ids.push(NATIVE_SCHEDULE_BASE + i);
+    return ids;
+  }
+
+  function nextDailyOccurrence(timeStr, now) {
+    const parts = String(timeStr || '20:00').split(':');
+    const hours = Number(parts[0]);
+    const minutes = Number(parts[1]);
+    if (!Number.isFinite(hours) || !Number.isFinite(minutes) || hours < 0 || hours > 23 || minutes < 0 || minutes > 59) {
+      return null;
+    }
+    const at = new Date(now.getTime());
+    at.setHours(hours, minutes, 0, 0);
+    if (at.getTime() <= now.getTime()) at.setDate(at.getDate() + 1);
+    return at;
+  }
+
+  // Pure: what the app should ask Android to hold for it, given the settings right now.
+  function buildNativeSchedule(settings, now) {
+    const current = now instanceof Date ? now : new Date();
+    const entries = [];
+    if (!settings || settings.dailyReminder === false) return entries;
+    const at = nextDailyOccurrence(settings.dailyReminderTime || '20:00', current);
+    if (!at) return entries;
+    entries.push({
+      id: NATIVE_SCHEDULE_BASE + 1,
+      title: t('reminders.notif_daily_habit_title', 'Daily Habit Reminder'),
+      body: '',
+      schedule: { at, repeats: true, every: 'day' },
+      extra: { section: 'progress', tag: 'habit-daily-native' }
+    });
+    return entries;
+  }
+
+  function nativeReminderPlugin() {
+    const plugins = typeof window !== 'undefined' && window.Capacitor ? window.Capacitor.Plugins : null;
+    return plugins && plugins.LocalNotifications ? plugins.LocalNotifications : null;
+  }
+
+  function isNativeReminderPlatform() {
+    return Boolean(typeof window !== 'undefined' && window.Capacitor &&
+      typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
+  }
+
+  // Re-register what Android should hold. Never throws: a device that refuses simply keeps
+  // the in-app checks as its only reminder path.
+  async function syncNativeSchedule() {
+    const plugin = nativeReminderPlugin();
+    if (!isNativeReminderPlatform() || !plugin) return { scheduled: 0, ok: false };
+    try {
+      if (typeof plugin.checkPermissions === 'function') {
+        const res = await plugin.checkPermissions();
+        const state = res && (res.display || res.receive);
+        if (state !== 'granted') return { scheduled: 0, ok: false };
+      }
+      if (typeof plugin.cancel === 'function') {
+        await plugin.cancel({ notifications: nativeScheduleIds().map(id => ({ id })) });
+      }
+      const entries = buildNativeSchedule(getSettings(), new Date());
+      if (!entries.length) return { scheduled: 0, ok: true };
+      if (typeof plugin.schedule !== 'function') return { scheduled: 0, ok: false };
+      await plugin.schedule({ notifications: entries });
+      return { scheduled: entries.length, ok: true };
+    } catch (err) {
+      console.warn('Capacitor LocalNotifications future scheduling failed', err);
+      return { scheduled: 0, ok: false };
+    }
+  }
+
   function getNotifiedRecord() {
     try {
       const raw = localStorage.getItem(NOTIFIED_KEY);
@@ -848,6 +924,9 @@ window.Reminders = (function() {
     // Initial evaluation
     checkAllReminders();
 
+    // Ask Android to hold the reminders it can fire while this app is closed.
+    syncNativeSchedule();
+
     // Recurring check every 60 seconds
     if (checkIntervalId) clearInterval(checkIntervalId);
     checkIntervalId = setInterval(checkAllReminders, 60000);
@@ -855,6 +934,8 @@ window.Reminders = (function() {
     // Update badges when returning to tab without spamming notifications
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) {
+        // Android can drop a schedule across an update or a permission change.
+        syncNativeSchedule();
         updateRemindersBadge();
         if (window.Dashboard && window.Dashboard.refreshGreeting) window.Dashboard.refreshGreeting();
         if (window.Calendar && window.Calendar.refreshTodayMarker) window.Calendar.refreshTodayMarker();
@@ -1061,6 +1142,8 @@ window.Reminders = (function() {
     openRemindersModal,
     renderRemindersModal,
     sendTestNotification,
+    buildNativeSchedule,
+    syncNativeSchedule,
     testMobilePushReadiness,
     requestNotificationPermission,
     getTodayStr,

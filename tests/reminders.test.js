@@ -1101,3 +1101,78 @@ test('a muted sound is not claimed as working in the test notification', async (
   const shown = env.toasts.map(t => String(t.msg)).join('\n');
   assert.match(shown, /Reminder tones are off because the sound is muted\./);
 });
+
+test('the native schedule holds the daily reminder at the configured time', () => {
+  const env = setupTestEnv({});
+  const now = new Date('2027-01-01T10:00:00');
+  const entries = env.Reminders.buildNativeSchedule({ dailyReminder: true, dailyReminderTime: '20:00' }, now);
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].id, 9001);
+  assert.equal(entries[0].schedule.repeats, true);
+  assert.equal(entries[0].schedule.every, 'day');
+  assert.equal(entries[0].schedule.at.getHours(), 20);
+  assert.equal(entries[0].schedule.at.getDate(), 1, 'later today, not tomorrow');
+});
+
+test('a daily reminder time already past today is scheduled for tomorrow', () => {
+  const env = setupTestEnv({});
+  const now = new Date('2027-01-01T21:30:00');
+  const entries = env.Reminders.buildNativeSchedule({ dailyReminder: true, dailyReminderTime: '20:00' }, now);
+  assert.equal(entries[0].schedule.at.getDate(), 2);
+});
+
+test('no native reminder is scheduled when the daily reminder is off', () => {
+  const env = setupTestEnv({});
+  assert.equal(env.Reminders.buildNativeSchedule({ dailyReminder: false }, new Date()).length, 0);
+});
+
+test('syncing asks Android to replace its copy of the schedule', async () => {
+  const cancelled = [];
+  let scheduled = null;
+  const env = setupTestEnv({
+    capacitor: {
+      isNativePlatform: () => true,
+      Plugins: {
+        LocalNotifications: {
+          checkPermissions: async () => ({ display: 'granted' }),
+          cancel: async (opts) => { cancelled.push(opts); },
+          schedule: async (opts) => { scheduled = opts; return { notifications: opts.notifications }; }
+        }
+      }
+    }
+  });
+  env.sandbox.window.Settings.getNotificationSettings = () => ({ dailyReminder: true, dailyReminderTime: '20:00' });
+
+  const result = await env.Reminders.syncNativeSchedule();
+  assert.equal(result.ok, true);
+  assert.equal(result.scheduled, 1);
+  assert.equal(cancelled.length, 1);
+  assert.equal(cancelled[0].notifications.map(n => n.id).join(','), '9001,9002,9003,9004,9005,9006,9007,9008');
+  assert.equal(scheduled.notifications[0].id, 9001);
+});
+
+test('a denied permission schedules nothing on Android', async () => {
+  let scheduled = null;
+  const env = setupTestEnv({
+    capacitor: {
+      isNativePlatform: () => true,
+      Plugins: {
+        LocalNotifications: {
+          checkPermissions: async () => ({ display: 'denied' }),
+          cancel: async () => {},
+          schedule: async (opts) => { scheduled = opts; }
+        }
+      }
+    }
+  });
+  const result = await env.Reminders.syncNativeSchedule();
+  assert.equal(result.ok, false);
+  assert.equal(scheduled, null);
+});
+
+test('on the web nothing is handed to Android', async () => {
+  const env = setupTestEnv({});
+  const result = await env.Reminders.syncNativeSchedule();
+  assert.equal(result.ok, false);
+  assert.equal(result.scheduled, 0);
+});
