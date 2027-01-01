@@ -111,6 +111,7 @@ window.App = (function() {
   async function init() {
     initStorageWarning();
     bindSecondaryOptions();
+    setupSwipeNavigation();
     // Theme.init() is called by Auth before App.init(), so skip it here
     if (window.StarterContent && typeof window.StarterContent.init === 'function') {
       try {
@@ -1138,6 +1139,82 @@ window.App = (function() {
 
   const NAV_SECTIONS = ['dashboard', 'braindump', 'goals', 'tasks', 'calendar', 'progress', 'journal'];
 
+  // Swiping across the main area moves to the next or previous section. The gesture has
+  // to be clearly horizontal and quick, so a scroll, a drag inside an editor or a swipe
+  // over an open sheet never changes section.
+  const SWIPE_MIN_DISTANCE = 60;
+  const SWIPE_MAX_TIME = 800;
+  const SWIPE_MAX_OFF_AXIS_RATIO = 0.6;
+
+  function resolveSwipeSection(gesture) {
+    const g = gesture || {};
+    if (g.blocked) return null;
+    const dx = Number(g.endX || 0) - Number(g.startX || 0);
+    const dy = Number(g.endY || 0) - Number(g.startY || 0);
+    if (Math.abs(dx) < SWIPE_MIN_DISTANCE) return null;
+    if (Math.abs(dy) > Math.abs(dx) * SWIPE_MAX_OFF_AXIS_RATIO) return null;
+    if (g.duration != null && g.duration > SWIPE_MAX_TIME) return null;
+    const current = g.current || getActiveSection();
+    const index = NAV_SECTIONS.indexOf(current);
+    if (index === -1) return null;
+    // A finger moving left goes forward, and right goes back, except in Arabic where
+    // the whole interface reads the other way.
+    const forward = dx < 0;
+    const step = g.rtl ? (forward ? -1 : 1) : (forward ? 1 : -1);
+    const nextIndex = index + step;
+    if (nextIndex < 0 || nextIndex >= NAV_SECTIONS.length) return null;
+    return NAV_SECTIONS[nextIndex];
+  }
+
+  function swipeIsBlocked(target) {
+    if (!target || typeof document === 'undefined') return true;
+    if (typeof document.querySelector === 'function' &&
+        document.querySelector('.modal.active, .qc-sheet.is-open, #modal-today-reminders.active')) {
+      return true;
+    }
+    if (typeof target.closest === 'function') {
+      if (target.closest('input, textarea, select, [contenteditable="true"], .ql-editor, .qc-sheet')) return true;
+      if (target.closest('.h-scroll, .horizontal-scroll, [data-no-swipe]')) return true;
+    }
+    return false;
+  }
+
+  function setupSwipeNavigation() {
+    if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') return;
+    let start = null;
+    document.addEventListener('touchstart', (event) => {
+      const touch = event && event.touches && event.touches[0];
+      if (!touch || (event.touches && event.touches.length > 1)) { start = null; return; }
+      start = {
+        x: touch.clientX,
+        y: touch.clientY,
+        at: Date.now(),
+        blocked: swipeIsBlocked(event.target)
+      };
+    }, { passive: true });
+
+    document.addEventListener('touchend', (event) => {
+      const gesture = start;
+      start = null;
+      if (!gesture) return;
+      const touch = event && event.changedTouches && event.changedTouches[0];
+      if (!touch) return;
+      const rtl = typeof document.documentElement !== 'undefined' && document.documentElement &&
+        document.documentElement.getAttribute && document.documentElement.getAttribute('dir') === 'rtl';
+      const next = resolveSwipeSection({
+        startX: gesture.x,
+        startY: gesture.y,
+        endX: touch.clientX,
+        endY: touch.clientY,
+        duration: Date.now() - gesture.at,
+        blocked: gesture.blocked,
+        current: getActiveSection(),
+        rtl
+      });
+      if (next) navigate(next);
+    }, { passive: true });
+  }
+
   // The URL hash is the shareable address of a section (navigate() writes it
   // via history). Read it on boot so a refresh or a copied link restores the
   // section instead of always landing on the dashboard. Unknown or unrelated
@@ -2033,6 +2110,8 @@ window.App = (function() {
     navigate,
     renderListIcons,
     getNavDirection,
+    resolveSwipeSection,
+    setupSwipeNavigation,
     trapFocusIn,
     getInitialSection,
     refreshActive,
