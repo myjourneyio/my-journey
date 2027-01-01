@@ -249,7 +249,7 @@ it('New migration turns confirmApply on without editing the original migration',
 
 it('Service worker cache version was bumped for the changed assets', () => {
   const sw = fs.readFileSync('sw.js', 'utf8');
-  assert.ok(sw.includes("const CACHE_NAME = 'my-journey-v608'"));
+  assert.ok(sw.includes("const CACHE_NAME = 'my-journey-v611'"));
 });
 
 it('Review dialog traps focus and restores it when closed', () => {
