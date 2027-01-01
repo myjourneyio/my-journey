@@ -1499,5 +1499,7 @@
   "braindump.ticked_items_count_few": "+ {count} ticked items",
   "reminders.notif_test_in_app_only": "This test appeared in the app only. Android did not schedule a notification, so reminders may not arrive while the app is closed.",
   "reminders.notif_test_tone_muted": "Reminder tones are off because the sound is muted.",
-  "reminders.native_daily_body": "Time to check in on today's habits"
+  "reminders.native_daily_body": "Time to check in on today's habits",
+  "reminders.weekly_digest_title": "Your week in My Journey",
+  "reminders.weekly_digest_body": "This week: {habitDays} habit check-ins, {tasksDone} tasks finished, {goalsCompleted} goals completed."
 }

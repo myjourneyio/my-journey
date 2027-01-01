@@ -1499,5 +1499,7 @@
   "braindump.ticked_items_count_few": "+ {count} عناصر مكتملة",
   "reminders.notif_test_in_app_only": "ظهر هذا التنبيه داخل التطبيق فقط. لم يؤكّد أندرويد جدولة الإشعار، لذا قد لا تصلك التذكيرات والتطبيق مغلق.",
   "reminders.notif_test_tone_muted": "نغمات التذكير متوقفة لأن الصوت مكتوم.",
-  "reminders.native_daily_body": "حان وقت متابعة عادات اليوم"
+  "reminders.native_daily_body": "حان وقت متابعة عادات اليوم",
+  "reminders.weekly_digest_title": "أسبوعك في رحلتي",
+  "reminders.weekly_digest_body": "هذا الأسبوع: {habitDays} تسجيل عادة، {tasksDone} مهمة منجزة، {goalsCompleted} هدف مكتمل."
 }
