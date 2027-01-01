@@ -1,5 +1,19 @@
 window.BrainDump = (function() {
   const container = typeof document !== 'undefined' ? document.getElementById('section-braindump') : null;
+
+  // A note is only reported as moved, restored or undone once the write behind it has
+  // landed; a refused write used to leave the user reading a message about a change that
+  // did not happen.
+  function announceAfterWrite(fn) {
+    const run = typeof fn === 'function' ? fn : () => {};
+    const pending = typeof window !== 'undefined' && window.MJStorage &&
+      typeof window.MJStorage.pendingWrite === 'function' ? window.MJStorage.pendingWrite() : null;
+    if (pending && typeof pending.then === 'function') {
+      pending.then(ok => { if (ok) run(); }, () => {});
+      return;
+    }
+    run();
+  }
   function t(key, fallback, params) {
     let actualFallback = typeof fallback === 'string' ? fallback : undefined;
     let actualParams = typeof fallback === 'object' && fallback !== null ? fallback : params;
@@ -2595,7 +2609,7 @@ window.BrainDump = (function() {
           window.Dashboard.render();
         }
         if (typeof window !== 'undefined' && window.App && typeof window.App.showToast === 'function') {
-          window.App.showToast(t('quick_capture.undone', 'Undone'), 'info');
+          announceAfterWrite(() => window.App.showToast(t('quick_capture.undone', 'Undone'), 'info'));
         }
       }
     });
@@ -3835,7 +3849,7 @@ window.BrainDump = (function() {
             return;
           }
           if (moved && typeof moved === 'object' && window.App && typeof window.App.showToast === 'function') {
-            window.App.showToast(t('braindump.moved_to_bin', 'Moved to Bin'), 'info', {
+            announceAfterWrite(() => window.App.showToast(t('braindump.moved_to_bin', 'Moved to Bin'), 'info', {
               actionLabel: t('common.undo', 'Undo'),
               onAction: () => {
                 update(() => {
@@ -3847,10 +3861,10 @@ window.BrainDump = (function() {
                   window.Dashboard.render();
                 }
                 if (window.App && typeof window.App.showToast === 'function') {
-                  window.App.showToast(t('braindump.restored', 'Note restored'), 'info');
+                  announceAfterWrite(() => window.App.showToast(t('braindump.restored', 'Note restored'), 'info'));
                 }
               }
-            });
+            }));
           } else if (moved === true && window.App && typeof window.App.showToast === 'function') {
             window.App.showToast(t('braindump.note_deleted', 'Note deleted'), 'info');
           }
@@ -6408,6 +6422,7 @@ window.BrainDump = (function() {
     init,
     render,
     openThoughtModal,
+    _announceAfterWrite: announceAfterWrite,
     reopenAfterFailedWrite,
     _openedModalSnapshot: () => openedModalSnapshot,
     openNewThoughtModal,

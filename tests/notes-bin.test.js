@@ -1200,6 +1200,8 @@ describe('Batch J4: Notes Bin (mj_braindump_bin)', () => {
     const card1 = container.querySelectorAll('.braindump-card').find(c => c.dataset.id === ui1.id);
     const delBtn1 = card1.querySelector('.delete-btn');
     delBtn1.click();
+    // The "Moved to Bin" toast now waits for the write to land.
+    await new Promise((resolve) => setTimeout(resolve, 0));
     assert.equal(modalConfirmEl.classList.contains('active'), false);
     assert.equal(h.MJStorage.getItem('mj_braindump', ui1.id), null);
     assert.equal(h.MJStorage.listBin().length, 1);
@@ -1579,6 +1581,7 @@ describe('Batch J4: Notes Bin (mj_braindump_bin)', () => {
     // Delete Note A in Arabic -> Undo toast uses localized common.undo
     const cardA = container.querySelectorAll('.braindump-card').find(c => c.dataset.id === noteA.id);
     cardA.querySelector('.delete-btn').click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
     assert.ok(usedKeys.includes('common.undo'), 'Expected common.undo key lookup');
     const undoToast = toastLog[toastLog.length - 1];
     assert.equal(undoToast.opts.actionLabel, arDict['common.undo']);
