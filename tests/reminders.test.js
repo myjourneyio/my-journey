@@ -1176,3 +1176,53 @@ test('on the web nothing is handed to Android', async () => {
   assert.equal(result.ok, false);
   assert.equal(result.scheduled, 0);
 });
+
+test('the weekly digest counts the last seven days', () => {
+  const env = setupTestEnv({});
+  const now = new Date('2027-01-03T19:00:00');
+  const digest = env.Reminders.buildWeeklyDigest({
+    habits: [{ id: 'h1', name: 'Walk', entries: { '2027-01-02': true, '2027-01-01': true, '2026-12-01': true } }],
+    tasks: [
+      { id: 't1', status: 'completed', completedAt: '2027-01-02T10:00:00Z' },
+      { id: 't2', status: 'completed', completedAt: '2026-11-20T10:00:00Z' },
+      { id: 't3', status: 'todo' }
+    ],
+    goals: [{ id: 'g1', status: 'completed', updatedAt: '2027-01-01T09:00:00Z' }, { id: 'g2', status: 'active' }]
+  }, now);
+  assert.equal(digest.habitDays, 2, 'only the two check-ins inside the week');
+  assert.equal(digest.tasksDone, 1, 'the old completion is outside the week');
+  assert.equal(digest.goalsCompleted, 1);
+  assert.equal(digest.activeGoals, 1);
+});
+
+test('the weekly digest goes out on Sunday evening and only once', async () => {
+  const env = setupTestEnv({});
+  env.sandbox.window.Settings.getNotificationSettings = () => ({ weeklyDigest: true });
+  env.sandbox.window.Notification = { permission: 'granted', requestPermission: async () => 'granted' };
+
+  env.Reminders.checkWeeklyDigest('12:00', new Date('2027-01-03T12:00:00'));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(env.toasts.length, 0, 'not before the evening');
+
+  env.Reminders.checkWeeklyDigest('19:00', new Date('2027-01-03T19:00:00'));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(env.toasts.length, 1, 'sent on Sunday evening');
+
+  env.Reminders.checkWeeklyDigest('20:00', new Date('2027-01-03T20:00:00'));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(env.toasts.length, 1, 'and not again the same week');
+});
+
+test('the weekly digest respects the toggle and stays off on other days', async () => {
+  const env = setupTestEnv({});
+  env.sandbox.window.Settings.getNotificationSettings = () => ({ weeklyDigest: false });
+  env.sandbox.window.Notification = { permission: 'granted', requestPermission: async () => 'granted' };
+  env.Reminders.checkWeeklyDigest('19:00', new Date('2027-01-03T19:00:00'));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(env.toasts.length, 0, 'the toggle turns it off');
+
+  env.sandbox.window.Settings.getNotificationSettings = () => ({ weeklyDigest: true });
+  env.Reminders.checkWeeklyDigest('19:00', new Date('2027-01-05T19:00:00'));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(env.toasts.length, 0, 'Tuesday is not the digest day');
+});

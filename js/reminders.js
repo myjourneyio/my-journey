@@ -467,6 +467,80 @@ window.Reminders = (function() {
     }
   }
 
+  // The weekly digest: what the last seven days actually contained, counted from storage.
+  // Pure so the numbers can be tested without a clock or a device.
+  function buildWeeklyDigest(data, now) {
+    const today = now instanceof Date ? now : new Date();
+    const days = [];
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(today.getTime());
+      d.setDate(d.getDate() - i);
+      days.push(formatLocalDate(d));
+    }
+    const habits = ((data && data.habits) || []).filter(h => !isStarterItem(h));
+    let habitDays = 0;
+    habits.forEach(h => {
+      days.forEach(day => {
+        if ((h.entries && h.entries[day]) || (h.history && h.history[day])) habitDays++;
+      });
+    });
+    // Compare in local dates, never by cutting a UTC string: that is how a completion
+    // lands on the wrong day for anyone east or west of UTC.
+    const completedOn = (item) => {
+      const stamp = item && (item.completedAt || item.updatedAt);
+      if (!stamp) return '';
+      const parsed = new Date(stamp);
+      return Number.isNaN(parsed.getTime()) ? '' : formatLocalDate(parsed);
+    };
+    const tasks = (data && data.tasks) || [];
+    const tasksDone = tasks.filter(task => {
+      if (!task || task.status !== 'completed') return false;
+      return days.indexOf(completedOn(task)) !== -1;
+    }).length;
+    const goals = ((data && data.goals) || []).filter(g => !isStarterItem(g));
+    const goalsCompleted = goals.filter(goal => {
+      if (!goal || goal.status !== 'completed') return false;
+      return days.indexOf(completedOn(goal)) !== -1;
+    }).length;
+    return { habitDays, tasksDone, goalsCompleted, activeGoals: goals.filter(g => g.status !== 'completed').length };
+  }
+
+  // Sunday evening, once per week.
+  const WEEKLY_DIGEST_DAY = 0;
+  const WEEKLY_DIGEST_TIME = '18:00';
+
+  function weekKey(now) {
+    const d = new Date(now.getTime());
+    // ISO-ish week key: the date of this week's Sunday.
+    const shift = (d.getDay() - WEEKLY_DIGEST_DAY + 7) % 7;
+    d.setDate(d.getDate() - shift);
+    return formatLocalDate(d);
+  }
+
+  function checkWeeklyDigest(nowTimeStr, now) {
+    const settings = getSettings();
+    if (settings.weeklyDigest === false) return;
+    const current = now instanceof Date ? now : new Date();
+    if (current.getDay() !== WEEKLY_DIGEST_DAY) return;
+    if (nowTimeStr < WEEKLY_DIGEST_TIME) return;
+    const tag = `weekly-digest-${weekKey(current)}`;
+    if (hasBeenNotifiedToday(tag)) return;
+
+    const digest = buildWeeklyDigest({
+      habits: (window.MJStorage && window.MJStorage.getData('mj_habits')) || [],
+      tasks: (window.MJStorage && window.MJStorage.getData('mj_tasks')) || [],
+      goals: (window.MJStorage && window.MJStorage.getData('mj_goals')) || []
+    }, current);
+
+    sendNotification({
+      title: t('reminders.weekly_digest_title', 'Your week in My Journey'),
+      body: t('reminders.weekly_digest_body', 'This week: {habitDays} habit check-ins, {tasksDone} tasks finished, {goalsCompleted} goals completed.',
+        { habitDays: digest.habitDays, tasksDone: digest.tasksDone, goalsCompleted: digest.goalsCompleted }),
+      tag,
+      section: 'progress'
+    });
+  }
+
   function checkGoalDeadlines(todayStr) {
     const settings = getSettings();
     if (settings.dueReminders === false) return;
@@ -544,6 +618,7 @@ window.Reminders = (function() {
       checkHabitReminders(todayStr, nowTimeStr);
       checkGoalDeadlines(todayStr);
       checkTaskReminders(todayStr);
+      checkWeeklyDigest(nowTimeStr, new Date());
     } finally {
       checkingReminders = false;
     }
@@ -1143,6 +1218,8 @@ window.Reminders = (function() {
     renderRemindersModal,
     sendTestNotification,
     buildNativeSchedule,
+    buildWeeklyDigest,
+    checkWeeklyDigest,
     syncNativeSchedule,
     testMobilePushReadiness,
     requestNotificationPermission,
