@@ -167,6 +167,23 @@ window.Progress = (function() {
     setHabitDisclosure(false);
   }
 
+  // A habit is only announced and the form only closes once the write landed, so a
+  // refused save leaves the typed name in place instead of claiming a habit that is not
+  // there.
+  function addHabitWhenSaved(name, color, onSaved) {
+    const created = window.MJStorage.addItem('mj_habits', { name, color, entries: {} });
+    const run = typeof onSaved === 'function' ? onSaved : () => {};
+    const pending = window.MJStorage && typeof window.MJStorage.pendingWrite === 'function'
+      ? window.MJStorage.pendingWrite()
+      : null;
+    if (pending && typeof pending.then === 'function') {
+      pending.then(ok => { if (ok) run(); }, () => {});
+      return created;
+    }
+    run();
+    return created;
+  }
+
   function init() {
     if (!container) return;
 
@@ -352,10 +369,11 @@ window.Progress = (function() {
           return window.App.showToast(t('progress.name_required'), 'error');
         }
 
-        window.MJStorage.addItem('mj_habits', { name, color: selectedColor, entries: {} });
         openingHabitColor = null;
-        window.App.showToast(t('progress.habit_added'), 'success');
-        closeHabitForm(render, e);
+        addHabitWhenSaved(name, selectedColor, () => {
+          window.App.showToast(t('progress.habit_added'), 'success');
+          closeHabitForm(render, e);
+        });
       }
       const toggleTodayBtn = e.target.closest('.habit-toggle-today-btn');
       if (toggleTodayBtn) {
@@ -936,6 +954,6 @@ window.Progress = (function() {
     timeout = window.setTimeout(cancel, 1500);
   }
 
-  return { init, render, discardHabitDraft, refreshHabitDay, refreshGoalsProgressList, revealKeywordHabit };
+  return { init, render, discardHabitDraft, refreshHabitDay, refreshGoalsProgressList, revealKeywordHabit, _addHabitWhenSaved: addHabitWhenSaved };
 })();
 
