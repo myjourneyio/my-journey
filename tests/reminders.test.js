@@ -1112,6 +1112,7 @@ test('the native schedule holds the daily reminder at the configured time', () =
   assert.equal(entries[0].schedule.every, 'day');
   assert.equal(entries[0].schedule.at.getHours(), 20);
   assert.equal(entries[0].schedule.at.getDate(), 1, 'later today, not tomorrow');
+  assert.equal(entries[0].body, "Time to check in on today's habits", 'the generic line rides along');
 });
 
 test('a daily reminder time already past today is scheduled for tomorrow', () => {

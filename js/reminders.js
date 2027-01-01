@@ -148,7 +148,9 @@ window.Reminders = (function() {
     entries.push({
       id: NATIVE_SCHEDULE_BASE + 1,
       title: t('reminders.notif_daily_habit_title', 'Daily Habit Reminder'),
-      body: '',
+      // Generic on purpose: the habits still open today cannot be known when this is
+      // scheduled. Easy to reword; it is one key in both locales.
+      body: t('reminders.native_daily_body', "Time to check in on today's habits"),
       schedule: { at, repeats: true, every: 'day' },
       extra: { section: 'progress', tag: 'habit-daily-native' }
     });
