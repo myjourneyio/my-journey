@@ -300,14 +300,19 @@ window.Referrals = (function() {
 
   async function copyInviteLink() {
     const code = userReferralCode;
-    if (!code) return;
+    if (!code) return false;
     const link = getInviteLink(code);
     const nav = (typeof window !== 'undefined' && window.navigator) ? window.navigator : (typeof navigator !== 'undefined' ? navigator : null);
     const doc = (typeof document !== 'undefined' && document) ? document : (typeof window !== 'undefined' ? window.document : null);
 
+    // A copy is only announced when something was actually copied: the clipboard
+    // API resolving, or execCommand returning anything but an explicit false.
+    let copied = false;
+
     try {
-      if (nav && nav.clipboard && nav.clipboard.writeText) {
+      if (nav && nav.clipboard && typeof nav.clipboard.writeText === 'function') {
         await nav.clipboard.writeText(link);
+        copied = true;
       } else if (doc && doc.createElement && doc.body) {
         const textarea = doc.createElement('textarea');
         textarea.value = link;
@@ -315,25 +320,22 @@ window.Referrals = (function() {
         textarea.style.opacity = '0';
         doc.body.appendChild(textarea);
         textarea.select();
-        // execCommand reports a refused copy by returning false. Ignoring that told
-        // the inviter the link was ready when the clipboard still held old text.
-        const copied = doc.execCommand ? doc.execCommand('copy') : undefined;
+        const execResult = typeof doc.execCommand === 'function' ? doc.execCommand('copy') : false;
         doc.body.removeChild(textarea);
-        if (copied === false) {
-          if (window.App && window.App.showToast) {
-            window.App.showToast(t('settings.invite_copy_failed_toast'), 'error');
-          }
-          return;
-        }
-      }
-      if (window.App && window.App.showToast) {
-        window.App.showToast(t('settings.invite_copied_toast'), 'success');
+        copied = execResult !== false;
       }
     } catch (_err) {
-      if (window.App && window.App.showToast) {
+      copied = false;
+    }
+
+    if (window.App && window.App.showToast) {
+      if (copied) {
+        window.App.showToast(t('settings.invite_copied_toast'), 'success');
+      } else {
         window.App.showToast(t('settings.invite_copy_failed_toast'), 'error');
       }
     }
+    return copied;
   }
 
   async function shareInviteLink() {
