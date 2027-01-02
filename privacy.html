@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Privacy Policy - My Journey</title>
+  <meta name="description" content="Privacy Policy for My Journey - A calm, local-first companion for your daily thoughts, habits, and personal growth.">
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="assets/favicon-16.png">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <link rel="stylesheet" href="css/variables.css">
+  <script src="js/early-theme.js"></script>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: var(--font-body, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif);
+      background-color: var(--bg-primary, #FAF8F5);
+      color: var(--text-primary, #2D2B28);
+      line-height: 1.65;
+      font-size: 16px;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      transition: background-color var(--transition, 0.3s ease), color var(--transition, 0.3s ease);
+    }
+
+    .header-bar {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: var(--bg-secondary, #FFFFFF);
+      border-bottom: 1px solid var(--border, #E8E5E0);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+    }
+
+    .header-inner {
+      max-width: 820px;
+      margin: 0 auto;
+      padding: 0.85rem 1.25rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      text-decoration: none;
+      color: var(--text-primary, #2D2B28);
+      font-weight: 700;
+      font-size: 1.1rem;
+      letter-spacing: -0.01em;
+    }
+
+    .brand-icon {
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      background: transparent;
+      border: none;
+      overflow: hidden;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .brand-icon img {
+      width: 28px;
+      height: 28px;
+      display: block;
+      object-fit: contain;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.4rem;
+      padding: 0.45rem 0.85rem;
+      border-radius: var(--radius-sm, 8px);
+      font-size: 0.875rem;
+      font-weight: 500;
+      text-decoration: none;
+      cursor: pointer;
+      border: 1px solid var(--border, #E8E5E0);
+      background: var(--bg-tertiary, #F0EDE8);
+      color: var(--text-primary, #2D2B28);
+      transition: background-color var(--transition-fast, 0.15s ease), border-color var(--transition-fast, 0.15s ease), color var(--transition-fast, 0.15s ease);
+    }
+
+    .btn:hover {
+      background: var(--bg-secondary, #FFFFFF);
+      border-color: var(--border-hover, #D5D1CB);
+    }
+
+    .btn-primary {
+      background: var(--accent-primary, #2A59FF);
+      color: #FFFFFF;
+      border-color: var(--accent-primary, #2A59FF);
+    }
+
+    .btn-primary:hover {
+      background: var(--accent-hover, #1F4AE6);
+      border-color: var(--accent-hover, #1F4AE6);
+      color: #FFFFFF;
+    }
+
+    .btn-icon-only {
+      width: 34px;
+      height: 34px;
+      padding: 0;
+    }
+
+    main {
+      max-width: 820px;
+      margin: 0 auto;
+      padding: 2.5rem 1.25rem 4rem;
+    }
+
+    .hero-section {
+      margin-bottom: 2.5rem;
+      text-align: left;
+    }
+
+    .badge-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      padding: 0.25rem 0.7rem;
+      border-radius: var(--radius-full, 9999px);
+      background: var(--accent-subtle, rgba(42, 89, 255, 0.08));
+      color: var(--accent-primary, #2A59FF);
+      font-size: 0.8rem;
+      font-weight: 600;
+      margin-bottom: 1rem;
+    }
+
+    h1 {
+      font-family: var(--font-heading, 'Playfair Display', Georgia, serif);
+      font-size: 2.25rem;
+      font-weight: 700;
+      color: var(--text-primary, #2D2B28);
+      line-height: 1.2;
+      margin-bottom: 0.75rem;
+      letter-spacing: -0.02em;
+    }
+
+    .hero-desc {
+      font-size: 1.05rem;
+      color: var(--text-secondary, #6B6966);
+      line-height: 1.6;
+      margin-bottom: 1rem;
+    }
+
+    .effective-date {
+      display: inline-block;
+      font-size: 0.85rem;
+      color: var(--text-tertiary, #6E6B67);
+      background: var(--bg-tertiary, #F0EDE8);
+      border: 1px solid var(--border, #E8E5E0);
+      padding: 0.2rem 0.65rem;
+      border-radius: var(--radius-xs, 4px);
+    }
+
+    .policy-card {
+      background: var(--bg-secondary, #FFFFFF);
+      border: 1px solid var(--border, #E8E5E0);
+      border-radius: var(--radius-md, 12px);
+      padding: 1.75rem;
+      margin-bottom: 1.5rem;
+      box-shadow: var(--shadow-sm, 0 1px 3px rgba(0, 0, 0, 0.05));
+    }
+
+    .policy-card h2 {
+      font-size: 1.25rem;
+      font-weight: 600;
+      color: var(--text-primary, #2D2B28);
+      margin-bottom: 0.85rem;
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+    }
+
+    .section-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: var(--accent-subtle, rgba(42, 89, 255, 0.08));
+      color: var(--accent-primary, #2A59FF);
+      font-size: 0.8rem;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    .policy-card p {
+      color: var(--text-secondary, #6B6966);
+      margin-bottom: 0.85rem;
+      line-height: 1.65;
+    }
+
+    .policy-card p:last-child {
+      margin-bottom: 0;
+    }
+
+    .policy-card ul {
+      margin: 0.6rem 0 0.85rem 1.4rem;
+      color: var(--text-secondary, #6B6966);
+    }
+
+    .policy-card li {
+      margin-bottom: 0.4rem;
+      line-height: 1.6;
+    }
+
+    .policy-card strong {
+      color: var(--text-primary, #2D2B28);
+    }
+
+    .highlight-box {
+      background: var(--bg-tertiary, #F0EDE8);
+      border-left: 3px solid var(--accent-primary, #2A59FF);
+      padding: 0.9rem 1.1rem;
+      border-radius: 0 var(--radius-sm, 8px) var(--radius-sm, 8px) 0;
+      margin: 0.85rem 0;
+    }
+
+    .highlight-box p {
+      color: var(--text-primary, #2D2B28);
+      font-size: 0.925rem;
+      margin: 0;
+    }
+
+    .contact-card {
+      background: var(--bg-tertiary, #F0EDE8);
+      border: 1px solid var(--border, #E8E5E0);
+      border-radius: var(--radius-md, 12px);
+      padding: 1.5rem;
+      margin-top: 2rem;
+    }
+
+    .contact-card h3 {
+      font-size: 1.1rem;
+      color: var(--text-primary, #2D2B28);
+      margin-bottom: 0.5rem;
+    }
+
+    .contact-link {
+      color: var(--accent-primary, #2A59FF);
+      text-decoration: underline;
+      font-weight: 500;
+    }
+
+    .footer {
+      border-top: 1px solid var(--border, #E8E5E0);
+      margin-top: 3rem;
+      padding-top: 1.5rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 1rem;
+      color: var(--text-tertiary, #6E6B67);
+      font-size: 0.85rem;
+    }
+
+    @media (max-width: 640px) {
+      h1 {
+        font-size: 1.75rem;
+      }
+      .policy-card {
+        padding: 1.25rem;
+      }
+      .header-inner {
+        padding: 0.75rem 1rem;
+      }
+      main {
+        padding: 1.75rem 1rem 3rem;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="header-bar">
+    <div class="header-inner">
+      <a href="index.html" class="brand" aria-label="My Journey Home">
+        <span class="brand-icon">
+          <img src="assets/logo.png" width="28" height="28" alt="">
+        </span>
+        <span>My Journey</span>
+      </a>
+
+      <div class="header-actions">
+        <a href="privacy-ar.html" class="btn" title="النسخة العربية">العربية</a>
+        <button type="button" class="btn btn-icon-only" id="theme-toggle-btn" aria-label="Toggle dark mode" title="Toggle theme">
+          <svg id="theme-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+        <a href="index.html" class="btn btn-primary">Open App</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <div class="hero-section">
+      <div class="badge-pill">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+        </svg>
+        <span>Privacy &amp; Data Protection</span>
+      </div>
+      <h1>Privacy Policy</h1>
+      <p class="hero-desc">
+        My Journey is a calm, local-first companion for your thoughts, habits, and personal growth.
+        We believe personal reflection requires complete privacy, trust, and absolute transparency.
+      </p>
+      <span class="effective-date">Effective Date: 21 November 2026</span>
+    </div>
+
+    <!-- 1. Local-First Architecture -->
+    <div class="policy-card">
+      <h2><span class="section-num">1</span> Core Offline &amp; Local Storage</h2>
+      <p>
+        My Journey operates on a <strong>local-first architecture</strong>. Core features work fully offline with no account required.
+      </p>
+      <p>
+        When you use My Journey without signing in, your data (including your journal entries, brain dump notes, goals, tasks, habits, calendar events, category folder list, and interface settings) is stored locally on your personal device using standard web storage technologies (IndexedDB and localStorage).
+      </p>
+      <div class="highlight-box">
+        <p>
+          Your local data stays on your device unless you choose to create an account and sign in, at which point cloud synchronization begins automatically. We do not have access to your local data when you use the app offline without an account.
+        </p>
+      </div>
+    </div>
+
+    <!-- 2. Optional Account & Cloud Sync -->
+    <div class="policy-card">
+      <h2><span class="section-num">2</span> Optional Account &amp; Cloud Synchronization</h2>
+      <p>
+        Creating an account is completely optional. Cloud synchronization begins automatically when you sign in (powered by Supabase Authentication), with no separate step to enable sync. For signed-in accounts, the following data is stored on our cloud servers:
+      </p>
+      <ul>
+        <li><strong>Account Identity:</strong> Your email address and unique account identifier (auth.users).</li>
+        <li><strong>Synced Workspace Data:</strong> Your journal entries, notes (brain dump), goals, tasks, habits, and calendar events, so your workspace stays synchronized across devices. Note that category folders are not synced as their own cloud table; folder names assigned to a note can sync with that note, while the folder list itself stays on your device.</li>
+        <li><strong>Subscription &amp; Purchase Records:</strong> Your subscription entitlements (Free or Plus) and hashed Google Play purchase records (described in the Billing section below).</li>
+        <li><strong>AI Preferences &amp; Usage Records:</strong> Your AI processing consent and writing preferences, as well as AI usage and credit records (containing no prompt or note text).</li>
+        <li><strong>Referral Records:</strong> Your referral code, account linkage, and referral credit records (described in the Referral Program section below).</li>
+      </ul>
+      <p>
+        <strong>Security &amp; Isolation:</strong> Synced workspace database tables enforce PostgreSQL Row Level Security (RLS), restricting access so only your authenticated account can read or modify your workspace rows.
+      </p>
+    </div>
+
+    <!-- 3. Writing Assistance & AI Features -->
+    <div class="policy-card">
+      <h2><span class="section-num">3</span> Writing Assistance &amp; AI Privacy</h2>
+      <p>
+        <strong>Local Only by Default:</strong> AI features use the on-device engine by default and send nothing. Cloud mode is optional: when you choose it in Settings, a consent dialog explains what is sent, and nothing is sent unless you agree. You can switch back to Local Only at any time.
+      </p>
+      <p>
+        <strong>Local On-Device Engine:</strong> A local on-device engine runs inside your browser with no remote calls when you choose <strong>Local Only</strong> in Settings, when your device is offline, or when <strong>Bring Your Own Key (BYOK)</strong> is selected without a saved API key.
+      </p>
+      <p>
+        <strong>Scope of Cloud Processing:</strong> Applies only in Cloud mode or BYOK and only when the feature is used:
+      </p>
+      <ul>
+        <li><strong>Writing tools</strong> (grammar, refine, improve, rewrite, structure, expand, summarize): the text you select;</li>
+        <li><strong>Auto title and auto tags:</strong> the note text (only when you run them or turn on automatic suggestions);</li>
+        <li><strong>Extract tasks and organize brain dump:</strong> the note text;</li>
+        <li><strong>Goal plan:</strong> the goal title and details you enter;</li>
+        <li><strong>Insights:</strong> computed progress numbers (streaks, completion rates), not your notes;</li>
+        <li><strong>Ask My Notes:</strong> your question plus the text of up to 5 of your notes that match your question.</li>
+      </ul>
+      <p>
+        <strong>Third-Party AI Providers:</strong> Using BYOK sends your submitted excerpt directly from your browser to your chosen provider (OpenAI, Groq, or Anthropic). Using our managed AI gateway forwards the excerpt to our configured model provider. Those third-party providers operate under their own respective privacy policies.
+      </p>
+      <div class="highlight-box">
+        <p>
+          <strong>Content Privacy Guarantee:</strong> My Journey does not log, store, or train on your prompt text, notes, or AI outputs. The server usage ledger stores only the timestamp, operation, model, token counts, credits, and latency.
+        </p>
+      </div>
+    </div>
+
+    <!-- 4. Subscriptions & Google Play Billing -->
+    <div class="policy-card">
+      <h2><span class="section-num">4</span> Subscriptions &amp; Google Play Billing</h2>
+      <p>
+        Subscriptions to My Journey Plus are processed and managed exclusively through Google Play Billing.
+      </p>
+      <ul>
+        <li>The app and our servers never receive or store your card numbers, bank details, or billing address.</li>
+        <li>To verify Plus access, the server stores a SHA-256 hash of the Google Play purchase token, plus the order ID, product ID, and subscription state, linked to your account.</li>
+      </ul>
+    </div>
+
+    <!-- 5. Referral Program -->
+    <div class="policy-card">
+      <h2><span class="section-num">5</span> Referral Program</h2>
+      <p>
+        If you participate in the referral program, our server stores an 8-character referral code linked to your account.
+      </p>
+      <p>
+        When a new user claims an invite link, the server records the relationship between the referrer account ID and the referred account ID along with referral credit records to grant promotional Plus credit once eligibility conditions are met.
+      </p>
+      <p>
+        Referral records contain no names, emails, messages, or user content.
+      </p>
+    </div>
+
+    <!-- 6. Hosting, Service Providers & Network Requests -->
+    <div class="policy-card">
+      <h2><span class="section-num">6</span> Hosting, Service Providers &amp; Network Requests</h2>
+      <p>
+        The My Journey website is hosted on Vercel, while user accounts, cloud sync, database storage, and serverless Edge Functions use Supabase.
+      </p>
+      <p>
+        All fonts, styles, and software libraries are self-hosted and bundled directly with the application. When using My Journey, no third-party content delivery networks (CDNs) are contacted, and no network requests are made to third-party asset hosts.
+      </p>
+      <p>
+        These standalone privacy policy pages are likewise self-contained and do not load external fonts or third-party CDN libraries.
+      </p>
+    </div>
+
+    <!-- 7. Zero Ads, Zero Tracking, Zero Data Selling -->
+    <div class="policy-card">
+      <h2><span class="section-num">7</span> No Ads, No Tracking, No Selling Data</h2>
+      <ul>
+        <li><strong>No Advertisements:</strong> My Journey does not display ads and does not integrate with any ad networks.</li>
+        <li><strong>No Third-Party Tracking or Analytics:</strong> All fonts and libraries are bundled locally and no third-party CDNs are contacted. We do not include third-party tracking SDKs, behavioral analytics, tracking pixels, or telemetry scripts (such as Google Analytics, Firebase Analytics, Meta Pixel, or Sentry).</li>
+        <li><strong>No Data Monetization:</strong> We never sell, rent, license, or monetize your personal data or content to third parties or data brokers.</li>
+      </ul>
+    </div>
+
+    <!-- 8. Data Retention, Export & Deletion -->
+    <div class="policy-card">
+      <h2><span class="section-num">8</span> Data Retention, Export &amp; Deletion</h2>
+      <p>
+        <strong>Data Export:</strong> A full workspace backup is available as JSON, alongside Markdown (.md) and plain text (.txt) exports of your notes and related items from Settings &gt; Data &amp; Backup.
+      </p>
+      <p>
+        <strong>Local Data Deletion:</strong> You can clear all local data from your device at any time using the local reset options in Settings or by clearing your browser or app storage.
+      </p>
+      <p>
+        <strong>In-App Cloud Data Deletion:</strong> Settings also includes a <strong>Delete Cloud Data</strong> action, which removes your synced workspace rows from the server and signs you out. This action does not delete your login account itself, nor does it delete billing, referral, or AI usage records.
+      </p>
+      <p>
+        <strong>Full account deletion in the app:</strong> Settings includes a <strong>Delete account</strong> action. It deletes your login account itself, together with your synced workspace, subscription state, referral links and AI usage records, and it clears the workspace saved on the device where you run it. It asks you to confirm first and it cannot be undone. If you hold an active Google Play subscription, cancel it in the Play Store as well: deleting the account does not cancel it.
+      </p>
+      <p>
+        <strong>Account Deletion Without Signing In:</strong> If you cannot sign in, you can request deletion of your account and the records linked to it at <a href="/delete-account.html" class="contact-link">app.mjourny.com/delete-account.html</a> or by emailing <a href="mailto:sharafhazem123@gmail.com" class="contact-link">sharafhazem123@gmail.com</a>. Requests are actioned within 30 days.
+      </p>
+    </div>
+
+    <!-- 9. Changes to This Policy -->
+    <div class="policy-card">
+      <h2><span class="section-num">9</span> Changes to This Policy</h2>
+      <p>
+        We may update this Privacy Policy from time to time. Any changes will be reflected directly on this page with a revised effective date. Continued use of My Journey after updates constitutes acceptance of the revised policy.
+      </p>
+    </div>
+
+    <!-- Contact Box -->
+    <div class="contact-card">
+      <h3>Contact Information</h3>
+      <p style="margin-bottom: 0.5rem; color: var(--text-secondary);">
+        If you have any questions, feedback, or data deletion requests regarding this Privacy Policy, please contact us:
+      </p>
+      <p style="margin: 0;">
+        Email: <a href="mailto:sharafhazem123@gmail.com" class="contact-link">sharafhazem123@gmail.com</a>
+      </p>
+    </div>
+
+    <footer class="footer">
+      <div>My Journey &copy; 2026. Local-first and privacy-focused.</div>
+      <div><a href="privacy-ar.html" class="contact-link">العربية (Arabic)</a></div>
+    </footer>
+  </main>
+
+  <script src="js/privacy.js"></script>
+</body>
+</html>

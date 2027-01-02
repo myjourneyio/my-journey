@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Update Android System WebView - My Journey</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background: #F6F7FB;
+      color: #16181D;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      line-height: 1.5;
+    }
+    @media (prefers-color-scheme: dark) {
+      html, body {
+        background: #12151C;
+        color: #ECEDF2;
+      }
+      .card {
+        background: #1B202A !important;
+        border-color: #2B3344 !important;
+      }
+      .muted {
+        color: #B4BCCB !important;
+      }
+      .version-pill {
+        background: #232A38 !important;
+        border-color: #364055 !important;
+        color: #D9E0EC !important;
+      }
+      .alt-box {
+        background: #212735 !important;
+        border-color: #313B4F !important;
+      }
+      .btn-secondary {
+        background: #252C3B !important;
+        border-color: #384258 !important;
+        color: #ECEDF2 !important;
+      }
+      .lang-btn {
+        color: #B4BCCB !important;
+        border-color: #364055 !important;
+      }
+    }
+    .wrap {
+      min-height: 100vh;
+      padding: 20px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .card {
+      width: 100%;
+      max-width: 420px;
+      background: #FFFFFF;
+      border: 1px solid #DFE4EE;
+      border-radius: 16px;
+      padding: 24px 20px;
+      box-shadow: 0 8px 24px rgba(16, 24, 40, 0.06);
+    }
+    .top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 16px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+    }
+    .brand img {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      margin-right: 10px;
+    }
+    html[dir="rtl"] .brand img {
+      margin-right: 0;
+      margin-left: 10px;
+    }
+    .brand-name {
+      font-size: 15px;
+      font-weight: 700;
+    }
+    .lang-btn {
+      background: transparent;
+      border: 1px solid #D0D7E4;
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #495367;
+      cursor: pointer;
+    }
+    h1 {
+      margin: 0 0 8px 0;
+      font-size: 20px;
+      line-height: 1.3;
+    }
+    p {
+      margin: 0 0 12px 0;
+      font-size: 14px;
+    }
+    .muted {
+      color: #4F596E;
+    }
+    .version-pill {
+      display: inline-block;
+      margin-bottom: 14px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: #EEF2FF;
+      border: 1px solid #D2DBFF;
+      color: #1D3E99;
+    }
+    .steps {
+      margin: 0 0 16px 0;
+      padding: 0 18px;
+      font-size: 14px;
+    }
+    .steps li {
+      margin-bottom: 6px;
+    }
+    .actions {
+      margin-bottom: 16px;
+    }
+    .btn {
+      display: block;
+      width: 100%;
+      padding: 12px 14px;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 600;
+      text-align: center;
+      text-decoration: none;
+      cursor: pointer;
+      border: 1px solid transparent;
+    }
+    .btn-primary {
+      background: #2A59FF;
+      color: #FFFFFF;
+      margin-bottom: 10px;
+    }
+    .btn-secondary {
+      background: #F2F4F9;
+      border-color: #D4DBE8;
+      color: #16181D;
+    }
+    .alt-box {
+      background: #F6F8FC;
+      border: 1px solid #E2E7F2;
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 13px;
+    }
+    .alt-box strong {
+      display: block;
+      margin-bottom: 4px;
+    }
+    .alt-box p {
+      margin: 0;
+      font-size: 13px;
+    }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <section class="card" role="main" aria-labelledby="wv-title">
+      <div class="top-bar">
+        <div class="brand">
+          <img src="assets/logo.png" width="32" height="32" alt="">
+          <span class="brand-name" id="wv-brand">My Journey</span>
+        </div>
+        <button type="button" class="lang-btn" id="wv-lang-toggle">العربية</button>
+      </div>
+
+      <h1 id="wv-title">Update Android System WebView</h1>
+      <p class="muted" id="wv-lead">My Journey requires Android System WebView 66 or newer to run offline safely on this device.</p>
+
+      <div class="version-pill" id="wv-version-info">Minimum supported: Chromium 66</div>
+
+      <ol class="steps" id="wv-steps">
+        <li id="wv-step-1">Open Google Play Store or your device app store.</li>
+        <li id="wv-step-2">Update Android System WebView (or Google Chrome on Android 7 to 9).</li>
+        <li id="wv-step-3">Restart My Journey after the update finishes.</li>
+      </ol>
+
+      <div class="actions">
+        <a class="btn btn-primary" id="wv-update-link" href="market://details?id=com.google.android.webview">Update Android System WebView</a>
+        <button type="button" class="btn btn-secondary" id="wv-retry-btn">Try again</button>
+      </div>
+
+      <div class="alt-box">
+        <strong id="wv-alt-title">If an update is not possible on this device</strong>
+        <p class="muted" id="wv-alt-body">Your local notes on this device remain intact. If your system WebView cannot be updated offline or due to device restrictions, open My Journey in an up-to-date mobile browser or on a device with WebView 66 or newer.</p>
+      </div>
+    </section>
+  </main>
+  <script src="js/webview-unsupported.js"></script>
+</body>
+</html>

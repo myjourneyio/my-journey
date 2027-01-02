@@ -55,6 +55,33 @@ window.Share = (function() {
     }
   };
 
+  const BANNER_ARCHETYPE_KEYS = {
+    sakura: 'braindump.share_card_gentle_dreamer',
+    paperplanes: 'braindump.share_card_free_spirit',
+    sunflower: 'braindump.share_card_warm_optimist',
+    twilight: 'braindump.share_card_creative_night_owl',
+    cozycats: 'braindump.share_card_mindful_soul',
+    monomoon: 'braindump.share_card_deep_philosopher'
+  };
+
+  function getShareCardArchetype(data, banner) {
+    if (data.customBannerUrl) {
+      return {
+        key: 'braindump.share_card_custom_artwork',
+        fallback: 'Custom Artwork'
+      };
+    }
+
+    const bannerKey = Object.keys(BANNERS).find(function (key) {
+      return BANNERS[key] === banner;
+    });
+
+    return {
+      key: BANNER_ARCHETYPE_KEYS[bannerKey],
+      fallback: banner.archetype
+    };
+  }
+
   const THEMES = {
     yellow: {
       name: 'Warm Butter',
@@ -103,6 +130,8 @@ window.Share = (function() {
     }
   };
 
+  let uploadGeneration = 0;
+  let exportOwnerGeneration = 0;
   let currentCardData = {
     title: '',
     text: '',
@@ -131,6 +160,10 @@ window.Share = (function() {
       }
       seed = savedSeed;
       userName = 'My';
+      try {
+        const localName = (localStorage.getItem('mj_display_name') || '').trim();
+        if (localName) userName = localName;
+      } catch (err) {}
     }
 
     let hash = 0;
@@ -153,12 +186,36 @@ window.Share = (function() {
     checkIncomingChallenge();
   }
 
+  function restoreShareCardExportButton(button, icon, key, fallback) {
+    if (!button || !button.disabled) return;
+    button.disabled = false;
+    button.innerHTML = shareCardActionMarkup(icon, key, fallback);
+    if (window.lucide) window.lucide.createIcons();
+  }
+
+  function clearCustomArtForOwnerChange() {
+    uploadGeneration++;
+    // An owner change also invalidates pending export work, not OS writes already started.
+    exportOwnerGeneration++;
+    restoreShareCardExportButton(document.getElementById('share-card-copy-btn'), 'copy', 'braindump.share_card_copy_image', 'Copy Image');
+    restoreShareCardExportButton(document.getElementById('share-card-download-btn'), 'download', 'braindump.share_card_download_card', 'Download Card');
+    const hadCustomArt = !!currentCardData.customBannerUrl;
+    currentCardData.customBannerUrl = null;
+
+    const input = document.getElementById('share-card-upload-input');
+    if (input) input.value = '';
+
+    const modal = document.getElementById('modal-share-card');
+    if (hadCustomArt && modal && modal.classList.contains('active')) updatePreview();
+  }
+
   function setupModalEvents() {
     // Theme and Banner selection
     const themeButtons = document.querySelectorAll('.share-theme-dot');
     themeButtons.forEach(btn => {
       btn.addEventListener('click', () => {
         themeButtons.forEach(b => {
+          if (typeof b.setAttribute === 'function') b.setAttribute('aria-pressed', String(b === btn));
           b.classList.remove('selected');
           if (b.dataset.theme !== 'banner') {
             b.style.border = '1px solid var(--border)';
@@ -185,13 +242,48 @@ window.Share = (function() {
     // Custom Banner Upload
     const uploadInput = document.getElementById('share-card-upload-input');
     if (uploadInput) {
+      const uploadBtn = document.getElementById('share-card-upload-label');
+      if (uploadBtn && typeof uploadBtn.addEventListener === 'function') {
+        uploadBtn.addEventListener('click', () => {
+          if (typeof uploadInput.click === 'function') uploadInput.click();
+        });
+      }
       uploadInput.addEventListener('change', (e) => {
         const file = e.target.files[0];
         if (!file) return;
 
+        const generation = ++uploadGeneration;
         const reader = new FileReader();
-        reader.onload = (event) => {
-          currentCardData.customBannerUrl = event.target.result;
+        let failed = false;
+        function failUpload() {
+          if (generation !== uploadGeneration || failed) return;
+          failed = true;
+          uploadInput.value = '';
+          window.App.showToast(shareT('braindump.share_card_custom_unreadable', 'Could not open this image. Choose another image.'), 'error');
+        }
+        reader.onerror = failUpload;
+        reader.onabort = failUpload;
+        reader.onload = async (event) => {
+          if (generation !== uploadGeneration || failed) return;
+          const dataUrl = event.target.result;
+          if (typeof dataUrl !== 'string' || dataUrl.indexOf('data:') !== 0) {
+            failUpload();
+            return;
+          }
+          let image;
+          try {
+            image = await loadImage(dataUrl);
+          } catch (err) {
+            failUpload();
+            return;
+          }
+          if (generation !== uploadGeneration || failed) return;
+          if (!image) {
+            failUpload();
+            return;
+          }
+
+          currentCardData.customBannerUrl = dataUrl;
           currentCardData.theme = 'banner';
 
           const resetBtn = document.getElementById('share-card-reset-signature-btn');
@@ -200,6 +292,7 @@ window.Share = (function() {
           const bannerBtn = document.getElementById('share-theme-banner-btn');
           if (bannerBtn) {
             themeButtons.forEach(b => {
+              if (typeof b.setAttribute === 'function') b.setAttribute('aria-pressed', String(b === bannerBtn));
               b.classList.remove('selected');
               if (b.dataset.theme !== 'banner') {
                 b.style.border = '1px solid var(--border)';
@@ -211,9 +304,13 @@ window.Share = (function() {
           }
 
           updatePreview();
-          window.App.showToast('Custom artwork applied to your card!', 'success');
+          window.App.showToast(shareT('braindump.share_card_custom_applied', 'Custom artwork applied to your card!'), 'success');
         };
-        reader.readAsDataURL(file);
+        try {
+          reader.readAsDataURL(file);
+        } catch (err) {
+          failUpload();
+        }
       });
     }
 
@@ -221,10 +318,17 @@ window.Share = (function() {
     const resetBtn = document.getElementById('share-card-reset-signature-btn');
     if (resetBtn) {
       resetBtn.addEventListener('click', () => {
+        const wasFocused = document.activeElement === resetBtn;
+        ++uploadGeneration;
         currentCardData.customBannerUrl = null;
+        if (uploadInput) uploadInput.value = '';
         resetBtn.style.display = 'none';
+        if (wasFocused) {
+            const uploadLabel = document.getElementById('share-card-upload-label');
+            if (uploadLabel) uploadLabel.focus();
+        }
         updatePreview();
-        window.App.showToast('Restored your signature card!', 'info');
+        window.App.showToast(shareT('braindump.share_card_signature_restored', 'Restored your signature card!'), 'info');
       });
     }
 
@@ -232,33 +336,44 @@ window.Share = (function() {
     const copyBtn = document.getElementById('share-card-copy-btn');
     if (copyBtn) {
       copyBtn.addEventListener('click', async () => {
+        const ownerGeneration = exportOwnerGeneration;
         try {
           copyBtn.disabled = true;
-          copyBtn.innerHTML = '<i data-lucide="loader" class="spin"></i> Copying...';
-          const canvas = await generateCardCanvas();
-          canvas.toBlob(async (blob) => {
-            if (!blob) throw new Error('Could not render image blob');
-            if (navigator.clipboard && window.ClipboardItem) {
+          copyBtn.innerHTML = shareCardActionMarkup('loader', 'braindump.share_card_copying', 'Copying...');
+          const card = snapshotShareCard();
+          const canvas = await generateCardCanvas(card);
+          if (ownerGeneration !== exportOwnerGeneration) return;
+
+          if (navigator.clipboard && window.ClipboardItem) {
+            try {
+              const blob = await new Promise((resolve) => {
+                canvas.toBlob(resolve, 'image/png');
+              });
+              if (ownerGeneration !== exportOwnerGeneration) return;
+              if (!blob) throw new Error('Could not render image blob');
               await navigator.clipboard.write([
                 new ClipboardItem({ 'image/png': blob })
               ]);
-              window.App.showToast('Card copied to clipboard! Paste it anywhere.', 'success');
-            } else {
-              downloadCanvas(canvas);
-              window.App.showToast('Card downloaded!', 'success');
+              if (ownerGeneration !== exportOwnerGeneration) return;
+              window.App.showToast(shareT('braindump.share_card_copied', 'Card copied to clipboard! Paste it anywhere.'), 'success');
+              return;
+            } catch (err) {
+              if (ownerGeneration !== exportOwnerGeneration) return;
+              console.warn('Direct clipboard copy failed, downloading instead:', err);
             }
-            copyBtn.disabled = false;
-            copyBtn.innerHTML = '<i data-lucide="copy"></i> Copy Image';
-            if (window.lucide) window.lucide.createIcons();
-          }, 'image/png');
+          }
+
+          if (ownerGeneration !== exportOwnerGeneration) return;
+          downloadCanvas(canvas, card);
+          window.App.showToast(shareT('braindump.share_card_downloaded', 'Card downloaded!'), 'success');
         } catch (err) {
-          console.warn('Direct clipboard copy failed, downloading instead:', err);
-          const canvas = await generateCardCanvas();
-          downloadCanvas(canvas);
-          copyBtn.disabled = false;
-          copyBtn.innerHTML = '<i data-lucide="copy"></i> Copy Image';
-          if (window.lucide) window.lucide.createIcons();
-          window.App.showToast('Card downloaded!', 'success');
+          if (ownerGeneration !== exportOwnerGeneration) return;
+          console.warn('Could not generate or download card:', err);
+          window.App.showToast(shareT('braindump.share_card_export_failed', 'Could not generate or download card.'), 'error');
+        } finally {
+          if (ownerGeneration === exportOwnerGeneration) {
+            restoreShareCardExportButton(copyBtn, 'copy', 'braindump.share_card_copy_image', 'Copy Image');
+          }
         }
       });
     }
@@ -267,18 +382,23 @@ window.Share = (function() {
     const downloadBtn = document.getElementById('share-card-download-btn');
     if (downloadBtn) {
       downloadBtn.addEventListener('click', async () => {
+        const ownerGeneration = exportOwnerGeneration;
         try {
           downloadBtn.disabled = true;
-          downloadBtn.innerHTML = '<i data-lucide="loader" class="spin"></i> Rendering...';
-          const canvas = await generateCardCanvas();
-          downloadCanvas(canvas);
-          window.App.showToast('Card downloaded successfully!', 'success');
+          downloadBtn.innerHTML = shareCardActionMarkup('loader', 'braindump.share_card_rendering', 'Rendering...');
+          const card = snapshotShareCard();
+          const canvas = await generateCardCanvas(card);
+          if (ownerGeneration !== exportOwnerGeneration) return;
+          downloadCanvas(canvas, card);
+          window.App.showToast(shareT('braindump.share_card_download_success', 'Card downloaded successfully!'), 'success');
         } catch (err) {
-          window.App.showToast('Failed to download card: ' + err.message, 'error');
+          if (ownerGeneration !== exportOwnerGeneration) return;
+          console.warn('Could not download card:', err);
+          window.App.showToast(shareT('braindump.share_card_export_failed', 'Could not generate or download card.'), 'error');
         } finally {
-          downloadBtn.disabled = false;
-          downloadBtn.innerHTML = '<i data-lucide="download"></i> Download Card';
-          if (window.lucide) window.lucide.createIcons();
+          if (ownerGeneration === exportOwnerGeneration) {
+            restoreShareCardExportButton(downloadBtn, 'download', 'braindump.share_card_download_card', 'Download Card');
+          }
         }
       });
     }
@@ -287,41 +407,69 @@ window.Share = (function() {
     const acceptBtn = document.getElementById('accept-challenge-btn');
     if (acceptBtn) {
       acceptBtn.addEventListener('click', () => {
-        if (!window.pendingChallenge) return;
         const challenge = window.pendingChallenge;
+        if (!challenge) return;
+        if (challenge.t !== 'habit' && challenge.t !== 'goal') return;
+        if (acceptBtn.disabled) return;
+        acceptBtn.disabled = true;
+        let destination;
 
-        if (challenge.t === 'habit') {
-          window.Storage.addItem('mj_habits', {
-            name: challenge.n,
-            color: challenge.c || '#3B82F6',
-            entries: {},
-            isChallenge: true,
-            partner: 'Friend',
-            challengeDays: challenge.d || 30
-          });
-          window.App.showToast(`Challenge accepted! Added "${challenge.n}" to your habits.`, 'success');
-          window.App.closeModal('modal-accept-challenge');
-          window.App.navigate('progress');
-        } else if (challenge.t === 'goal') {
-          window.Storage.addItem('mj_goals', {
-            title: challenge.n,
-            description: `Partner accountability challenge (${challenge.d || 30} days).`,
-            category: 'Challenge',
-            deadline: getFutureDateString(challenge.d || 30),
-            status: 'active',
-            milestones: [
-              { id: 'm1', text: 'Day 1-7: Momentum build', completed: false },
-              { id: 'm2', text: 'Day 8-15: Halfway checkpoint', completed: false },
-              { id: 'm3', text: 'Day 16-30: Finish strong', completed: false }
-            ]
-          });
-          window.App.showToast(`Challenge accepted! Added "${challenge.n}" to your goals.`, 'success');
-          window.App.closeModal('modal-accept-challenge');
-          window.App.navigate('goals');
+        // The invitation and its ?challenge= link are the only way back to this decision,
+        // so neither is consumed until the write is confirmed.
+        const acceptChallenge = () => {
+          // One invitation, one record: a retry after a refused write reuses this id
+          // instead of adding the goal or habit twice.
+          const attemptId = pendingChallengeToken ? `challenge-${pendingChallengeToken}` : '';
+          const addChallenge = (collection, item) => (attemptId
+            ? window.MJStorage.addItem(collection, item, { id: attemptId })
+            : window.MJStorage.addItem(collection, item));
+          if (challenge.t === 'habit') {
+            addChallenge('mj_habits', {
+              name: challenge.n,
+              color: challenge.c || '#3B82F6',
+              entries: {},
+              isChallenge: true,
+              partner: 'Friend',
+              challengeDays: challenge.d || 30
+            });
+            window.App.showToast(shareT('challenge.accepted_habit', 'Challenge accepted! Added "{title}" to your habits.', { title: challenge.n }), 'success');
+            destination = 'progress';
+          } else {
+            addChallenge('mj_goals', {
+              title: challenge.n,
+              description: `Partner accountability challenge (${challenge.d || 30} days).`,
+              category: 'Challenge',
+              deadline: getFutureDateString(challenge.d || 30),
+              status: 'active',
+              milestones: [
+                { id: 'm1', text: 'Day 1-7: Momentum build', completed: false },
+                { id: 'm2', text: 'Day 8-15: Halfway checkpoint', completed: false },
+                { id: 'm3', text: 'Day 16-30: Finish strong', completed: false }
+              ]
+            });
+            window.App.showToast(shareT('challenge.accepted_goal', 'Challenge accepted! Added "{title}" to your goals.', { title: challenge.n }), 'success');
+            destination = 'goals';
+          }
+
+          window.pendingChallenge = null;
+          finishChallengeDecision(destination);
+        };
+
+        // A refused write leaves the invitation on screen with the button live again.
+        const keepInvitation = () => {
+          acceptBtn.disabled = false;
+        };
+
+        const storage = window.MJStorage;
+        if (storage && typeof storage.pendingWrite === 'function') {
+          const pending = storage.pendingWrite();
+          if (pending && typeof pending.then === 'function') {
+            pending.then((ok) => { if (ok) acceptChallenge(); else keepInvitation(); }, keepInvitation);
+            return;
+          }
         }
 
-        window.history.replaceState({}, document.title, window.location.pathname);
-        window.pendingChallenge = null;
+        acceptChallenge();
       });
     }
 
@@ -329,23 +477,69 @@ window.Share = (function() {
     const declineBtn = document.getElementById('decline-challenge-btn');
     if (declineBtn) {
       declineBtn.addEventListener('click', () => {
-        window.App.closeModal('modal-accept-challenge');
-        window.history.replaceState({}, document.title, window.location.pathname);
         window.pendingChallenge = null;
+        finishChallengeDecision();
       });
     }
+  }
+
+  let pendingChallengeToken = null;
+
+  function finishChallengeDecision(destination) {
+    const token = pendingChallengeToken;
+    pendingChallengeToken = null;
+    const modalId = 'modal-accept-challenge';
+    const state = window.history.state;
+    const ownsLayer = state && state.mj === 'layer' && state.id === modalId;
+
+    function finish() {
+      const url = new URL(window.location.href);
+      const currentToken = url.searchParams.get('challenge');
+      // Do not change a different invitation if the user has navigated since deciding.
+      if (currentToken !== null && currentToken !== token) return;
+      if (token !== null && currentToken === token) {
+        // Keep the original spelling and ordering of unrelated query fields.
+        url.search = url.search.slice(1).split('&')
+          .filter(field => !new URLSearchParams(field).has('challenge')).join('&');
+        window.history.replaceState(window.history.state, document.title, url.href);
+      }
+      if (destination) window.App.navigate(destination);
+    }
+
+    // Closing the modal traverses back asynchronously. Clean the entry it returns to.
+    if (ownsLayer) window.addEventListener('popstate', finish, { once: true });
+    window.App.closeModal(modalId);
+    if (!ownsLayer) finish();
+  }
+
+  function getLocalDateStr(d = new Date()) {
+    if (typeof window !== 'undefined' && typeof window.getLocalDateStr === 'function') {
+      return window.getLocalDateStr(d);
+    }
+    if (typeof window !== 'undefined' && window.MJStorage && typeof window.MJStorage.getLocalDateStr === 'function') {
+      return window.MJStorage.getLocalDateStr(d);
+    }
+    if (typeof globalThis !== 'undefined' && typeof globalThis.getLocalDateStr === 'function') {
+      return globalThis.getLocalDateStr(d);
+    }
+    const date = (d instanceof Date) ? d : (d ? new Date(d) : new Date());
+    if (isNaN(date.getTime())) return '';
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
   }
 
   function getFutureDateString(days) {
     const d = new Date();
     d.setDate(d.getDate() + days);
-    return d.toISOString().split('T')[0];
+    return getLocalDateStr(d);
   }
 
   function updatePreview() {
     const preview = document.getElementById('share-card-preview');
     const scrim = document.getElementById('share-card-scrim');
-    const titleEl = document.getElementById('share-card-title');
+    const titleEl = cardTitleElement();
     const textEl = document.getElementById('share-card-text');
     const dateEl = document.getElementById('share-card-date');
     const footerEl = document.getElementById('share-card-footer');
@@ -394,7 +588,14 @@ window.Share = (function() {
       if (dotEl) dotEl.style.display = 'inline';
       if (archetypeEl) {
         archetypeEl.style.display = 'inline';
-        archetypeEl.textContent = currentCardData.customBannerUrl ? 'Custom Artwork' : b.archetype;
+        const archetype = getShareCardArchetype(currentCardData, b);
+        if (archetype.key) {
+          archetypeEl.setAttribute('data-i18n', archetype.key);
+          archetypeEl.textContent = shareT(archetype.key, archetype.fallback);
+        } else {
+          archetypeEl.removeAttribute('data-i18n');
+          archetypeEl.textContent = archetype.fallback;
+        }
         archetypeEl.style.color = currentCardData.customBannerUrl ? '#FDE047' : b.accent;
       }
       if (urlEl) {
@@ -444,23 +645,203 @@ window.Share = (function() {
     }
   }
 
+  function cardTitleElement() {
+    const preview = document.getElementById('share-card-preview');
+    if (preview && typeof preview.querySelector === 'function') {
+      const cardTitle = preview.querySelector('h4');
+      if (cardTitle) return cardTitle;
+    }
+    return document.getElementById('share-card-title');
+  }
+
+  function shareT(key, fallback, params) {
+    if (typeof window !== 'undefined' && window.I18n && typeof window.I18n.t === 'function') {
+      const val = window.I18n.t(key, params);
+      if (val && val !== key) return val;
+    }
+    let text = fallback || key;
+    if (params && typeof params === 'object') {
+      text = String(text).replace(/\{(\w+)\}/g, function(match, paramKey) {
+        return paramKey in params ? String(params[paramKey]) : match;
+      });
+    }
+    return text;
+  }
+
+  function escapeShareText(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, function(ch) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch];
+    });
+  }
+
+  function shareCardActionMarkup(icon, key, fallback) {
+    return '<i data-lucide="' + escapeShareText(icon) + '"' +
+      (icon === 'loader' ? ' class="spin"' : '') +
+      '></i> <span data-i18n="' + escapeShareText(key) + '">' +
+      escapeShareText(shareT(key, fallback)) +
+      '</span>';
+  }
+
+  function normalizeCardItems(items) {
+    if (!Array.isArray(items)) return [];
+    const usable = [];
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (!item) continue;
+      const text = String(item.text || '').trim();
+      if (!text) continue;
+      usable.push({ text: text, completed: !!item.completed });
+    }
+    return usable;
+  }
+
+  function renderShareChecklistHtml(items, moreCount) {
+    const rows = items.map(function(item) {
+      const ticked = item.completed ? ' is-ticked' : '';
+      const key = item.completed ? 'braindump.share_checklist_completed' : 'braindump.share_checklist_incomplete';
+      const status = shareT(key, item.completed ? 'Completed' : 'Not completed');
+      return '<div class="share-card-check-row' + ticked + '">' +
+        '<span class="share-card-check-box" aria-hidden="true"></span>' +
+        '<span class="share-card-check-text" dir="auto">' + escapeShareText(item.text) + '</span>' +
+        '<span class="sr-only" dir="auto" data-i18n="' + escapeShareText(key) + '">' + escapeShareText(status) + '</span></div>';
+    }).join('');
+    const more = moreCount > 0
+      ? '<div class="share-card-check-more">' + escapeShareText(shareT('braindump.share_more_items', '+ {count} more', { count: moreCount })) + '</div>'
+      : '';
+    return rows + more;
+  }
+
+  function buildCardBlocks(ctx, maxWidth, card) {
+    const items = card.cardItems;
+    if (items && items.length) {
+      const textWidth = Math.max(40, maxWidth - 28);
+      const blocks = items.map(function(item) {
+        const lines = wrapTextLines(ctx, item.text, textWidth);
+        return { type: 'item', completed: !!item.completed, lines: lines.length ? lines : [''] };
+      });
+      if (card.moreCount > 0) {
+        blocks.push({
+          type: 'more',
+          lines: [shareT('braindump.share_more_items', '+ {count} more', { count: card.moreCount })]
+        });
+      }
+      return blocks;
+    }
+    return [{ type: 'text', lines: wrapTextLines(ctx, card.text || '', maxWidth) }];
+  }
+
+  function cardBlockLineCount(blocks) {
+    let count = 0;
+    (blocks || []).forEach(function(block) {
+      count += block.lines ? block.lines.length : 0;
+    });
+    return count;
+  }
+
+  /**
+   * Arabic and Hebrew text reads right to left, so an exported checklist puts its
+   * checkbox on the right and its text against the right edge. The card is drawn on
+   * a canvas, which has no direction of its own, so the side is decided here.
+   */
+  function textLooksRtl(text) {
+    return /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/.test(String(text == null ? '' : text));
+  }
+
+  function drawCardBlocks(ctx, blocks, x, y, lineHeight, color, options) {
+    const box = 16;
+    const gap = 12;
+    const rtl = Boolean(options && options.rtl);
+    const width = options && typeof options.width === 'number' ? options.width : 0;
+    const previousAlign = ctx.textAlign;
+    ctx.fillStyle = color;
+    ctx.strokeStyle = color;
+    (blocks || []).forEach(function(block) {
+      if (block.type === 'item') {
+        const boxY = y - 13;
+        const boxX = rtl ? x + Math.max(box, width) - box : x;
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(boxX, boxY, box, box);
+        if (block.completed) {
+          ctx.beginPath();
+          ctx.moveTo(boxX + 3, boxY + 8);
+          ctx.lineTo(boxX + 7, boxY + 13);
+          ctx.lineTo(boxX + 13, boxY + 4);
+          ctx.stroke();
+        }
+        block.lines.forEach(function(line, index) {
+          const lineY = y + (index * lineHeight);
+          const textX = rtl ? boxX - gap : x + box + gap;
+          ctx.textAlign = rtl ? 'right' : 'left';
+          ctx.fillText(line, textX, lineY);
+          if (block.completed) {
+            const lineWidth = ctx.measureText(line).width;
+            const strikeY = lineY - 6;
+            ctx.beginPath();
+            if (rtl) {
+              ctx.moveTo(textX - lineWidth, strikeY);
+              ctx.lineTo(textX, strikeY);
+            } else {
+              ctx.moveTo(textX, strikeY);
+              ctx.lineTo(textX + lineWidth, strikeY);
+            }
+            ctx.stroke();
+          }
+        });
+        y += Math.max(1, block.lines.length) * lineHeight;
+        return;
+      }
+      block.lines.forEach(function(line) {
+        ctx.textAlign = 'left';
+        ctx.fillText(line, x, y);
+        y += lineHeight;
+      });
+    });
+    ctx.textAlign = previousAlign;
+    return y;
+  }
+
   /**
    * Open the Share Card modal for any note
-   * @param {Object} options - { title, text, date, theme }
+   * @param {Object} options - { title, text, date, theme, items }
    */
+  function getShareCardDate(opts) {
+    if (opts.date) return opts.date;
+
+    const raw = opts.dateValue;
+    if (opts.dateOnly && (raw == null || raw === '')) return '';
+    const date = raw == null ? new Date() : new Date(raw);
+    if (isNaN(date.getTime())) return String(raw);
+
+    const options = { month: 'long', day: 'numeric', year: 'numeric' };
+    if (opts.dateOnly && typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+      // A stored journal day is a calendar date, not an instant in the device's timezone.
+      options.timeZone = 'UTC';
+    }
+    if (window.I18n && typeof window.I18n.formatDate === 'function') {
+      return window.I18n.formatDate(date, options);
+    }
+    return date.toLocaleDateString(undefined, options);
+  }
+
   function openCardModal(options) {
-    const cleanText = (options.text || '').replace(/<[^>]*>?/gm, '').trim();
+    const opts = options || {};
+    const cleanText = (opts.text || '').replace(/<[^>]*>?/gm, '').trim();
+    const usableItems = normalizeCardItems(opts.items);
+    const cardItems = usableItems.slice(0, 12);
+    const moreCount = Math.max(0, usableItems.length - cardItems.length);
     const sig = getUserSignature();
 
     let initTheme = 'yellow';
-    if (options.theme && (THEMES[options.theme] || options.theme === 'banner')) {
-      initTheme = options.theme;
+    if (opts.theme && (THEMES[opts.theme] || opts.theme === 'banner')) {
+      initTheme = opts.theme;
     }
 
     currentCardData = {
-      title: (options.title || '').trim(),
+      title: (opts.title || '').trim(),
       text: cleanText,
-      date: options.date || new Date().toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' }),
+      cardItems: cardItems,
+      moreCount: moreCount,
+      date: getShareCardDate(opts),
       theme: initTheme,
       bannerKey: sig.key,
       customBannerUrl: currentCardData.customBannerUrl || null,
@@ -468,7 +849,7 @@ window.Share = (function() {
       userName: sig.userName
     };
 
-    const titleEl = document.getElementById('share-card-title');
+    const titleEl = cardTitleElement();
     const textEl = document.getElementById('share-card-text');
     const dateEl = document.getElementById('share-card-date');
 
@@ -476,13 +857,20 @@ window.Share = (function() {
       titleEl.textContent = currentCardData.title;
       titleEl.style.display = currentCardData.title ? 'block' : 'none';
     }
-    if (textEl) textEl.textContent = currentCardData.text;
+    if (textEl) {
+      if (cardItems.length) {
+        textEl.innerHTML = renderShareChecklistHtml(cardItems, moreCount);
+      } else {
+        textEl.textContent = currentCardData.text;
+      }
+    }
     if (dateEl) dateEl.textContent = currentCardData.date;
 
     // Reset theme selection UI
     const themeButtons = document.querySelectorAll('.share-theme-dot');
     themeButtons.forEach(b => {
       const isSel = b.dataset.theme === currentCardData.theme;
+      if (typeof b.setAttribute === 'function') b.setAttribute('aria-pressed', String(isSel));
       b.classList.toggle('selected', isSel);
       if (b.dataset.theme !== 'banner') {
         b.style.border = isSel ? '2px solid var(--text-primary)' : '1px solid var(--border)';
@@ -513,7 +901,27 @@ window.Share = (function() {
   /**
    * Render high-resolution 2D Canvas with scenery banner or solid palette card
    */
-  async function generateCardCanvas() {
+  function snapshotShareCard() {
+    const banner = BANNERS[currentCardData.bannerKey] || BANNERS.sakura;
+    const archetype = getShareCardArchetype(currentCardData, banner);
+    const dateEl = document.getElementById('share-card-date');
+    const dateRtl = !!(dateEl && typeof window.getComputedStyle === 'function' &&
+      window.getComputedStyle(dateEl).direction === 'rtl');
+    return {
+      ...currentCardData,
+      dateRtl,
+      brandTitle: shareT('onboarding.app_title', 'My Journey'),
+      archetypeText: archetype.key ? shareT(archetype.key, archetype.fallback) : archetype.fallback
+    };
+  }
+
+  function shareCardDateLabel(card) {
+    const label = card.date.toUpperCase();
+    // Use the preview's date paragraph direction without changing the canvas alignment.
+    return card.dateRtl ? '\u202B' + label + '\u202C' : label;
+  }
+
+  async function generateCardCanvas(card) {
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d');
     const scale = 2; // Retina sharpness
@@ -529,10 +937,17 @@ window.Share = (function() {
 
     // Measure text
     ctx.font = fontBody;
-    const bodyLines = wrapTextLines(ctx, currentCardData.text, contentWidth);
-    
+    const bodyBlocks = buildCardBlocks(ctx, contentWidth, card);
+    const bodyLineCount = cardBlockLineCount(bodyBlocks);
+    // The exported card mirrors for right-to-left content, the way the preview does.
+    const bodyRtl = textLooksRtl([
+      card.title || '',
+      card.text || '',
+      (card.cardItems || []).map(function(item) { return item && item.text ? item.text : ''; }).join(' ')
+    ].join(' '));
+
     ctx.font = fontHeading;
-    const titleLines = currentCardData.title ? wrapTextLines(ctx, currentCardData.title, contentWidth) : [];
+    const titleLines = card.title ? wrapTextLines(ctx, card.title, contentWidth) : [];
 
     const lineHeightBody = 32;
     const lineHeightTitle = 40;
@@ -540,7 +955,7 @@ window.Share = (function() {
     let contentHeight = padding;
     contentHeight += 24; // date meta
     if (titleLines.length > 0) contentHeight += (titleLines.length * lineHeightTitle) + 12;
-    contentHeight += (bodyLines.length * lineHeightBody) + 40; // body text
+    contentHeight += (bodyLineCount * lineHeightBody) + 40; // body text
     contentHeight += 64; // footer divider + watermark
     contentHeight += padding;
 
@@ -550,9 +965,9 @@ window.Share = (function() {
     canvas.height = height * scale;
     ctx.scale(scale, scale);
 
-    if (currentCardData.theme === 'banner') {
-      const bannerInfo = BANNERS[currentCardData.bannerKey] || BANNERS.sakura;
-      const imageUrl = currentCardData.customBannerUrl || bannerInfo.url;
+    if (card.theme === 'banner') {
+      const bannerInfo = BANNERS[card.bannerKey] || BANNERS.sakura;
+      const imageUrl = card.customBannerUrl || bannerInfo.url;
 
       // 1. Draw Background Image (or smooth gradient fallback)
       const img = await loadImage(imageUrl);
@@ -590,7 +1005,7 @@ window.Share = (function() {
       ctx.shadowBlur = 6;
       ctx.shadowOffsetX = 0;
       ctx.shadowOffsetY = 2;
-      ctx.fillText(currentCardData.date.toUpperCase(), padding, curY);
+      ctx.fillText(shareCardDateLabel(card), padding, curY);
       curY += 32;
 
       // 4. Draw Title
@@ -612,10 +1027,7 @@ window.Share = (function() {
       ctx.shadowColor = 'rgba(0, 0, 0, 0.7)';
       ctx.shadowBlur = 8;
       ctx.shadowOffsetY = 1;
-      bodyLines.forEach(line => {
-        ctx.fillText(line, padding, curY);
-        curY += lineHeightBody;
-      });
+      curY = drawCardBlocks(ctx, bodyBlocks, padding, curY, lineHeightBody, '#F8FAFC', { rtl: bodyRtl, width: contentWidth });
 
       // Reset shadow for footer
       ctx.shadowColor = 'transparent';
@@ -630,25 +1042,27 @@ window.Share = (function() {
       ctx.stroke();
 
       // 7. Draw Footer Watermark & Archetype
-      const archetypeText = currentCardData.customBannerUrl ? 'Custom Artwork' : bannerInfo.archetype;
+      const archetypeText = card.archetypeText;
+
+      const brandTitle = card.brandTitle;
 
       ctx.font = fontMeta;
       ctx.fillStyle = '#FFFFFF';
-      ctx.fillText('My Journey', padding, footerY + 24);
+      ctx.fillText(brandTitle, padding, footerY + 24);
 
-      const baseWidth = ctx.measureText('My Journey · ').width;
-      ctx.fillStyle = currentCardData.customBannerUrl ? '#FDE047' : (bannerInfo.accent || '#FDE047');
+      const baseWidth = ctx.measureText(brandTitle + ' · ').width;
+      ctx.fillStyle = card.customBannerUrl ? '#FDE047' : (bannerInfo.accent || '#FDE047');
       ctx.fillText(`· ${archetypeText}`, padding + baseWidth - 6, footerY + 24);
 
       ctx.font = '12px "Inter", sans-serif';
       ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
-      const urlText = 'my-journey-mu-puce.vercel.app';
+      const urlText = 'mjourny.com';
       const urlWidth = ctx.measureText(urlText).width;
       ctx.fillText(urlText, width - padding - urlWidth, footerY + 24);
 
     } else {
       // Solid Color Palette Mode
-      const theme = THEMES[currentCardData.theme] || THEMES.yellow;
+      const theme = THEMES[card.theme] || THEMES.yellow;
 
       // Draw background with rounded corners
       ctx.fillStyle = theme.bg;
@@ -666,14 +1080,14 @@ window.Share = (function() {
       ctx.font = fontMeta;
       ctx.fillStyle = theme.meta;
       ctx.shadowColor = 'transparent';
-      ctx.fillText(currentCardData.date.toUpperCase(), padding, curY);
+      ctx.fillText(shareCardDateLabel(card), padding, curY);
       curY += 32;
 
       // 4. Draw Title - specifically theme.title (#FFFFFF on dark!)
       if (titleLines.length > 0) {
         ctx.font = fontHeading;
         ctx.fillStyle = theme.title;
-        if (currentCardData.theme === 'dark') {
+        if (card.theme === 'dark') {
           ctx.shadowColor = 'rgba(0, 0, 0, 0.6)';
           ctx.shadowBlur = 6;
           ctx.shadowOffsetY = 1;
@@ -691,10 +1105,7 @@ window.Share = (function() {
       ctx.font = fontBody;
       ctx.fillStyle = theme.text;
       ctx.shadowColor = 'transparent';
-      bodyLines.forEach(line => {
-        ctx.fillText(line, padding, curY);
-        curY += lineHeightBody;
-      });
+      curY = drawCardBlocks(ctx, bodyBlocks, padding, curY, lineHeightBody, theme.text, { rtl: bodyRtl, width: contentWidth });
 
       // Reset shadow for footer
       ctx.shadowColor = 'transparent';
@@ -709,13 +1120,14 @@ window.Share = (function() {
       ctx.stroke();
 
       // 7. Draw Footer Watermark
+      const brandTitle = card.brandTitle;
       ctx.font = fontMeta;
       ctx.fillStyle = theme.text;
-      ctx.fillText('My Journey', padding, footerY + 24);
+      ctx.fillText(brandTitle, padding, footerY + 24);
 
       ctx.font = '12px "Inter", sans-serif';
       ctx.fillStyle = theme.meta;
-      const urlText = 'my-journey-mu-puce.vercel.app';
+      const urlText = 'mjourny.com';
       const urlWidth = ctx.measureText(urlText).width;
       ctx.fillText(urlText, width - padding - urlWidth, footerY + 24);
     }
@@ -723,9 +1135,9 @@ window.Share = (function() {
     return canvas;
   }
 
-  function downloadCanvas(canvas) {
+  function downloadCanvas(canvas, card) {
     const link = document.createElement('a');
-    link.download = `my-journey-${currentCardData.bannerKey}-card.png`;
+    link.download = `my-journey-${card.bannerKey}-card.png`;
     link.href = canvas.toDataURL('image/png');
     link.click();
   }
@@ -773,23 +1185,69 @@ window.Share = (function() {
   }
 
   function wrapTextLines(ctx, text, maxWidth) {
-    const words = text.split(/\s+/);
+    const source = text == null ? '' : String(text);
+    if (!source) return [];
+    const paragraphs = source.split('\n');
     const lines = [];
-    let currentLine = '';
-
-    for (let i = 0; i < words.length; i++) {
-      const word = words[i];
-      const testLine = currentLine ? currentLine + ' ' + word : word;
-      const metrics = ctx.measureText(testLine);
-
-      if (metrics.width > maxWidth && currentLine) {
-        lines.push(currentLine);
-        currentLine = word;
-      } else {
-        currentLine = testLine;
+    paragraphs.forEach(function(para, index) {
+      const words = para.split(/\s+/).filter(function(word) { return word.length > 0; });
+      if (!words.length) {
+        if (index < paragraphs.length - 1 || para.length === 0 && paragraphs.length > 1) {
+          lines.push('');
+        }
+        return;
       }
-    }
-    if (currentLine) lines.push(currentLine);
+      let currentLine = '';
+      for (let i = 0; i < words.length; i++) {
+        const word = words[i];
+        const testLine = currentLine ? currentLine + ' ' + word : word;
+        const metrics = ctx.measureText(testLine);
+        if (metrics.width > maxWidth) {
+          if (currentLine) lines.push(currentLine);
+          currentLine = word;
+
+          if (ctx.measureText(word).width > maxWidth) {
+            let units;
+            if (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function') {
+              const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+              units = Array.from(segmenter.segment(word), function(part) {
+                return part.segment;
+              });
+            } else {
+              units = [];
+              Array.from(word).forEach(function(ch) {
+                const last = units.length - 1;
+                const cp = ch.codePointAt(0);
+                if (last >= 0 && (
+                  /[\u0300-\u036f\u0483-\u0489\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06dc\u06df-\u06e4\u06e7-\u06e8\u06ea-\u06ed\u08d3-\u08e1\u08e3-\u08ff\u1ab0-\u1aff\u1dc0-\u1dff\u200c\u200d\u20d0-\u20ff\ufe00-\ufe0f\ufe20-\ufe2f]/.test(ch) ||
+                  (cp >= 0x1f3fb && cp <= 0x1f3ff) ||
+                  (cp >= 0xe0100 && cp <= 0xe01ef) ||
+                  units[last].slice(-1) === '\u200d'
+                )) {
+                  units[last] += ch;
+                } else {
+                  units.push(ch);
+                }
+              });
+            }
+
+            currentLine = '';
+            units.forEach(function(unit) {
+              const fragment = currentLine + unit;
+              if (ctx.measureText(fragment).width > maxWidth && currentLine) {
+                lines.push(currentLine);
+                currentLine = unit;
+              } else {
+                currentLine = fragment;
+              }
+            });
+          }
+        } else {
+          currentLine = testLine;
+        }
+      }
+      if (currentLine) lines.push(currentLine);
+    });
     return lines;
   }
 
@@ -806,26 +1264,28 @@ window.Share = (function() {
     };
 
     try {
-      const encoded = encodeURIComponent(btoa(JSON.stringify(payload)));
+      // Escape each non-Latin-1 code unit so btoa can encode it and old links/readers stay compatible.
+      const json = JSON.stringify(payload).replace(/[\u0100-\uFFFF]/g,
+        ch => '\\u' + ch.charCodeAt(0).toString(16).padStart(4, '0'));
+      const encoded = encodeURIComponent(btoa(json));
       const shareUrl = `${window.location.origin}${window.location.pathname}?challenge=${encoded}`;
-      const shareText = `Accept my ${payload.d}-day "${payload.n}" challenge on My Journey!`;
 
       if (navigator.share) {
         navigator.share({
-          title: `Join my "${payload.n}" challenge on My Journey`,
-          text: shareText,
+          title: shareT('challenge.share_title', 'Join my "{title}" challenge on My Journey', { title: payload.n }),
+          text: shareT('challenge.share_text', 'Accept my {days}-day "{title}" challenge on My Journey!', { title: payload.n, days: payload.d }),
           url: shareUrl
         }).catch(() => {});
       } else {
         navigator.clipboard.writeText(shareUrl).then(() => {
-          window.App.showToast('Challenge link copied! Send it to your friend.', 'success');
+          window.App.showToast(shareT('challenge.share_copied', 'Challenge link copied! Send it to your friend.'), 'success');
         }).catch(() => {
-          window.prompt('Copy this challenge link:', shareUrl);
+          window.prompt(shareT('challenge.share_prompt', 'Copy this challenge link:'), shareUrl);
         });
       }
     } catch (e) {
       console.error('Error generating challenge link', e);
-      window.App.showToast('Could not generate link', 'error');
+      window.App.showToast(shareT('challenge.share_failed', 'Could not generate link'), 'error');
     }
   }
 
@@ -841,12 +1301,13 @@ window.Share = (function() {
       const decoded = JSON.parse(atob(decodeURIComponent(challengeRaw)));
       if (decoded && decoded.n) {
         window.pendingChallenge = decoded;
+        pendingChallengeToken = challengeRaw;
         
         setTimeout(() => {
           const titleEl = document.getElementById('incoming-challenge-title');
           const badgeEl = document.getElementById('incoming-challenge-badge');
           if (titleEl) titleEl.textContent = decoded.n;
-          if (badgeEl) badgeEl.textContent = `${decoded.d || 30}-Day Challenge`;
+          if (badgeEl) badgeEl.textContent = shareT('challenge.invitation_duration', '{days}-Day Challenge', { days: decoded.d || 30 });
           window.App.openModal('modal-accept-challenge');
         }, 500);
       }
@@ -858,6 +1319,10 @@ window.Share = (function() {
   return {
     init,
     openCardModal,
-    shareChallenge
+    clearCustomArtForOwnerChange,
+    shareChallenge,
+    wrapTextLines,
+    drawCardBlocks,
+    textLooksRtl
   };
 })();

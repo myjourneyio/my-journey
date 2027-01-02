@@ -1,10 +1,16 @@
 apply plugin: 'com.android.application'
 
+def keystorePropertiesFile = rootProject.file('keystore.properties')
+def keystoreProperties = new Properties()
+if (keystorePropertiesFile.exists()) {
+    keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
+}
+
 android {
     namespace = "com.myjourney.app"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.myjourney.app"
+        applicationId "com.mjourny.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
@@ -16,10 +22,37 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        release {
+            if (keystorePropertiesFile.exists()) {
+                storeFile rootProject.file(keystoreProperties['storeFile'])
+                storePassword keystoreProperties['storePassword']
+                keyAlias keystoreProperties['keyAlias']
+                keyPassword keystoreProperties['keyPassword']
+            }
+        }
+    }
     buildTypes {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            if (keystorePropertiesFile.exists()) {
+                signingConfig signingConfigs.release
+            } else {
+                // Without a keystore the release build still succeeds and produces an
+                // UNSIGNED bundle, which Play rejects at upload. Fail here instead, so
+                // the build never claims success for something that cannot ship.
+                gradle.taskGraph.whenReady { graph ->
+                    def packagingTasks = graph.allTasks.findAll { t ->
+                        def n = t.name.toLowerCase()
+                        n.startsWith('bundle') || n.startsWith('assemble') || n.startsWith('package')
+                    }
+                    def nonDebugPackaging = packagingTasks.any { t -> !t.name.toLowerCase().contains('debug') }
+                    if (nonDebugPackaging) {
+                        throw new GradleException("keystore.properties is missing: refusing to build an unsigned release bundle. Copy android/keystore.properties.example, fill it in, and keep it out of git.")
+                    }
+                }
+            }
         }
     }
 }
@@ -36,6 +69,7 @@ dependencies {
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
+    implementation "com.android.billingclient:billing:8.3.0"
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"

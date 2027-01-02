@@ -341,8 +341,8 @@ Managed by `js/entitlements.js`. The **server is the authority** for plan verifi
 | Plan | Price | AI Credits/Month | Features |
 |------|-------|-------------------|----------|
 | Free | $0 forever | 5 | All core features, local storage, basic themes, export/import, no ads |
-| Plus Monthly | $4.99/mo (provisional) | 100 | AI Writing Assistant, Brain Dump Organizer, Goal Planner, Trend Insights, advanced themes |
-| Plus Annual | $29.99/yr (provisional) | 100/month | Same as Plus Monthly (credits are monthly, not annual lump sum) |
+| Plus Monthly | Price returned by Google Play | 100 | AI Writing Assistant, Brain Dump Organizer, Goal Planner, Trend Insights, advanced themes |
+| Plus Annual | Price returned by Google Play | 100/month | Same as Plus Monthly (credits are monthly, not annual lump sum) |
 
 ### Business Rules
 - Core features (notes, habits, goals, backup, export) are **never paywalled**.
@@ -378,16 +378,15 @@ Managed by `js/billing.js` and two Edge Functions.
     id: 'plus_monthly',
     basePlanId: 'monthly-autorenew',
     type: 'SUBSCRIPTION',
-    priceText: '$4.99',          // provisional, loaded from Play at runtime
+    priceText: '',               // empty until Google Play returns a localized price
     period: 'P1M'
   },
   plus_annual: {
     id: 'plus_annual',
     basePlanId: 'annual-autorenew',
     type: 'SUBSCRIPTION',
-    priceText: '$29.99',         // provisional
-    period: 'P1Y',
-    monthlyEquivalent: '$2.50/mo'
+    priceText: '',               // empty until Google Play returns a localized price
+    period: 'P1Y'
   }
 }
 ```
@@ -396,11 +395,11 @@ Managed by `js/billing.js` and two Edge Functions.
 1. User completes purchase in Google Play.
 2. Client sends purchase token to `verify-play-purchase` Edge Function.
 3. Edge Function validates token against Google Play Developer API v3.
-4. Edge Function acknowledges purchase, records token hash in `billing_purchases` table.
-5. Edge Function elevates `user_entitlements.plan` to `'plus'`.
+4. Edge Function acknowledges purchase and records the token hash in `billing_purchases` for the authenticated account. A hash already owned by a different account is rejected.
+5. Edge Function elevates `user_entitlements.plan` to `'plus'` only after that ownership check succeeds. Re-verification by the same account is idempotent.
 
 ### Subscription Lifecycle (RTDN Webhook)
-`play-billing-webhook` Edge Function receives Google Cloud Pub/Sub notifications for:
+`play-billing-webhook` Edge Function receives Google Cloud Pub/Sub notifications. Push authentication is mandatory: the request must carry a Google-signed OIDC JWT whose audience and service-account email match `PLAY_BILLING_PUBSUB_AUDIENCE` and `PLAY_BILLING_PUBSUB_SERVICE_ACCOUNT_EMAIL`. If either value is unset, the function rejects the request. Lifecycle updates apply only to the account that already owns the purchase token. Events:
 - `SUBSCRIPTION_RENEWED` -> keep Plus active
 - `SUBSCRIPTION_CANCELED` -> mark cancelled (access continues until period end)
 - `SUBSCRIPTION_IN_GRACE_PERIOD` -> set grace period status
@@ -463,7 +462,7 @@ Managed by `js/backup.js` (65 KB). The Data & Backup settings pane provides:
 ## Native Android Build (Capacitor)
 
 ### Configuration
-- **App ID**: `com.myjourney.app`
+- **App ID**: `com.mjourny.app`
 - **App Name**: My Journey
 - **Web Dir**: `www/` (build output)
 - **Android Scheme**: `https`
@@ -479,7 +478,31 @@ Capacitor wraps the existing web app in a native Android WebView. All existing f
 ### Build Pipeline
 1. `npm run build` runs `scripts/build-mobile.cjs`, which copies `index.html`, `sw.js`, `manifest.json`, `student_persona_data.json`, and `css/`, `js/`, `assets/` directories into `www/`.
 2. `npx cap sync android` copies `www/` into `android/app/src/main/assets/public/`.
-3. `gradlew.bat assembleDebug` compiles the debug APK.
+3. `npm run cap:build` compiles the debug APK.
+4. `npm run cap:bundle` compiles the release Android App Bundle (AAB).
+
+### Release Signing and App Bundle
+
+To sign release builds for Google Play without checking secrets into the repository:
+
+1. Copy the example properties file locally:
+   ```bash
+   cp android/keystore.properties.example android/keystore.properties
+   ```
+2. Update `android/keystore.properties` with your local upload key details:
+   ```properties
+   storeFile=path/to/upload-keystore.jks
+   storePassword=YOUR_KEYSTORE_PASSWORD
+   keyAlias=YOUR_KEY_ALIAS
+   keyPassword=YOUR_KEY_PASSWORD
+   ```
+3. Run the bundle script:
+   ```bash
+   npm run cap:bundle
+   ```
+   This packages web assets into `www/`, syncs Capacitor Android assets, and compiles the signed release bundle to `android/app/build/outputs/bundle/release/app-release.aab`.
+
+Note: `android/keystore.properties` and keystore files (`*.jks`, `*.keystore`) are git-ignored. If `android/keystore.properties` is not present, debug builds and unsigned CI builds continue to work normally.
 
 ### Android SDK Requirement
 Building the APK requires the Android SDK. The SDK location must be set via `ANDROID_HOME` environment variable or `android/local.properties` (`sdk.dir=...`). The current development machine does not have the Android SDK installed (only standalone `adb` platform-tools at `C:\platform-tools`).
@@ -499,6 +522,8 @@ Tests use the Node.js built-in test runner (`node:test`). All tests mock browser
 ```bash
 npm test
 ```
+
+Run tests locally with `npm test`. Continuous Integration (GitHub Actions) runs this test suite automatically on every pull request and push to `main`.
 
 ### Test Suites (34 tests total, all passing)
 
@@ -579,7 +604,8 @@ npm test
 |--------|---------|-------------|
 | `OPENAI_API_KEY` | `ai-gateway` | Server-side OpenAI API key for managed AI mode |
 | `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` | `verify-play-purchase` | Google Cloud service account credentials (JSON) for Play Developer API |
-| `PLAY_BILLING_WEBHOOK_SECRET` | `play-billing-webhook` | Shared secret for verifying Pub/Sub push authenticity |
+| `PLAY_BILLING_PUBSUB_AUDIENCE` | `play-billing-webhook` | Required. Expected `aud` of the Google Pub/Sub push OIDC token (the push endpoint URL). The webhook rejects requests when this is unset. |
+| `PLAY_BILLING_PUBSUB_SERVICE_ACCOUNT_EMAIL` | `play-billing-webhook` | Required. Expected `email` claim of the Pub/Sub push service account. The webhook rejects requests when this is unset. |
 
 ### Client-Side (Hardcoded)
 - Supabase anon key is in `js/supabase-client.js`. This is the **public** anon key (safe to expose). The service role key is **never** in client code.
@@ -587,7 +613,7 @@ npm test
 
 ### Not Yet Configured
 - `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` is not yet set up (requires Google Cloud Console configuration).
-- `PLAY_BILLING_WEBHOOK_SECRET` is not yet set up.
+- `PLAY_BILLING_PUBSUB_AUDIENCE` and `PLAY_BILLING_PUBSUB_SERVICE_ACCOUNT_EMAIL` are not yet set up. The billing webhook stays closed until both are set.
 - No `.env` files exist in the project. All secrets are managed through Supabase dashboard or CLI.
 
 ---
@@ -646,7 +672,7 @@ The service worker caches all static assets for offline use. The cache version m
 ### High Priority
 - [ ] **Android SDK setup**: The dev machine lacks the Android SDK. `gradlew assembleDebug` fails with "SDK location not found". Need to install Android SDK and set `ANDROID_HOME` or create `android/local.properties` with `sdk.dir=...`.
 - [ ] **Google Play Console setup**: Create the app listing, configure in-app products (`plus_monthly`, `plus_annual`), set up a Google Cloud service account for server-side purchase verification, and configure Pub/Sub for RTDN webhooks.
-- [ ] **Set Supabase Edge Function secrets**: `OPENAI_API_KEY`, `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`, `PLAY_BILLING_WEBHOOK_SECRET`.
+- [ ] **Set Supabase Edge Function secrets**: `OPENAI_API_KEY`, `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`, `PLAY_BILLING_PUBSUB_AUDIENCE`, `PLAY_BILLING_PUBSUB_SERVICE_ACCOUNT_EMAIL`. Do not commit secret values. Deploy `play-billing-webhook` with gateway JWT verification disabled so Google's bearer token reaches the function.
 - [ ] **Content table creation in Supabase**: The migration only creates entitlement/billing tables. The user content tables (braindump, goals, tasks, events, journal, habits) need their own migration with proper schema, RLS policies, indexes, and foreign keys. They may already exist in the Supabase project from manual setup, but there is no migration file for them.
 - [ ] **CI/CD pipeline**: No GitHub Actions or automated deployment. Tests run locally only.
 

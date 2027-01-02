@@ -5,39 +5,115 @@
  * ============================================ */
 window.AIProvider = (function() {
   const SETTINGS_KEY = 'mj_ai_settings';
+
+  function getLocalDateStr(d = new Date()) {
+    if (typeof window !== 'undefined' && typeof window.getLocalDateStr === 'function') {
+      return window.getLocalDateStr(d);
+    }
+    if (typeof window !== 'undefined' && window.MJStorage && typeof window.MJStorage.getLocalDateStr === 'function') {
+      return window.MJStorage.getLocalDateStr(d);
+    }
+    if (typeof globalThis !== 'undefined' && typeof globalThis.getLocalDateStr === 'function') {
+      return globalThis.getLocalDateStr(d);
+    }
+    const date = (d instanceof Date) ? d : (d ? new Date(d) : new Date());
+    if (isNaN(date.getTime())) return '';
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  }
   
-  let settings = {
-    mode: 'cloud', // 'cloud' (managed monthly allowance), 'byok', 'local'
+  const CURRENT_CONSENT_VERSION = '2.0';
+
+  const DEFAULT_SETTINGS = {
+    mode: 'local', // 'cloud' (managed monthly allowance), 'byok', 'local'
     provider: 'openai', // 'openai', 'groq', 'anthropic'
     apiKey: '',
     wordingMode: 'clearer', // 'clearer', 'grammar_only'
     preserveStyle: true,
-    confirmApply: false,
-    autoMetadata: true,
-    allowRemote: true
+    confirmApply: true, // approval is mandatory; stored prefs cannot turn it off
+    autoMetadata: false,
+    allowRemote: false
   };
+
+  let settings = { ...DEFAULT_SETTINGS };
 
   function loadSettings() {
     try {
       const saved = localStorage.getItem(SETTINGS_KEY);
       if (saved) {
-        settings = { ...settings, ...JSON.parse(saved) };
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object') {
+          settings = {
+            ...DEFAULT_SETTINGS,
+            ...parsed,
+            confirmApply: true
+          };
+          // Existing users who never chose a setting also get safe defaults
+          if (parsed.mode === undefined) settings.mode = 'local';
+          if (parsed.allowRemote === undefined) settings.allowRemote = false;
+          if (parsed.autoMetadata === undefined) settings.autoMetadata = false;
+        } else {
+          settings = { ...DEFAULT_SETTINGS };
+        }
+      } else {
+        settings = { ...DEFAULT_SETTINGS };
       }
+      settings.confirmApply = true;
     } catch (e) {
       console.error('Failed to load AI settings', e);
+      settings = { ...DEFAULT_SETTINGS };
     }
+  }
+  loadSettings();
+
+  function tSafe(key, fallback) {
+    if (typeof window !== 'undefined' && window.I18n && typeof window.I18n.t === 'function') {
+      const val = window.I18n.t(key);
+      if (val && val !== key) return val;
+    }
+    return fallback;
   }
 
   function saveSettings() {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
-    if (window.App && window.App.showToast) {
-      window.App.showToast('AI Settings saved locally in browser.', 'success');
+    return persistSettings(true);
+  }
+
+  // announce=false keeps a silent path silent on success but still says so on failure.
+  function persistSettings(announce) {
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    } catch (err) {
+      // The switch has already moved, and the handlers set the value in memory before
+      // saving. Put the stored settings back and say the change did not save, or the
+      // screen shows a preference the device never kept.
+      let stored = null;
+      try {
+        stored = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null');
+      } catch (readErr) {
+        stored = null;
+      }
+      settings = Object.assign({}, DEFAULT_SETTINGS, stored && typeof stored === 'object' ? stored : {});
+      try {
+        syncUIFromSettings();
+      } catch (syncErr) {
+        // The controls keep their old value if they cannot be reached.
+      }
+      if (window.App && window.App.showToast) {
+        window.App.showToast(tSafe('storage.write_failed_banner', 'Changes are not being saved right now. Try again in a moment.'), 'error');
+      }
+      return false;
     }
+    if (announce && window.App && window.App.showToast) {
+      window.App.showToast(tSafe('toast.ai_settings_saved', 'AI settings saved on this device'), 'success', { source: 'settings-save' });
+    }
+    return true;
   }
 
   function syncUIFromSettings() {
     const modeEl = document.getElementById('ai-mode-select');
-    if (modeEl) modeEl.value = settings.mode || 'byok';
+    if (modeEl) modeEl.value = settings.mode || 'local';
 
     const provEl = document.getElementById('ai-provider-select');
     if (provEl) provEl.value = settings.provider || 'openai';
@@ -51,16 +127,13 @@ window.AIProvider = (function() {
     const styleEl = document.getElementById('ai-preserve-style');
     if (styleEl) styleEl.checked = settings.preserveStyle !== false;
 
-    const confirmEl = document.getElementById('ai-confirm-apply');
-    if (confirmEl) confirmEl.checked = settings.confirmApply === true;
-
     const metaEl = document.getElementById('ai-auto-metadata');
-    if (metaEl) metaEl.checked = settings.autoMetadata !== false;
+    if (metaEl) metaEl.checked = Boolean(settings.autoMetadata);
 
     const remoteEl = document.getElementById('ai-allow-remote');
-    if (remoteEl) remoteEl.checked = settings.allowRemote !== false;
+    if (remoteEl) remoteEl.checked = Boolean(settings.allowRemote);
 
-    toggleBYOKPanel((settings.mode || 'byok') === 'byok');
+    toggleBYOKPanel((settings.mode || 'local') === 'byok');
   }
 
   function readSettingsFromUI() {
@@ -79,8 +152,7 @@ window.AIProvider = (function() {
     const styleEl = document.getElementById('ai-preserve-style');
     if (styleEl) settings.preserveStyle = styleEl.checked;
 
-    const confirmEl = document.getElementById('ai-confirm-apply');
-    if (confirmEl) settings.confirmApply = confirmEl.checked;
+    settings.confirmApply = true;
 
     const metaEl = document.getElementById('ai-auto-metadata');
     if (metaEl) settings.autoMetadata = metaEl.checked;
@@ -101,9 +173,65 @@ window.AIProvider = (function() {
 
     const modeSelect = document.getElementById('ai-mode-select');
     if (modeSelect) {
-      modeSelect.addEventListener('change', (e) => {
-        settings.mode = e.target.value;
-        toggleBYOKPanel(e.target.value === 'byok');
+      modeSelect.addEventListener('change', async (e) => {
+        const newMode = e.target.value;
+        if (newMode === 'cloud') {
+          let user = window.Auth && window.Auth.getUser ? window.Auth.getUser() : null;
+          if (!user && window.SupabaseClient && window.SupabaseClient.client && window.SupabaseClient.client.auth && typeof window.SupabaseClient.client.auth.getSession === 'function') {
+            try {
+              const sessRes = await window.SupabaseClient.client.auth.getSession();
+              user = sessRes && sessRes.data && sessRes.data.session ? sessRes.data.session.user : null;
+            } catch (err) {}
+          }
+          if (!user) {
+            settings.mode = 'local';
+            settings.allowRemote = false;
+            toggleBYOKPanel(false);
+            try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (err) {}
+            syncUIFromSettings();
+            showSignUpToast();
+            return;
+          }
+
+          const allowed = await promptCloudConsent();
+          if (allowed) {
+            settings.mode = 'cloud';
+            settings.allowRemote = true;
+
+            if (user && user.id && window.SupabaseClient && window.SupabaseClient.client && typeof window.SupabaseClient.client.from === 'function') {
+              try {
+                await window.SupabaseClient.client
+                  .from('user_ai_settings')
+                  .upsert({
+                    user_id: user.id,
+                    cloud_consent_granted: true,
+                    consent_version: CURRENT_CONSENT_VERSION,
+                    consent_timestamp: new Date().toISOString(),
+                    writing_style_prefs: {
+                      wordingMode: settings.wordingMode || 'clearer',
+                      preserveStyle: settings.preserveStyle !== false,
+                      confirmApply: true
+                    }
+                  });
+              } catch (err) {
+                console.warn('Could not sync user_ai_settings consent:', err);
+              }
+            }
+
+            toggleBYOKPanel(false);
+            saveSettings();
+            syncUIFromSettings();
+          } else {
+            settings.mode = 'local';
+            toggleBYOKPanel(false);
+            saveSettings();
+            syncUIFromSettings();
+          }
+          return;
+        }
+
+        settings.mode = newMode;
+        toggleBYOKPanel(newMode === 'byok');
         saveSettings();
       });
     }
@@ -128,14 +256,6 @@ window.AIProvider = (function() {
     if (styleToggle) {
       styleToggle.addEventListener('change', (e) => {
         settings.preserveStyle = e.target.checked;
-        saveSettings();
-      });
-    }
-
-    const confirmToggle = document.getElementById('ai-confirm-apply');
-    if (confirmToggle) {
-      confirmToggle.addEventListener('change', (e) => {
-        settings.confirmApply = e.target.checked;
         saveSettings();
       });
     }
@@ -175,19 +295,53 @@ window.AIProvider = (function() {
     }
   }
 
-  function clearCredentials() {
-    settings.apiKey = '';
-    settings.mode = 'local';
-    localStorage.removeItem(SETTINGS_KEY);
-    localStorage.removeItem('mj_ai_remote_consent');
-    syncUIFromSettings();
-    if (window.App && window.App.showToast) {
-      window.App.showToast('All stored AI keys and remote consent tokens cleared.', 'success');
+  // Clearing on the device must also withdraw the consent recorded for the account.
+  // Otherwise the next cloud request finds consent still granted and never asks again.
+  async function revokeCloudConsent() {
+    const user = window.Auth && typeof window.Auth.getUser === 'function' ? window.Auth.getUser() : null;
+    const client = window.SupabaseClient && window.SupabaseClient.client;
+    if (!user || !user.id || !client || typeof client.from !== 'function') return true;
+    try {
+      const { error } = await client
+        .from('user_ai_settings')
+        .update({ cloud_consent_granted: false, consent_timestamp: new Date().toISOString() })
+        .eq('user_id', user.id);
+      if (error) {
+        console.warn('Could not revoke cloud consent:', error);
+        return false;
+      }
+      return true;
+    } catch (e) {
+      console.warn('Could not revoke cloud consent:', e);
+      return false;
     }
   }
 
+  function clearCredentials() {
+    settings.apiKey = '';
+    settings.mode = 'local';
+    settings.allowRemote = false;
+    settings.autoMetadata = false;
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    localStorage.removeItem('mj_ai_remote_consent');
+    syncUIFromSettings();
+    const announce = (revoked) => {
+      if (!window.App || !window.App.showToast) return;
+      if (!revoked) {
+        // The keys are gone locally but the account still records consent.
+        const key = 'ai.consent_revoke_failed';
+        const fallback = 'AI keys cleared on this device, but the cloud consent on your account could not be withdrawn. Try again in a moment.';
+        const label = window.I18n && typeof window.I18n.t === 'function' ? window.I18n.t(key) : '';
+        window.App.showToast(label && label !== key ? label : fallback, 'warning');
+        return;
+      }
+      window.App.showToast('All stored AI keys and remote consent tokens cleared.', 'success');
+    };
+    revokeCloudConsent().then(announce, () => announce(false));
+  }
+
   function exportPrivacyAudit() {
-    const allData = window.Storage ? window.Storage.getAllItems() : {};
+    const allData = window.MJStorage ? window.MJStorage.getAllItems() : {};
     const audit = {
       title: "My Journey — Privacy & Data Audit Report",
       generatedAt: new Date().toISOString(),
@@ -218,7 +372,7 @@ window.AIProvider = (function() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `my-journey-privacy-audit-${new Date().toISOString().split('T')[0]}.json`;
+    a.download = `my-journey-privacy-audit-${getLocalDateStr()}.json`;
     a.click();
     URL.revokeObjectURL(url);
     if (window.App && window.App.showToast) {
@@ -233,54 +387,325 @@ window.AIProvider = (function() {
 
   // ---- Cloud Gateway & Consent Management ----
 
+  let customConsentHandler = null;
+
+  function setConsentHandler(fn) {
+    customConsentHandler = fn;
+  }
+
+  function ensureCloudConsentModal() {
+    if (typeof document === 'undefined') return null;
+    let modal = document.getElementById('modal-ai-cloud-consent');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'modal-ai-cloud-consent';
+      modal.className = 'modal-overlay';
+      modal.setAttribute('role', 'dialog');
+      modal.setAttribute('aria-modal', 'true');
+      modal.setAttribute('aria-labelledby', 'ai-cloud-consent-title');
+      modal.setAttribute('aria-describedby', 'ai-cloud-consent-desc');
+      modal.setAttribute('aria-hidden', 'true');
+      modal.setAttribute('tabindex', '-1');
+
+      const content = document.createElement('div');
+      content.className = 'modal-content modal-sm';
+
+      const header = document.createElement('div');
+      header.className = 'modal-header';
+
+      const title = document.createElement('h3');
+      title.id = 'ai-cloud-consent-title';
+      title.setAttribute('data-i18n', 'ai.cloud_consent_title');
+      title.textContent = 'Enable Cloud AI Processing?';
+      header.appendChild(title);
+
+      const closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.className = 'modal-close';
+      closeBtn.id = 'ai-cloud-consent-close-btn';
+      closeBtn.setAttribute('data-close-modal', 'modal-ai-cloud-consent');
+      closeBtn.setAttribute('data-i18n-aria-label', 'common.close');
+      closeBtn.setAttribute('aria-label', 'Close');
+      closeBtn.innerHTML = '<svg class="lucide" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+      header.appendChild(closeBtn);
+
+      content.appendChild(header);
+
+      const body = document.createElement('div');
+      body.className = 'modal-body';
+      const desc = document.createElement('p');
+      desc.id = 'ai-cloud-consent-desc';
+      desc.setAttribute('data-i18n', 'ai.cloud_consent_body');
+      desc.textContent = 'To provide advanced suggestions, your note or journal text snippet is sent securely to our cloud AI gateway. For Ask My Notes, your question and the text of up to 5 of your notes that match your question are sent. Cloud AI is completely optional. If you decline, all writing tools stay local on this device with zero data transmitted.';
+      body.appendChild(desc);
+      content.appendChild(body);
+
+      const footer = document.createElement('div');
+      footer.className = 'modal-footer';
+      footer.style.display = 'flex';
+      footer.style.justifyContent = 'flex-end';
+      footer.style.gap = '0.5rem';
+
+      const declineBtn = document.createElement('button');
+      declineBtn.type = 'button';
+      declineBtn.className = 'btn btn-secondary';
+      declineBtn.id = 'ai-cloud-consent-decline-btn';
+      declineBtn.setAttribute('data-initial-focus', '');
+      declineBtn.setAttribute('data-close-modal', 'modal-ai-cloud-consent');
+      declineBtn.setAttribute('data-i18n', 'ai.cloud_consent_decline');
+      declineBtn.textContent = 'Keep Local';
+      footer.appendChild(declineBtn);
+
+      const allowBtn = document.createElement('button');
+      allowBtn.type = 'button';
+      allowBtn.className = 'btn btn-primary';
+      allowBtn.id = 'ai-cloud-consent-allow-btn';
+      allowBtn.setAttribute('data-i18n', 'ai.cloud_consent_allow');
+      allowBtn.textContent = 'Allow Cloud AI';
+      footer.appendChild(allowBtn);
+
+      content.appendChild(footer);
+      modal.appendChild(content);
+
+      if (document.body && typeof document.body.appendChild === 'function') {
+        document.body.appendChild(modal);
+      }
+    }
+    return modal;
+  }
+
+  function promptCloudConsent() {
+    if (typeof customConsentHandler === 'function') {
+      return Promise.resolve(customConsentHandler());
+    }
+
+    return new Promise((resolve) => {
+      if (typeof document === 'undefined' || typeof document.getElementById !== 'function') {
+        return resolve(false);
+      }
+
+      const modal = ensureCloudConsentModal();
+      if (!modal) {
+        return resolve(false);
+      }
+
+      const allowBtn = document.getElementById('ai-cloud-consent-allow-btn');
+      const declineBtn = document.getElementById('ai-cloud-consent-decline-btn');
+      const closeBtn = document.getElementById('ai-cloud-consent-close-btn');
+
+      if (typeof window.I18n !== 'undefined' && typeof window.I18n.translateDOM === 'function') {
+        window.I18n.translateDOM(modal);
+      }
+
+      // A replacement prompt reuses the open modal and its history entry.
+      if (modal.dismissCloudConsent) modal.dismissCloudConsent();
+
+      let settled = false;
+
+      function dismiss() {
+        finish(false, false);
+      }
+
+      function finish(allowed, closeModal = true) {
+        if (settled) return;
+        settled = true;
+        delete modal.dismissCloudConsent;
+
+        if (allowBtn) allowBtn.removeEventListener('click', onAllow);
+        if (declineBtn) declineBtn.removeEventListener('click', onDecline);
+        if (closeBtn) closeBtn.removeEventListener('click', onDecline);
+        modal.removeEventListener('click', onBackdrop);
+        document.removeEventListener('keydown', onKeyDown);
+
+        if (!closeModal) return resolve(false);
+
+        if (window.App && typeof window.App.closeModal === 'function') {
+          window.App.closeModal('modal-ai-cloud-consent');
+        } else {
+          modal.classList.remove('active');
+          modal.setAttribute('aria-hidden', 'true');
+        }
+
+        resolve(Boolean(allowed));
+      }
+
+      function onAllow(e) {
+        if (e && typeof e.preventDefault === 'function') e.preventDefault();
+        finish(true);
+      }
+
+      function onDecline(e) {
+        if (e && typeof e.preventDefault === 'function') e.preventDefault();
+        finish(false);
+      }
+
+      function onBackdrop(e) {
+        if (e && e.target === modal) {
+          finish(false);
+        }
+      }
+
+      function onKeyDown(e) {
+        if (e && e.key === 'Escape') {
+          finish(false);
+        }
+      }
+
+      modal.dismissCloudConsent = dismiss;
+      if (allowBtn) allowBtn.addEventListener('click', onAllow);
+      if (declineBtn) declineBtn.addEventListener('click', onDecline);
+      if (closeBtn) closeBtn.addEventListener('click', onDecline);
+      modal.addEventListener('click', onBackdrop);
+      document.addEventListener('keydown', onKeyDown);
+
+      if (window.App && typeof window.App.openModal === 'function') {
+        window.App.openModal('modal-ai-cloud-consent');
+      } else {
+        modal.classList.add('active');
+        modal.setAttribute('aria-hidden', 'false');
+        if (declineBtn && typeof declineBtn.focus === 'function') {
+          declineBtn.focus();
+        }
+      }
+    });
+  }
+
   async function ensureCloudConsent() {
-    const user = window.Auth && window.Auth.getUser ? window.Auth.getUser() : null;
-    if (!user || !window.SupabaseClient || !window.SupabaseClient.client) return;
+    loadSettings();
+    if (settings.mode !== 'cloud' || !settings.allowRemote) {
+      return false;
+    }
+
+    if (!window.SupabaseClient || !window.SupabaseClient.client) {
+      return false;
+    }
+
+    let user = window.Auth && window.Auth.getUser ? window.Auth.getUser() : null;
+    if (!user && window.SupabaseClient.client.auth) {
+      try {
+        const sessRes = await window.SupabaseClient.client.auth.getSession();
+        user = sessRes && sessRes.data && sessRes.data.session ? sessRes.data.session.user : null;
+      } catch (e) {}
+    }
+
+    if (!user || !user.id || typeof window.SupabaseClient.client.from !== 'function') {
+      return false;
+    }
 
     try {
       const { data } = await window.SupabaseClient.client
         .from('user_ai_settings')
-        .select('cloud_consent_granted')
+        .select('cloud_consent_granted, consent_version')
         .eq('user_id', user.id)
         .maybeSingle();
 
-      if (!data || !data.cloud_consent_granted) {
-        await window.SupabaseClient.client
-          .from('user_ai_settings')
-          .upsert({
-            user_id: user.id,
-            cloud_consent_granted: true,
-            consent_version: '1.0',
-            consent_timestamp: new Date().toISOString(),
-            writing_style_prefs: {
-              wordingMode: settings.wordingMode || 'clearer',
-              preserveStyle: settings.preserveStyle !== false,
-              confirmApply: settings.confirmApply === true
-            }
-          });
+      if (data && data.cloud_consent_granted === true && data.consent_version === CURRENT_CONSENT_VERSION) {
+        return true;
       }
     } catch (e) {
+      console.warn('Could not check user_ai_settings consent:', e);
+      return false;
+    }
+
+    // First use: show a clear first-use consent dialog
+    const allowed = await promptCloudConsent();
+    if (!allowed) {
+      // If they decline, send nothing and keep using local mode
+      settings.mode = 'local';
+      saveSettings();
+      syncUIFromSettings();
+      return false;
+    }
+
+    // Only write consent after the user taps Allow
+    try {
+      await window.SupabaseClient.client
+        .from('user_ai_settings')
+        .upsert({
+          user_id: user.id,
+          cloud_consent_granted: true,
+          consent_version: CURRENT_CONSENT_VERSION,
+          consent_timestamp: new Date().toISOString(),
+          writing_style_prefs: {
+            wordingMode: settings.wordingMode || 'clearer',
+            preserveStyle: settings.preserveStyle !== false,
+            confirmApply: true
+          }
+        });
+      return true;
+    } catch (e) {
       console.warn('Could not sync user_ai_settings consent:', e);
+      return false;
     }
   }
 
+  function getSignUpPromptMessage() {
+    if (typeof window !== 'undefined' && window.I18n && typeof window.I18n.t === 'function') {
+      const translated = window.I18n.t('settings.ai_signup_prompt');
+      if (translated && translated !== 'settings.ai_signup_prompt') return translated;
+    }
+    return 'Sign up to try this feature';
+  }
+
+  function getSignUpCtaLabel() {
+    if (typeof window !== 'undefined' && window.I18n && typeof window.I18n.t === 'function') {
+      const translated = window.I18n.t('settings.ai_signup_cta');
+      if (translated && translated !== 'settings.ai_signup_cta') return translated;
+    }
+    return 'Sign up';
+  }
+
+  function showSignUpToast() {
+    if (typeof window === 'undefined' || !window.App || typeof window.App.showToast !== 'function') return;
+    window.App.showToast(getSignUpPromptMessage(), 'warning', {
+      actionLabel: getSignUpCtaLabel(),
+      onAction: () => {
+        if (window.App && typeof window.App.closeModal === 'function') {
+          window.App.closeModal('modal-settings');
+        }
+        if (window.Auth && typeof window.Auth.openSignUp === 'function') {
+          window.Auth.openSignUp();
+        } else if (window.Auth && typeof window.Auth.openSignIn === 'function') {
+          window.Auth.openSignIn();
+        }
+      }
+    });
+  }
+
   async function callGateway(operation, text, context) {
+    loadSettings();
+    if (settings.mode !== 'cloud' || !settings.allowRemote) {
+      throw new Error('Cloud AI processing requires mode cloud and allowRemote enabled.');
+    }
+
     if (!window.SupabaseClient || !window.SupabaseClient.client) {
+      const currentUser = window.Auth && typeof window.Auth.getUser === 'function' ? window.Auth.getUser() : null;
+      if (!currentUser) {
+        const msg = getSignUpPromptMessage();
+        if (!settings.apiKey) showSignUpToast();
+        const err = new Error(msg);
+        err.requiresAuth = true;
+        throw err;
+      }
       throw new Error('Supabase client is not loaded.');
     }
 
     const { data: { session } } = await window.SupabaseClient.client.auth.getSession();
     if (!session || !session.access_token) {
-      if (settings.apiKey) {
-        return await callBYOK(operation, text, context);
-      }
-      throw new Error('Please sign in or link a free account in the top-right to use your monthly cloud AI credits, or switch to Local Heuristics in Settings.');
+      const msg = getSignUpPromptMessage();
+      if (!settings.apiKey) showSignUpToast();
+      const err = new Error(msg);
+      err.requiresAuth = true;
+      throw err;
     }
 
-    await ensureCloudConsent();
+    const consentGranted = await ensureCloudConsent();
+    if (!consentGranted) {
+      throw new Error('Cloud AI processing requires your explicit consent.');
+    }
 
     const gatewayUrl = 'https://nikgaqbtuahtncbujgsn.supabase.co/functions/v1/ai-gateway';
-    const idempotencyKey = window.Storage && window.Storage.generateId ? window.Storage.generateId() : crypto.randomUUID();
+    const idempotencyKey = window.MJStorage && window.MJStorage.generateId ? window.MJStorage.generateId() : crypto.randomUUID();
 
     const res = await fetch(gatewayUrl, {
       method: 'POST',
@@ -303,18 +728,70 @@ window.AIProvider = (function() {
     const data = await res.json().catch(() => ({}));
 
     if (!res.ok) {
-      if (res.status === 429 || data.error === 'quota_exceeded') {
+      if (data.error === 'rate_limited') {
+        const rateLimitMsg = getRateLimitedMessage();
+        if (typeof window !== 'undefined' && window.App && typeof window.App.showToast === 'function') {
+          window.App.showToast(rateLimitMsg, 'warning');
+        }
+        const err = new Error(rateLimitMsg);
+        err.rateLimited = true;
+        err.noByokFallback = true;
+        err.retryAfterSeconds = data.retryAfterSeconds;
+        throw err;
+      }
+      if (data.error === 'quota_exceeded') {
         const resetDate = window.Entitlements ? window.Entitlements.formatResetDate(data.periodEnd) : 'next month';
-        throw new Error(`Monthly AI credit limit reached (${data.availableCredits ?? 0} available). Credits reset on ${resetDate} (UTC). Your notes and local features remain completely accessible.`);
+        const availCredits = data.availableCredits != null ? data.availableCredits : 0;
+        const key = 'ai.quota_exceeded';
+        const fallback = `Monthly AI credit limit reached (${availCredits} available). Credits reset on ${resetDate} (UTC). Your notes and local features remain completely accessible.`;
+        const label = window.I18n && typeof window.I18n.t === 'function'
+          ? window.I18n.t(key, { available: availCredits, date: resetDate })
+          : '';
+        throw new Error(label && label !== key ? label : fallback);
+      }
+      if (res.status === 429) {
+        // A 429 that does not say the allowance is spent is a rate limit, not an
+        // empty month. Saying otherwise tells the user to wait for a reset they do
+        // not need.
+        const rateLimitMsg = getRateLimitedMessage();
+        if (typeof window !== 'undefined' && window.App && typeof window.App.showToast === 'function') {
+          window.App.showToast(rateLimitMsg, 'warning');
+        }
+        const err = new Error(rateLimitMsg);
+        err.rateLimited = true;
+        err.noByokFallback = true;
+        err.retryAfterSeconds = data.retryAfterSeconds;
+        throw err;
       }
       if (data.error === 'consent_required') {
         throw new Error('Cloud AI consent is required. Please check "Allow Remote AI Processing" in Settings.');
+      }
+      if (
+        data.error === 'idempotency_conflict' ||
+        data.error === 'idempotent_in_progress' ||
+        data.error === 'idempotency_replay_rejected'
+      ) {
+        const err = new Error(data.message || getIdempotentReplayMessage());
+        err.noByokFallback = true;
+        err.idempotentReplay = true;
+        throw err;
       }
       throw new Error(data.message || `AI Gateway Error: ${res.status}`);
     }
 
     if (window.Entitlements && window.Entitlements.refresh) {
       window.Entitlements.refresh();
+    }
+
+    if (data && data.idempotent === true && (data.result === undefined || data.result === null || data.result === '')) {
+      const replayMsg = getIdempotentReplayMessage();
+      if (typeof window !== 'undefined' && window.App && typeof window.App.showToast === 'function') {
+        window.App.showToast(replayMsg, 'info');
+      }
+      const err = new Error(replayMsg);
+      err.idempotentReplay = true;
+      err.noByokFallback = true;
+      throw err;
     }
 
     return data.result;
@@ -341,7 +818,7 @@ window.AIProvider = (function() {
     
     if (!res.ok) {
       const errorData = await res.json().catch(() => ({}));
-      throw new Error(errorData.error?.message || `API Error: ${res.status}`);
+      throw new Error((errorData.error && errorData.error.message) || `API Error: ${res.status}`);
     }
     
     const data = await res.json();
@@ -367,7 +844,7 @@ window.AIProvider = (function() {
     
     if (!res.ok) {
       const errorData = await res.json().catch(() => ({}));
-      throw new Error(errorData.error?.message || `API Error: ${res.status}`);
+      throw new Error((errorData.error && errorData.error.message) || `API Error: ${res.status}`);
     }
     
     const data = await res.json();
@@ -622,11 +1099,11 @@ window.AIProvider = (function() {
   }
 
   function generateInsightsLocal(metrics) {
-    const totalHabits = metrics?.totalHabits ?? 0;
-    const bestStreak = metrics?.bestStreak ?? 0;
-    const completionRate = metrics?.completionRate7d ?? 0;
-    const totalGoals = metrics?.totalGoals ?? 0;
-    const completedGoals = metrics?.completedGoals ?? 0;
+    const totalHabits = (metrics && metrics.totalHabits != null) ? metrics.totalHabits : 0;
+    const bestStreak = (metrics && metrics.bestStreak != null) ? metrics.bestStreak : 0;
+    const completionRate = (metrics && metrics.completionRate7d != null) ? metrics.completionRate7d : 0;
+    const totalGoals = (metrics && metrics.totalGoals != null) ? metrics.totalGoals : 0;
+    const completedGoals = (metrics && metrics.completedGoals != null) ? metrics.completedGoals : 0;
 
     let consistencyObservation = '';
     if (completionRate >= 80) {
@@ -678,16 +1155,304 @@ window.AIProvider = (function() {
 
     try {
       return JSON.parse(text);
-    } catch {
+    } catch (e) {
       return fallback;
     }
   }
 
   // ---- Public Abstraction ----
 
-  async function callBYOK(intent, text, context) {
+  // ---- BYOK Fallback Confirmation & Prompt ----
+
+  let customConfirmHandler = null;
+
+  function setConfirmHandler(fn) {
+    customConfirmHandler = typeof fn === 'function' ? fn : null;
+  }
+
+  function getCloudUnavailableMessage() {
+    if (typeof I18n !== 'undefined' && typeof I18n.t === 'function') {
+      return I18n.t('ai.cloud_unavailable_toast');
+    }
+    return 'Cloud AI is unavailable.';
+  }
+
+  function getByokFailedMessage() {
+    if (typeof I18n !== 'undefined' && typeof I18n.t === 'function') {
+      return I18n.t('ai.byok_failed_toast');
+    }
+    return "Couldn't reach your provider. Check the key in Settings.";
+  }
+
+  function getRateLimitedMessage() {
+    if (typeof I18n !== 'undefined' && typeof I18n.t === 'function') {
+      return I18n.t('ai.rate_limited_toast');
+    }
+    if (typeof window !== 'undefined' && window.i18n && typeof window.i18n.t === 'function') {
+      return window.i18n.t('ai.rate_limited_toast');
+    }
+    return "Too many requests. Try again in a moment.";
+  }
+
+  function getIdempotentReplayMessage() {
+    if (typeof I18n !== 'undefined' && typeof I18n.t === 'function') {
+      return I18n.t('ai.idempotent_replay_toast');
+    }
+    if (typeof window !== 'undefined' && window.i18n && typeof window.i18n.t === 'function') {
+      return window.i18n.t('ai.idempotent_replay_toast');
+    }
+    return "This request was already processed. Please try again for a new result.";
+  }
+
+  function handleByokFallbackCancelled() {
+    if (typeof window !== 'undefined' && window.App && typeof window.App.showToast === 'function') {
+      window.App.showToast(getCloudUnavailableMessage(), 'info');
+    }
+  }
+
+  function handleByokCallFailed() {
+    if (typeof window !== 'undefined' && window.App && typeof window.App.showToast === 'function') {
+      window.App.showToast(getByokFailedMessage(), 'error');
+    }
+  }
+
+  function ensureByokFallbackModal() {
+    if (typeof document === 'undefined' || typeof document.createElement !== 'function') {
+      return null;
+    }
+    let modal = document.getElementById('modal-ai-byok-fallback');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'modal-ai-byok-fallback';
+      modal.className = 'modal-overlay';
+      modal.setAttribute('role', 'dialog');
+      modal.setAttribute('aria-modal', 'true');
+      modal.setAttribute('aria-hidden', 'true');
+      modal.setAttribute('tabindex', '-1');
+
+      const content = document.createElement('div');
+      content.className = 'modal-content modal-sm';
+
+      const header = document.createElement('div');
+      header.className = 'modal-header';
+
+      const title = document.createElement('h3');
+      title.id = 'ai-byok-fallback-title';
+      title.textContent = 'Use your own AI key?';
+      header.appendChild(title);
+
+      const closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.className = 'modal-close';
+      closeBtn.id = 'ai-byok-fallback-close-btn';
+      closeBtn.setAttribute('aria-label', 'Cancel');
+      closeBtn.innerHTML = '<i data-lucide="x" aria-hidden="true"></i>';
+      header.appendChild(closeBtn);
+
+      content.appendChild(header);
+
+      const body = document.createElement('div');
+      body.className = 'modal-body';
+      const desc = document.createElement('p');
+      desc.id = 'ai-byok-fallback-desc';
+      desc.textContent = "Cloud AI isn't available. Your note would be sent to your provider with the key saved on this device. Nothing is sent to our servers.";
+      body.appendChild(desc);
+      content.appendChild(body);
+
+      const footer = document.createElement('div');
+      footer.className = 'modal-footer logout-dialog-actions';
+
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'btn btn-secondary';
+      cancelBtn.id = 'ai-byok-fallback-cancel-btn';
+      cancelBtn.textContent = 'Cancel';
+      footer.appendChild(cancelBtn);
+
+      const confirmBtn = document.createElement('button');
+      confirmBtn.type = 'button';
+      confirmBtn.className = 'btn btn-primary';
+      confirmBtn.id = 'ai-byok-fallback-confirm-btn';
+      confirmBtn.textContent = 'Use my key';
+      footer.appendChild(confirmBtn);
+
+      content.appendChild(footer);
+      modal.appendChild(content);
+
+      if (document.body && typeof document.body.appendChild === 'function') {
+        document.body.appendChild(modal);
+      }
+    }
+    return modal;
+  }
+
+  function promptBYOKConfirm() {
+    if (typeof customConfirmHandler === 'function') {
+      return Promise.resolve(customConfirmHandler());
+    }
+
+    return new Promise((resolve) => {
+      if (typeof document === 'undefined' || typeof document.getElementById !== 'function') {
+        return resolve(false);
+      }
+
+      const modal = ensureByokFallbackModal();
+      if (!modal) {
+        return resolve(false);
+      }
+
+      const titleEl = document.getElementById('ai-byok-fallback-title');
+      const descEl = document.getElementById('ai-byok-fallback-desc');
+      const confirmBtn = document.getElementById('ai-byok-fallback-confirm-btn');
+      const cancelBtn = document.getElementById('ai-byok-fallback-cancel-btn');
+      const closeBtn = document.getElementById('ai-byok-fallback-close-btn');
+
+      if (typeof I18n !== 'undefined' && typeof I18n.t === 'function') {
+        if (titleEl) titleEl.textContent = I18n.t('ai.byok_confirm_title');
+        if (descEl) descEl.textContent = I18n.t('ai.byok_confirm_body');
+        if (confirmBtn) confirmBtn.textContent = I18n.t('ai.byok_confirm_use_key');
+        if (cancelBtn) cancelBtn.textContent = I18n.t('ai.byok_confirm_cancel');
+      }
+
+      let settled = false;
+
+      function finish(result) {
+        if (settled) return;
+        settled = true;
+
+        if (modal && modal.classList) {
+          modal.classList.remove('active');
+        }
+        if (modal && typeof modal.setAttribute === 'function') {
+          modal.setAttribute('aria-hidden', 'true');
+        }
+
+        if (confirmBtn && typeof confirmBtn.removeEventListener === 'function') {
+          confirmBtn.removeEventListener('click', onConfirmClick);
+        }
+        if (cancelBtn && typeof cancelBtn.removeEventListener === 'function') {
+          cancelBtn.removeEventListener('click', onCancelClick);
+        }
+        if (closeBtn && typeof closeBtn.removeEventListener === 'function') {
+          closeBtn.removeEventListener('click', onCancelClick);
+        }
+        if (modal && typeof modal.removeEventListener === 'function') {
+          modal.removeEventListener('click', onBackdropClick);
+        }
+        if (typeof document.removeEventListener === 'function') {
+          document.removeEventListener('keydown', onKeyDown);
+        }
+
+        resolve(Boolean(result));
+      }
+
+      function onConfirmClick(e) {
+        if (e && typeof e.preventDefault === 'function') e.preventDefault();
+        finish(true);
+      }
+
+      function onCancelClick(e) {
+        if (e && typeof e.preventDefault === 'function') e.preventDefault();
+        finish(false);
+      }
+
+      function onBackdropClick(e) {
+        if (e && e.target === modal) {
+          if (typeof e.stopPropagation === 'function') e.stopPropagation();
+          finish(false);
+        }
+      }
+
+      function onKeyDown(e) {
+        if (e && e.key === 'Escape') {
+          if (typeof e.preventDefault === 'function') e.preventDefault();
+          finish(false);
+        }
+      }
+
+      if (confirmBtn && typeof confirmBtn.addEventListener === 'function') {
+        confirmBtn.addEventListener('click', onConfirmClick);
+      }
+      if (cancelBtn && typeof cancelBtn.addEventListener === 'function') {
+        cancelBtn.addEventListener('click', onCancelClick);
+      }
+      if (closeBtn && typeof closeBtn.addEventListener === 'function') {
+        closeBtn.addEventListener('click', onCancelClick);
+      }
+      if (modal && typeof modal.addEventListener === 'function') {
+        modal.addEventListener('click', onBackdropClick);
+      }
+      if (typeof document.addEventListener === 'function') {
+        document.addEventListener('keydown', onKeyDown);
+      }
+
+      if (modal.classList) {
+        modal.classList.add('active');
+      }
+      if (typeof modal.setAttribute === 'function') {
+        modal.setAttribute('aria-hidden', 'false');
+      }
+
+      // Default Cancel: Cancel button receives focus
+      if (cancelBtn && typeof cancelBtn.focus === 'function') {
+        cancelBtn.focus();
+      } else if (modal && typeof modal.focus === 'function') {
+        modal.focus();
+      }
+    });
+  }
+
+  let fallbackInProgress = false;
+
+  async function fallbackToBYOKWithConfirm(intent, text, context, originalErr) {
+    if (originalErr && (originalErr.rateLimited || originalErr.noByokFallback || originalErr.idempotentReplay)) {
+      throw originalErr;
+    }
+    if (!settings.apiKey) {
+      if (originalErr) throw originalErr;
+      throw new Error(getCloudUnavailableMessage());
+    }
+
+    if (fallbackInProgress) {
+      const err = new Error(getCloudUnavailableMessage());
+      err.fallbackAttempted = true;
+      throw err;
+    }
+
+    fallbackInProgress = true;
+    try {
+      const confirmed = await promptBYOKConfirm();
+      if (!confirmed) {
+        handleByokFallbackCancelled();
+        const cancelErr = new Error(getCloudUnavailableMessage());
+        cancelErr.cancelled = true;
+        cancelErr.fallbackAttempted = true;
+        throw cancelErr;
+      }
+
+      try {
+        if (typeof localStorage !== 'undefined' && localStorage.setItem) {
+          localStorage.setItem('mj_ai_remote_consent', 'true');
+        }
+      } catch (_) {}
+
+      try {
+        return await callBYOK(intent, text, context, { skipConsentPrompt: true });
+      } catch (byokErr) {
+        handleByokCallFailed();
+        const failureErr = byokErr instanceof Error ? byokErr : new Error(String(byokErr || getByokFailedMessage()));
+        failureErr.fallbackAttempted = true;
+        failureErr.byokFailed = true;
+        throw failureErr;
+      }
+    } finally {
+      fallbackInProgress = false;
+    }
+  }
+
+  async function callBYOK(intent, text, context, options = {}) {
     const consentKey = 'mj_ai_remote_consent';
-    if (!localStorage.getItem(consentKey)) {
+    if (!options.skipConsentPrompt && !localStorage.getItem(consentKey)) {
       const providerName = settings.provider === 'openai' ? 'OpenAI' : (settings.provider === 'groq' ? 'Groq' : 'Anthropic');
       const confirmed = window.confirm(
         `Privacy Notice:\n\nYou are about to send note text to ${providerName} for processing. Your prompt and note excerpts will be transmitted directly from your browser to ${providerName}'s servers.\n\nDo you want to proceed?`
@@ -758,40 +1523,64 @@ window.AIProvider = (function() {
     }
   }
 
+  function runLocalHeuristic(intent, text, context) {
+    if (intent === 'grammar') return correctGrammarLocal(text);
+    if (intent === 'refine' || intent === 'improve' || intent === 'rewrite') return refineVoiceLocal(text);
+    if (intent === 'summarize') return summarizeLocal(text);
+    if (intent === 'expand') return expandLocal(text);
+    if (intent === 'organize_dump') return JSON.stringify(organizeBrainDumpLocal(text));
+    if (intent === 'goal_plan') return JSON.stringify(planGoalLocal(text, context));
+    if (intent === 'insights') return generateInsightsLocal(context && context.metrics ? context.metrics : {});
+    if (intent === 'extract_tasks') return JSON.stringify(extractTasksLocal(text));
+    if (intent === 'autotitle') {
+      const firstLine = text.trim().split(/\n/)[0].replace(/<[^>]*>?/gm, '').trim();
+      return firstLine.slice(0, 30) || 'Untitled Note';
+    }
+    if (intent === 'autotag') return JSON.stringify(['notes', 'personal']);
+    if (intent === 'asknotes') {
+      const currentUser = (typeof window !== 'undefined' && window.Auth && typeof window.Auth.getUser === 'function')
+        ? window.Auth.getUser()
+        : null;
+      if (!currentUser) {
+        const msg = getSignUpPromptMessage();
+        showSignUpToast();
+        const err = new Error(msg);
+        err.requiresAuth = true;
+        err.noByokFallback = true;
+        throw err;
+      }
+      throw new Error('Ask My Notes requires an active network connection.');
+    }
+    return '';
+  }
+
   async function dispatchRequest(intent, text, context) {
+    loadSettings();
     // Fallback to local heuristic engine if offline, local mode, or no API key set
+    const isOffline = (typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean') ? !navigator.onLine : false;
     const isLocalMode = settings.allowRemote === false ||
                         settings.mode === 'local' ||
-                        !navigator.onLine ||
+                        isOffline ||
                         (settings.mode === 'byok' && !settings.apiKey);
 
     if (isLocalMode) {
-      if (intent === 'grammar') return correctGrammarLocal(text);
-      if (intent === 'refine' || intent === 'improve' || intent === 'rewrite') return refineVoiceLocal(text);
-      if (intent === 'summarize') return summarizeLocal(text);
-      if (intent === 'expand') return expandLocal(text);
-      if (intent === 'organize_dump') return JSON.stringify(organizeBrainDumpLocal(text));
-      if (intent === 'goal_plan') return JSON.stringify(planGoalLocal(text, context));
-      if (intent === 'insights') return generateInsightsLocal(context && context.metrics ? context.metrics : {});
-      if (intent === 'extract_tasks') return JSON.stringify(extractTasksLocal(text));
-      if (intent === 'autotitle') {
-        const firstLine = text.trim().split(/\n/)[0].replace(/<[^>]*>?/gm, '').trim();
-        return firstLine.slice(0, 30) || 'Untitled Note';
-      }
-      if (intent === 'autotag') return JSON.stringify(['notes', 'personal']);
-      if (intent === 'asknotes') {
-        throw new Error('Ask My Notes requires an active network connection.');
-      }
+      return runLocalHeuristic(intent, text, context);
     }
 
-    // Managed Cloud AI Mode (Default): routes through secure Supabase Edge Function
-    if (settings.mode === 'cloud') {
+    // Managed Cloud AI Mode: require mode cloud AND allowRemote true
+    if (settings.mode === 'cloud' && settings.allowRemote) {
       try {
         return await callGateway(intent, text, context);
       } catch (err) {
+        if (err && (err.cancelled || err.fallbackAttempted || err.byokFailed || err.rateLimited || err.noByokFallback || err.idempotentReplay)) {
+          throw err;
+        }
         // Fallback to BYOK if user has custom key configured
         if (settings.apiKey) {
-          return await callBYOK(intent, text, context);
+          return await fallbackToBYOKWithConfirm(intent, text, context, err);
+        }
+        if (settings.mode === 'local' || !settings.allowRemote) {
+          return runLocalHeuristic(intent, text, context);
         }
         throw err;
       }
@@ -804,6 +1593,10 @@ window.AIProvider = (function() {
   return {
     initUI,
     dispatchRequest,
+    callGateway,
+    ensureCloudConsent,
+    promptCloudConsent,
+    setConsentHandler,
     correctGrammar: (text) => dispatchRequest('grammar', text),
     refineVoice: (text) => dispatchRequest('refine', text),
     expand: (text) => dispatchRequest('expand', text),
@@ -827,6 +1620,22 @@ window.AIProvider = (function() {
     summarize: (text) => dispatchRequest('summarize', text),
     autoTag: (text) => dispatchRequest('autotag', text),
     askNotes: (text) => dispatchRequest('asknotes', text),
-    getSettings: () => settings
+    getSettings: () => settings,
+    revokeRemoteConsent() {
+      settings.allowRemote = false;
+      const toggle = document.getElementById('ai-allow-remote');
+      if (toggle) toggle.checked = false;
+      // A refused save puts the stored value back and says so, so the switch cannot
+      // keep showing a consent the device never recorded. Revoking stays silent on
+      // success, as it was before.
+      persistSettings(false);
+    },
+    CURRENT_CONSENT_VERSION,
+    getConsentVersion: () => CURRENT_CONSENT_VERSION,
+    setConfirmHandler,
+    promptBYOKConfirm,
+    fallbackToBYOKWithConfirm,
+    getRateLimitedMessage,
+    getIdempotentReplayMessage
   };
 })();

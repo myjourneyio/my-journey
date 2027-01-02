@@ -6,21 +6,163 @@
  * ============================================ */
 
 window.Backup = (function() {
-  const KEYS = ['mj_braindump', 'mj_goals', 'mj_tasks', 'mj_events', 'mj_journal', 'mj_habits', 'mj_folders'];
-  const SETTINGS_KEYS = [
+  function t(key, fallback, params) {
+    if (typeof window !== 'undefined' && window.I18n && typeof window.I18n.t === 'function') {
+      const val = window.I18n.t(key, params);
+      if (val && val !== key) return val;
+    }
+    if (typeof fallback === 'string') {
+      if (params && typeof params === 'object') {
+        return fallback.replace(/\{(\w+)\}/g, (m, k) => (k in params ? params[k] : m));
+      }
+      return fallback;
+    }
+    return key;
+  }
+
+  const KEYS = ['mj_braindump', 'mj_goals', 'mj_tasks', 'mj_events', 'mj_journal', 'mj_habits', 'mj_folders', 'mj_courses'];
+  const BIN_KEY = 'mj_braindump_bin';
+  const FALLBACK_SETTINGS_KEYS = Object.freeze([
     'mj_theme',
     'mj_ui_settings',
     'mj_note_settings',
     'mj_notification_settings',
-    'mj_accessibility_settings'
-  ];
+    'mj_accessibility_settings',
+    'mj_locale',
+    'mj_language',
+    'mj_plugins_config',
+    'mj_display_name',
+    'mj_onboarding_complete',
+    'mj_onboarding_done',
+    'mj_onboarding_focus_mode',
+    'mj_onboarding_focus'
+  ]);
+  const FALLBACK_DENIED_SET = new Set([
+    'mj_security_settings',
+    'mj_ai_settings',
+    'mj_pin_device_salt',
+    'mj_pin_lockout_until',
+    'mj_pin_failed_attempts',
+    'mj_pin_lock_notice_seen',
+    'mj_ai_remote_consent',
+    'mj_user_entitlement',
+    'mj_pending_offline_sync',
+    'mj_notified_reminders',
+    'mj_search_cache',
+    'mj_ai_cache',
+    'supabase.auth.token'
+  ]);
+  const SETTINGS_KEYS = (typeof window !== 'undefined' && window.MJStorage && window.MJStorage.BACKUP_SETTINGS_ALLOWLIST)
+    ? window.MJStorage.BACKUP_SETTINGS_ALLOWLIST
+    : FALLBACK_SETTINGS_KEYS;
   const SNAPSHOT_KEY = 'mj_pre_restore_snapshot';
+
+  function isBackupDeniedKey(key) {
+    if (typeof window !== 'undefined' && window.MJStorage && typeof window.MJStorage.isBackupDeniedKey === 'function') {
+      return window.MJStorage.isBackupDeniedKey(key);
+    }
+    if (!key || typeof key !== 'string') return true;
+    if (FALLBACK_DENIED_SET.has(key) || key.startsWith('app_pin_') || key.startsWith('sb-')) return true;
+    return /(?:^|_)(?:pin|salt|lockout|secret|token|password|credential|api_?key)(?:$|_)/i.test(key);
+  }
+
+  // A settings value can be a JSON object that carries a credential (a plugin
+  // config with an API key, for instance). Nothing secret travels in a backup,
+  // so those fields are removed before the value is written out.
+  const SECRET_FIELD = /(api_?key|^key$|token|secret|password|credential)/i;
+
+  function stripSecretsDeep(value) {
+    if (Array.isArray(value)) return value.map(stripSecretsDeep);
+    if (value && typeof value === 'object') {
+      const out = {};
+      Object.keys(value).forEach((k) => {
+        if (SECRET_FIELD.test(k)) return;
+        out[k] = stripSecretsDeep(value[k]);
+      });
+      return out;
+    }
+    return value;
+  }
+
+  function stripSecretsFromSetting(raw) {
+    if (typeof raw !== 'string') return raw;
+    const trimmed = raw.trim();
+    if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return raw;
+    try {
+      return JSON.stringify(stripSecretsDeep(JSON.parse(trimmed)));
+    } catch (err) {
+      return raw;
+    }
+  }
+
+  function collectAllowedSettings() {
+    if (typeof window !== 'undefined' && window.MJStorage && typeof window.MJStorage.collectSafeBackupSettings === 'function') {
+      return window.MJStorage.collectSafeBackupSettings(localStorage);
+    }
+    const collected = {};
+    SETTINGS_KEYS.forEach(sKey => {
+      if (isBackupDeniedKey(sKey)) return;
+      const val = localStorage.getItem(sKey);
+      if (val !== null && val !== undefined) collected[sKey] = stripSecretsFromSetting(val);
+    });
+    return collected;
+  }
+
+  function applyAllowedSettings(nestedSettings, topLevelObj) {
+    if (typeof window !== 'undefined' && window.MJStorage && typeof window.MJStorage.applySafeBackupSettings === 'function') {
+      return window.MJStorage.applySafeBackupSettings(nestedSettings, topLevelObj);
+    }
+    // Two passes: prepare every value before writing any of them. A value that
+    // cannot be serialised used to throw halfway and leave the settings partly
+    // restored, which is worse than restoring none of them.
+    const prepared = {};
+    SETTINGS_KEYS.forEach(sKey => {
+      if (isBackupDeniedKey(sKey)) return;
+      const hasNested = nestedSettings && Object.prototype.hasOwnProperty.call(nestedSettings, sKey);
+      const hasTop = topLevelObj && Object.prototype.hasOwnProperty.call(topLevelObj, sKey);
+      const val = hasNested ? nestedSettings[sKey] : (hasTop ? topLevelObj[sKey] : undefined);
+      if (val === undefined || val === null) return;
+      try {
+        prepared[sKey] = typeof val === 'object' ? JSON.stringify(val) : String(val);
+      } catch (err) {
+        // A value we cannot serialise is left out rather than aborting the rest.
+      }
+    });
+    const applied = {};
+    Object.keys(prepared).forEach(sKey => {
+      try {
+        localStorage.setItem(sKey, prepared[sKey]);
+        applied[sKey] = prepared[sKey];
+      } catch (err) {
+        // A quota failure skips this key only; the others still apply.
+      }
+    });
+    return applied;
+  }
 
   // ----------------------------------------------------
   // Utility Helpers
   // ----------------------------------------------------
+  function getLocalDateStr(d = new Date()) {
+    if (typeof window !== 'undefined' && typeof window.getLocalDateStr === 'function') {
+      return window.getLocalDateStr(d);
+    }
+    if (typeof window !== 'undefined' && window.MJStorage && typeof window.MJStorage.getLocalDateStr === 'function') {
+      return window.MJStorage.getLocalDateStr(d);
+    }
+    if (typeof globalThis !== 'undefined' && typeof globalThis.getLocalDateStr === 'function') {
+      return globalThis.getLocalDateStr(d);
+    }
+    const date = (d instanceof Date) ? d : (d ? new Date(d) : new Date());
+    if (isNaN(date.getTime())) return '';
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  }
+
   function getTodayDateStr() {
-    return new Date().toISOString().split('T')[0];
+    return getLocalDateStr();
   }
 
   function bytesToBase64(bytes) {
@@ -223,17 +365,51 @@ window.Backup = (function() {
   // ----------------------------------------------------
   // JSON Backup Exporters
   // ----------------------------------------------------
-  function getBackupData() {
-    const data = {};
-    KEYS.forEach(key => {
-      data[key] = (window.Storage && window.Storage.getData(key)) || [];
-    });
+  function writeLocalBin(list) {
+    if (window.MJStorage && typeof window.MJStorage.setLocalData === 'function') {
+      window.MJStorage.setLocalData(BIN_KEY, list);
+    } else if (window.MJStorage && typeof window.MJStorage.setData === 'function') {
+      window.MJStorage.setData(BIN_KEY, list);
+    }
+  }
 
-    const settings = {};
-    SETTINGS_KEYS.forEach(sKey => {
-      const val = localStorage.getItem(sKey);
-      if (val !== null) settings[sKey] = val;
+  function sanitizeBinList(binList, notes) {
+    const liveNotes = notes || (window.MJStorage && window.MJStorage.getData('mj_braindump')) || [];
+    const liveIds = new Set(liveNotes.filter(n => n && n.id != null).map(n => String(n.id)));
+    const deduped = new Map();
+    (Array.isArray(binList) ? binList : []).forEach(item => {
+      if (!item || typeof item !== 'object' || item.id == null) return;
+      const idStr = String(item.id);
+      if (liveIds.has(idStr)) return;
+      deduped.set(idStr, { ...item });
     });
+    return Array.from(deduped.values());
+  }
+
+  function readIncomingList(parsedObj, sourceData, key) {
+    const rawIncoming = (parsedObj.data && parsedObj.data[key] !== undefined)
+      ? parsedObj.data[key]
+      : (parsedObj[key] !== undefined ? parsedObj[key] : (sourceData ? sourceData[key] : undefined));
+    return Array.isArray(rawIncoming) ? rawIncoming : null;
+  }
+
+  function getBackupData() {
+    // Never build a backup out of a workspace we cannot read. An unreadable
+    // store used to export as empty collections, which produced a valid file
+    // with no notes in it and a user who believed they were backed up.
+    if (!window.MJStorage || typeof window.MJStorage.getData !== 'function') {
+      throw new Error(t('backup.storage_unavailable', 'Your workspace is still loading. Try the backup again in a moment.'));
+    }
+    const data = {};
+    for (const key of KEYS.concat([BIN_KEY])) {
+      const value = window.MJStorage.getData(key);
+      if (!Array.isArray(value)) {
+        throw new Error(t('backup.storage_unavailable', 'Your workspace is still loading. Try the backup again in a moment.'));
+      }
+      data[key] = value;
+    }
+
+    const settings = collectAllowedSettings();
 
     const backupObject = {
       version: 2,
@@ -241,12 +417,14 @@ window.Backup = (function() {
       exportedAt: new Date().toISOString(),
       stats: {
         braindump: (data.mj_braindump || []).length,
+        bin: (data[BIN_KEY] || []).length,
         journal: (data.mj_journal || []).length,
         goals: (data.mj_goals || []).length,
         tasks: (data.mj_tasks || []).length,
         events: (data.mj_events || []).length,
         habits: (data.mj_habits || []).length,
-        folders: (data.mj_folders || []).length
+        folders: (data.mj_folders || []).length,
+        courses: (data.mj_courses || []).length
       },
       data: data,
       settings: settings
@@ -256,15 +434,24 @@ window.Backup = (function() {
     KEYS.forEach(key => {
       backupObject[key] = data[key];
     });
+    backupObject[BIN_KEY] = data[BIN_KEY];
     SETTINGS_KEYS.forEach(sKey => {
-      if (settings[sKey] !== undefined) backupObject[sKey] = settings[sKey];
+      if (!isBackupDeniedKey(sKey) && settings[sKey] !== undefined) {
+        backupObject[sKey] = settings[sKey];
+      }
     });
 
     return backupObject;
   }
 
   function exportJSON() {
-    const backupObj = getBackupData();
+    let backupObj;
+    try {
+      backupObj = getBackupData();
+    } catch (err) {
+      if (window.App && window.App.showToast) window.App.showToast(err.message, 'error');
+      return false;
+    }
     const jsonStr = JSON.stringify(backupObj, null, 2);
     const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
     const filename = `my-journey-backup-${getTodayDateStr()}.json`;
@@ -272,7 +459,7 @@ window.Backup = (function() {
 
     localStorage.setItem('mj_last_export', new Date().toISOString());
     if (window.App && window.App.showToast) {
-      window.App.showToast('Full JSON backup downloaded successfully', 'success');
+      window.App.showToast(t('backup.json_downloaded', 'Full JSON backup downloaded successfully'), 'success');
     }
   }
 
@@ -284,8 +471,10 @@ window.Backup = (function() {
     if (!window.crypto || !window.crypto.subtle) {
       throw new Error('Web Crypto API is not supported in this browser environment.');
     }
-    if (!password || password.length < 6) {
-      throw new Error('Password must be at least 6 characters long.');
+    // A journal backup deserves better than six characters. Restores accept
+    // shorter passwords so older files still open.
+    if (!password || password.length < 8) {
+      throw new Error(t('backup.password_too_short', 'Use a password of at least 8 characters for the encrypted backup.'));
     }
 
     const backupObj = getBackupData();
@@ -350,7 +539,7 @@ window.Backup = (function() {
 
     localStorage.setItem('mj_last_export', new Date().toISOString());
     if (window.App && window.App.showToast) {
-      window.App.showToast('Encrypted backup (.mjenc) downloaded successfully', 'success');
+      window.App.showToast(t('backup.encrypted_downloaded', 'Encrypted backup (.mjenc) downloaded successfully'), 'success');
     }
   }
 
@@ -411,7 +600,7 @@ window.Backup = (function() {
   // CSV Exporters
   // ----------------------------------------------------
   function exportTasksCSV() {
-    const tasks = (window.Storage && window.Storage.getData('mj_tasks')) || [];
+    const tasks = (window.MJStorage && window.MJStorage.getData('mj_tasks')) || [];
     const headers = [
       'id',
       'title',
@@ -440,12 +629,12 @@ window.Backup = (function() {
     downloadBlob(blob, `my-journey-tasks-${getTodayDateStr()}.csv`);
 
     if (window.App && window.App.showToast) {
-      window.App.showToast(`Exported ${tasks.length} tasks to CSV`, 'success');
+      window.App.showToast(t('backup.tasks_exported_csv', 'Exported {count} tasks to CSV', { count: tasks.length }), 'success');
     }
   }
 
   function exportGoalsCSV() {
-    const goals = (window.Storage && window.Storage.getData('mj_goals')) || [];
+    const goals = (window.MJStorage && window.MJStorage.getData('mj_goals')) || [];
     const headers = [
       'id',
       'title',
@@ -482,12 +671,12 @@ window.Backup = (function() {
     downloadBlob(blob, `my-journey-goals-${getTodayDateStr()}.csv`);
 
     if (window.App && window.App.showToast) {
-      window.App.showToast(`Exported ${goals.length} goals to CSV`, 'success');
+      window.App.showToast(t('backup.goals_exported_csv', 'Exported {count} goals to CSV', { count: goals.length }), 'success');
     }
   }
 
-  function exportHabitsCSV() {
-    const habits = (window.Storage && window.Storage.getData('mj_habits')) || [];
+  function habitsCSV(habits) {
+    const today = new Date();
     const headers = [
       'id',
       'name',
@@ -498,30 +687,49 @@ window.Backup = (function() {
       'createdAt'
     ];
     const rows = habits.map(h => {
-      const history = h.history || {};
-      const completedDates = Object.keys(history).filter(d => history[d]);
+      const entries = h.entries || {};
+      const completedDates = Object.keys(entries).filter(d => entries[d]);
+      const day = new Date(today);
+      let currentStreak = 0;
+      while (entries[getLocalDateStr(day)]) {
+        currentStreak++;
+        day.setDate(day.getDate() - 1);
+      }
       return {
         id: h.id || '',
         name: h.name || '',
         color: h.color || '',
-        currentStreak: h.streak || 0,
+        currentStreak,
         totalCompletions: completedDates.length,
         completedDates: completedDates.join('; '),
         createdAt: h.createdAt || ''
       };
     });
 
-    const csvContent = generateCSV(headers, rows);
+    return generateCSV(headers, rows);
+  }
+
+  function exportHabitsCSV() {
+    const habits = (window.MJStorage && window.MJStorage.getData('mj_habits')) || [];
+    const csvContent = habitsCSV(habits);
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8' });
     downloadBlob(blob, `my-journey-habits-${getTodayDateStr()}.csv`);
 
     if (window.App && window.App.showToast) {
-      window.App.showToast(`Exported ${habits.length} habits to CSV`, 'success');
+      window.App.showToast(t('backup.habits_exported_csv', 'Exported {count} habits to CSV', { count: habits.length }), 'success');
     }
   }
 
+  function csvDay(value) {
+    const calendar = window.Calendar;
+    if (calendar && calendar.getCalendarDateKey) return calendar.getCalendarDateKey(value) || value || '';
+    return value || '';
+  }
+
   function exportJournalCSV() {
-    const journals = (window.Storage && window.Storage.getData('mj_journal')) || [];
+    const entries = (window.MJStorage && window.MJStorage.getData('mj_journal')) || [];
+    const journals = window.Journal && typeof window.Journal.orderEntries === 'function'
+      ? window.Journal.orderEntries(entries) : entries;
     const headers = [
       'id',
       'date',
@@ -538,7 +746,7 @@ window.Backup = (function() {
       const words = cleanContent.trim().split(/\s+/).filter(Boolean).length;
       return {
         id: j.id || '',
-        date: j.date || '',
+        date: csvDay(j.date),
         title: j.title || '',
         mood: j.mood || '',
         tags: Array.isArray(j.tags) ? j.tags.join('; ') : '',
@@ -554,17 +762,17 @@ window.Backup = (function() {
     downloadBlob(blob, `my-journey-journal-index-${getTodayDateStr()}.csv`);
 
     if (window.App && window.App.showToast) {
-      window.App.showToast(`Exported ${journals.length} journal entries to CSV`, 'success');
+      window.App.showToast(t('backup.journal_exported_csv', 'Exported {count} journal entries to CSV', { count: journals.length }), 'success');
     }
   }
 
   function exportCalendarCSV() {
-    const events = (window.Storage && window.Storage.getData('mj_events')) || [];
+    const events = (window.MJStorage && window.MJStorage.getData('mj_events')) || [];
     const headers = ['id', 'title', 'date', 'type', 'color', 'notes', 'createdAt'];
     const rows = events.map(e => ({
       id: e.id || '',
       title: e.title || '',
-      date: e.date || '',
+      date: csvDay(e.date),
       type: e.type || 'event',
       color: e.color || '',
       notes: e.notes || '',
@@ -576,14 +784,14 @@ window.Backup = (function() {
     downloadBlob(blob, `my-journey-calendar-events-${getTodayDateStr()}.csv`);
 
     if (window.App && window.App.showToast) {
-      window.App.showToast(`Exported ${events.length} calendar events to CSV`, 'success');
+      window.App.showToast(t('backup.events_exported_csv', 'Exported {count} calendar events to CSV', { count: events.length }), 'success');
     }
   }
 
   async function exportAllCSVZip() {
     if (!window.JSZip) {
       if (window.App && window.App.showToast) {
-        window.App.showToast('ZIP library not loaded yet', 'error');
+        window.App.showToast(t('backup.zip_not_loaded', 'ZIP library not loaded yet'), 'error');
       }
       return;
     }
@@ -591,7 +799,7 @@ window.Backup = (function() {
     const zip = new JSZip();
 
     // 1. Tasks
-    const tasks = (window.Storage && window.Storage.getData('mj_tasks')) || [];
+    const tasks = (window.MJStorage && window.MJStorage.getData('mj_tasks')) || [];
     const taskHeaders = ['id', 'title', 'description', 'status', 'priority', 'dueDate', 'category', 'createdAt', 'updatedAt'];
     const taskRows = tasks.map(t => ({
       id: t.id || '',
@@ -607,7 +815,7 @@ window.Backup = (function() {
     zip.file('Tasks.csv', generateCSV(taskHeaders, taskRows));
 
     // 2. Goals
-    const goals = (window.Storage && window.Storage.getData('mj_goals')) || [];
+    const goals = (window.MJStorage && window.MJStorage.getData('mj_goals')) || [];
     const goalHeaders = ['id', 'title', 'category', 'deadline', 'status', 'progressPercent', 'milestonesTotal', 'milestonesCompleted', 'description', 'createdAt'];
     const goalRows = goals.map(g => {
       const milestones = g.milestones || [];
@@ -629,32 +837,18 @@ window.Backup = (function() {
     zip.file('Goals.csv', generateCSV(goalHeaders, goalRows));
 
     // 3. Habits
-    const habits = (window.Storage && window.Storage.getData('mj_habits')) || [];
-    const habitHeaders = ['id', 'name', 'color', 'currentStreak', 'totalCompletions', 'completedDates', 'createdAt'];
-    const habitRows = habits.map(h => {
-      const history = h.history || {};
-      const completedDates = Object.keys(history).filter(d => history[d]);
-      return {
-        id: h.id || '',
-        name: h.name || '',
-        color: h.color || '',
-        currentStreak: h.streak || 0,
-        totalCompletions: completedDates.length,
-        completedDates: completedDates.join('; '),
-        createdAt: h.createdAt || ''
-      };
-    });
-    zip.file('Habits.csv', generateCSV(habitHeaders, habitRows));
+    const habits = (window.MJStorage && window.MJStorage.getData('mj_habits')) || [];
+    zip.file('Habits.csv', habitsCSV(habits));
 
     // 4. Journal
-    const journals = (window.Storage && window.Storage.getData('mj_journal')) || [];
+    const journals = (window.MJStorage && window.MJStorage.getData('mj_journal')) || [];
     const journalHeaders = ['id', 'date', 'title', 'mood', 'tags', 'wordCount', 'characterCount', 'createdAt', 'content'];
     const journalRows = journals.map(j => {
       const cleanContent = (j.content || '').replace(/\\n/g, '\n');
       const words = cleanContent.trim().split(/\s+/).filter(Boolean).length;
       return {
         id: j.id || '',
-        date: j.date || '',
+        date: csvDay(j.date),
         title: j.title || '',
         mood: j.mood || '',
         tags: Array.isArray(j.tags) ? j.tags.join('; ') : '',
@@ -667,18 +861,35 @@ window.Backup = (function() {
     zip.file('Journal.csv', generateCSV(journalHeaders, journalRows));
 
     // 5. Calendar
-    const events = (window.Storage && window.Storage.getData('mj_events')) || [];
+    const events = (window.MJStorage && window.MJStorage.getData('mj_events')) || [];
     const eventHeaders = ['id', 'title', 'date', 'type', 'color', 'notes', 'createdAt'];
     const eventRows = events.map(e => ({
       id: e.id || '',
       title: e.title || '',
-      date: e.date || '',
+      date: csvDay(e.date),
       type: e.type || 'event',
       color: e.color || '',
       notes: e.notes || '',
       createdAt: e.createdAt || ''
     }));
     zip.file('Calendar_Events.csv', generateCSV(eventHeaders, eventRows));
+
+    // 6. Brain Dump notes
+    const noteHeaders = ['id', 'title', 'folder', 'pinned', 'archived', 'tags', 'createdAt', 'content'];
+    const noteRows = exportableNotes()
+      .map(b => ({
+        id: b.id,
+        title: b.title,
+        folder: b.folder,
+        pinned: Boolean(b.pinned),
+        archived: Boolean(b.archived),
+        tags: Array.isArray(b.tags) ? b.tags.join('; ') : '',
+        createdAt: b.createdAt,
+        content: (b.type === 'checklist' && Array.isArray(b.items))
+          ? b.items.map(it => `- [${it.completed ? 'x' : ' '}] ${it.text || ''}`).join('\n')
+          : htmlToMarkdown(b.text || '')
+      }));
+    zip.file('Notes.csv', generateCSV(noteHeaders, noteRows));
 
     // Readme
     zip.file('README.txt', 'My Journey - Spreadsheet Exports (CSV)\r\nExported on ' + new Date().toLocaleString() + '\r\nAll files are standard UTF-8 CSV with BOM for spreadsheet software compatibility.');
@@ -687,18 +898,31 @@ window.Backup = (function() {
     downloadBlob(content, `my-journey-spreadsheets-${getTodayDateStr()}.zip`);
 
     if (window.App && window.App.showToast) {
-      window.App.showToast('Spreadsheets archive downloaded', 'success');
+      window.App.showToast(t('backup.spreadsheets_downloaded', 'Spreadsheets archive downloaded'), 'success');
     }
   }
 
   // ----------------------------------------------------
   // Markdown Exporters
   // ----------------------------------------------------
+  function exportableNotes() {
+    const notes = (window.MJStorage && window.MJStorage.getData('mj_braindump')) || [];
+    return notes.filter(b => b && !b.binnedAt && !b.deletedAt && !b.trashedAt && !b.deleted && !b.trashed);
+  }
+
+  function markdownFilename(folder, baseName) {
+    let filename = `${baseName}.md`;
+    for (let suffix = 2; folder.file(filename); suffix++) {
+      filename = `${baseName}_${suffix}.md`;
+    }
+    return filename;
+  }
+
   function exportUnifiedMarkdown() {
-    const thoughts = (window.Storage && window.Storage.getData('mj_braindump')) || [];
-    const journals = (window.Storage && window.Storage.getData('mj_journal')) || [];
-    const goals = (window.Storage && window.Storage.getData('mj_goals')) || [];
-    const tasks = (window.Storage && window.Storage.getData('mj_tasks')) || [];
+    const thoughts = exportableNotes();
+    const journals = (window.MJStorage && window.MJStorage.getData('mj_journal')) || [];
+    const goals = (window.MJStorage && window.MJStorage.getData('mj_goals')) || [];
+    const tasks = (window.MJStorage && window.MJStorage.getData('mj_tasks')) || [];
 
     const dateStr = getTodayDateStr();
     let md = `# My Journey Workspace Export\n\n`;
@@ -724,7 +948,12 @@ window.Backup = (function() {
 
         md += `### ${title}\n`;
         if (meta) md += `*${meta}*\n\n`;
-        md += `${htmlToMarkdown(item.text || '')}\n\n`;
+        if (item.type === 'checklist' && Array.isArray(item.items)) {
+          const taskLines = item.items.map(it => `- [${it.completed ? 'x' : ' '}] ${it.text || ''}`).join('\n');
+          md += `${taskLines}\n\n`;
+        } else {
+          md += `${htmlToMarkdown(item.text || '')}\n\n`;
+        }
         md += `---\n\n`;
       });
     }
@@ -736,12 +965,12 @@ window.Backup = (function() {
     } else {
       journals.forEach(entry => {
         const title = entry.title ? entry.title.trim() : 'Journal Entry';
-        const date = entry.date || (entry.createdAt ? new Date(entry.createdAt).toLocaleDateString() : '');
+        const date = entry.date || '';
         const mood = entry.mood ? `Mood: ${entry.mood}` : '';
         const tags = (entry.tags && entry.tags.length > 0) ? `Tags: ${entry.tags.map(t => '#' + t).join(' ')}` : '';
         const meta = [date, mood, tags].filter(Boolean).join(' | ');
 
-        md += `### ${date} - ${title}\n`;
+        md += `### ${date ? date + ' - ' : ''}${title}\n`;
         if (meta) md += `*${meta}*\n\n`;
         const content = (entry.content || '').replace(/\\n/g, '\n');
         md += `${content}\n\n`;
@@ -790,14 +1019,14 @@ window.Backup = (function() {
 
     localStorage.setItem('mj_last_export', new Date().toISOString());
     if (window.App && window.App.showToast) {
-      window.App.showToast('Markdown document exported successfully', 'success');
+      window.App.showToast(t('backup.md_exported', 'Markdown document exported successfully'), 'success');
     }
   }
 
   async function exportMarkdownVaultZip() {
     if (!window.JSZip) {
       if (window.App && window.App.showToast) {
-        window.App.showToast('ZIP library not loaded yet', 'error');
+        window.App.showToast(t('backup.zip_not_loaded', 'ZIP library not loaded yet'), 'error');
       }
       return;
     }
@@ -806,11 +1035,11 @@ window.Backup = (function() {
 
     // Notes Folder
     const notesFolder = zip.folder('Notes');
-    const thoughts = (window.Storage && window.Storage.getData('mj_braindump')) || [];
+    const thoughts = exportableNotes();
     thoughts.forEach((b, idx) => {
       const date = b.createdAt ? b.createdAt.split('T')[0] : getTodayDateStr();
       const safeTitle = sanitizeFilename(b.title, `note_${idx + 1}`);
-      const filename = `${date}_${safeTitle}.md`;
+      const filename = markdownFilename(notesFolder, `${date}_${safeTitle}`);
 
       const tagsList = (b.tags || []).map(t => `  - ${t}`).join('\n');
       const frontmatter = [
@@ -826,17 +1055,21 @@ window.Backup = (function() {
         ''
       ].filter(line => line !== null).join('\n');
 
-      const body = `# ${b.title || 'Thought'}\n\n${htmlToMarkdown(b.text || '')}\n`;
+      const noteContent = (b.type === 'checklist' && Array.isArray(b.items))
+        ? b.items.map(it => `- [${it.completed ? 'x' : ' '}] ${it.text || ''}`).join('\n')
+        : htmlToMarkdown(b.text || '');
+      const body = `# ${b.title || 'Thought'}\n\n${noteContent}\n`;
       notesFolder.file(filename, frontmatter + body);
     });
 
     // Journal Folder
     const journalFolder = zip.folder('Journal');
-    const journals = (window.Storage && window.Storage.getData('mj_journal')) || [];
+    const journals = (window.MJStorage && window.MJStorage.getData('mj_journal')) || [];
     journals.forEach((j, idx) => {
-      const date = j.date || (j.createdAt ? j.createdAt.split('T')[0] : getTodayDateStr());
+      const date = j.date || '';
       const safeTitle = sanitizeFilename(j.title, `entry_${idx + 1}`);
-      const filename = `${date}_${safeTitle}.md`;
+      const baseName = date ? `${date}_${safeTitle}` : safeTitle;
+      const filename = markdownFilename(journalFolder, baseName);
 
       const tagsList = (j.tags || []).map(t => `  - ${t}`).join('\n');
       const cleanContent = (j.content || '').replace(/\\n/g, '\n');
@@ -860,10 +1093,10 @@ window.Backup = (function() {
 
     // Goals Folder
     const goalsFolder = zip.folder('Goals');
-    const goals = (window.Storage && window.Storage.getData('mj_goals')) || [];
+    const goals = (window.MJStorage && window.MJStorage.getData('mj_goals')) || [];
     goals.forEach((g, idx) => {
       const safeTitle = sanitizeFilename(g.title, `goal_${idx + 1}`);
-      const filename = `${safeTitle}.md`;
+      const filename = markdownFilename(goalsFolder, safeTitle);
 
       const milestones = g.milestones || [];
       const completedCount = milestones.filter(m => m.completed).length;
@@ -894,7 +1127,7 @@ window.Backup = (function() {
     });
 
     // Tasks Markdown Checklist
-    const tasks = (window.Storage && window.Storage.getData('mj_tasks')) || [];
+    const tasks = (window.MJStorage && window.MJStorage.getData('mj_tasks')) || [];
     let tasksMd = `# Tasks & Checklists\n\n`;
     tasksMd += `*Generated on ${new Date().toLocaleDateString()}*\n\n`;
 
@@ -935,12 +1168,12 @@ window.Backup = (function() {
 
     localStorage.setItem('mj_last_export', new Date().toISOString());
     if (window.App && window.App.showToast) {
-      window.App.showToast('Obsidian/Logseq Markdown vault downloaded', 'success');
+      window.App.showToast(t('backup.obsidian_downloaded', 'Obsidian/Logseq Markdown vault downloaded'), 'success');
     }
   }
 
   function exportSingleNoteMarkdown(id) {
-    const item = window.Storage && window.Storage.getItem('mj_braindump', id);
+    const item = window.MJStorage && window.MJStorage.getItem('mj_braindump', id);
     if (!item) return;
 
     const date = item.createdAt ? item.createdAt.split('T')[0] : getTodayDateStr();
@@ -958,20 +1191,23 @@ window.Backup = (function() {
       ''
     ].filter(Boolean).join('\n');
 
-    const body = `# ${item.title || 'Note'}\n\n${htmlToMarkdown(item.text || '')}\n`;
+    const noteContent = (item.type === 'checklist' && Array.isArray(item.items))
+      ? item.items.map(it => `- [${it.completed ? 'x' : ' '}] ${it.text || ''}`).join('\n')
+      : htmlToMarkdown(item.text || '');
+    const body = `# ${item.title || 'Note'}\n\n${noteContent}\n`;
     const blob = new Blob([frontmatter + body], { type: 'text/markdown;charset=utf-8' });
     downloadBlob(blob, `${date}_${safeTitle}.md`);
 
     if (window.App && window.App.showToast) {
-      window.App.showToast('Note exported as Markdown', 'success');
+      window.App.showToast(t('backup.note_exported_md', 'Note exported as Markdown'), 'success');
     }
   }
 
   function exportSingleJournalMarkdown(id) {
-    const item = window.Storage && window.Storage.getItem('mj_journal', id);
+    const item = window.MJStorage && window.MJStorage.getItem('mj_journal', id);
     if (!item) return;
 
-    const date = item.date || (item.createdAt ? item.createdAt.split('T')[0] : getTodayDateStr());
+    const date = item.date || '';
     const safeTitle = sanitizeFilename(item.title, 'journal_entry');
     const tagsList = (item.tags || []).map(t => `  - ${t}`).join('\n');
     const cleanContent = (item.content || '').replace(/\\n/g, '\n');
@@ -991,35 +1227,49 @@ window.Backup = (function() {
 
     const body = `# ${item.title || 'Journal Entry'}\n\n${cleanContent}\n`;
     const blob = new Blob([frontmatter + body], { type: 'text/markdown;charset=utf-8' });
-    downloadBlob(blob, `${date}_${safeTitle}.md`);
+    downloadBlob(blob, `${date ? date + '_' : ''}${safeTitle}.md`);
 
     if (window.App && window.App.showToast) {
-      window.App.showToast('Journal entry exported as Markdown', 'success');
+      window.App.showToast(t('backup.journal_exported_md', 'Journal entry exported as Markdown'), 'success');
     }
   }
 
   // ----------------------------------------------------
   // Inspection & Smart Restore Flow
   // ----------------------------------------------------
-  function createSafetySnapshot() {
+  function createSafetySnapshot(committed = false) {
     try {
+      // A snapshot taken from an unreadable store would record empty collections,
+      // and undoing a restore would then wipe the workspace it was meant to save.
+      if (!window.MJStorage || typeof window.MJStorage.getData !== 'function') return false;
       const snapshot = {
         timestamp: new Date().toISOString(),
         keys: {}
       };
-      KEYS.forEach(key => {
-        snapshot.keys[key] = (window.Storage && window.Storage.getData(key)) || [];
-      });
-      SETTINGS_KEYS.forEach(sKey => {
-        snapshot.keys[sKey] = localStorage.getItem(sKey);
+      for (const key of KEYS.concat([BIN_KEY])) {
+        const value = window.MJStorage.getData(key);
+        if (!Array.isArray(value)) return false;
+        snapshot.keys[key] = value;
+      }
+      const safeSettings = collectAllowedSettings();
+      Object.keys(safeSettings).forEach(sKey => {
+        snapshot.keys[sKey] = safeSettings[sKey];
       });
       try {
         localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(snapshot));
       } catch (err) {
-        // Ignore localStorage quota limit, IndexedDB snapshot will store it below
+        // Undo Last Restore reads only this copy. A failed write must not leave the
+        // previous restore's snapshot behind: that would revert the workspace to an
+        // older state while the banner still calls it the last restore. The
+        // IndexedDB snapshot below is kept for the record, but no undo is offered.
+        try {
+          localStorage.removeItem(SNAPSHOT_KEY);
+        } catch (removeErr) {
+          // Nothing more can be done here.
+        }
       }
-      if (window.Storage && window.Storage.saveSnapshot) {
-        window.Storage.saveSnapshot('Pre-restore safety snapshot').catch(() => {});
+      if (!committed && window.MJStorage && window.MJStorage.saveSnapshot) {
+        window.MJStorage.saveSnapshot('Pre-restore safety snapshot').catch(() => {});
       }
       return true;
     } catch (e) {
@@ -1038,33 +1288,87 @@ window.Backup = (function() {
     }
   }
 
+  function restoreUniqueId() {
+    if (window.MJStorage && typeof window.MJStorage.generateId === 'function') {
+      return window.MJStorage.generateId();
+    }
+    return 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+  }
+
+  function stampRestoredItems(items, nowIso) {
+    if (!Array.isArray(items)) return [];
+    const stamp = nowIso || new Date().toISOString();
+    // Two restored records cannot share an id: every later lookup returns the first
+    // one and deleting either removes both. A duplicate gets a fresh id so both
+    // survive, which is the only way to keep everything the backup carried.
+    const seen = new Set();
+    return items.map(item => {
+      if (!item || typeof item !== 'object') return item;
+      const next = { ...item, updatedAt: stamp };
+      if (next.id) {
+        if (seen.has(next.id)) next.id = restoreUniqueId();
+        seen.add(next.id);
+      }
+      return next;
+    });
+  }
+
   function restoreSafetySnapshot() {
     const snapshot = getSafetySnapshot();
     if (!snapshot || !snapshot.keys) return false;
+    if (window.Journal && window.Journal.discardDraft) window.Journal.discardDraft();
+    if (window.Calendar && window.Calendar.discardEventDraft) window.Calendar.discardEventDraft();
+    if (window.Progress && window.Progress.discardHabitDraft) window.Progress.discardHabitDraft();
+    if (window.Tasks && window.Tasks.discardTaskEdit) window.Tasks.discardTaskEdit();
+    if (window.Goals && window.Goals.discardGoalEdit) window.Goals.discardGoalEdit();
+    if (window.QuickCapture && window.QuickCapture.discardSheetDrafts) window.QuickCapture.discardSheetDrafts();
 
     try {
+      const nowIso = new Date().toISOString();
       KEYS.forEach(key => {
         if (snapshot.keys[key] !== undefined) {
-          localStorage.setItem(key, JSON.stringify(snapshot.keys[key]));
-          if (window.Auth && window.Auth.getUser()) {
-            window.Auth.syncSetData(key, snapshot.keys[key]);
+          const list = Array.isArray(snapshot.keys[key]) ? stampRestoredItems(snapshot.keys[key], nowIso) : [];
+          if (window.MJStorage && typeof window.MJStorage.setData === 'function') {
+            window.MJStorage.setData(key, list);
           }
         }
       });
-      SETTINGS_KEYS.forEach(sKey => {
-        if (snapshot.keys[sKey] !== undefined && snapshot.keys[sKey] !== null) {
-          localStorage.setItem(sKey, snapshot.keys[sKey]);
-        }
-      });
-
-      // Clear snapshot once restored
-      localStorage.removeItem(SNAPSHOT_KEY);
-
-      if (window.App && window.App.showToast) {
-        window.App.showToast('Workspace reverted to snapshot state', 'success');
+      if (snapshot.keys[BIN_KEY] !== undefined) {
+        const binList = Array.isArray(snapshot.keys[BIN_KEY]) ? sanitizeBinList(snapshot.keys[BIN_KEY]) : [];
+        writeLocalBin(binList);
       }
+      applyAllowedSettings(snapshot.keys, snapshot.keys);
 
-      refreshActiveSection();
+      const finish = () => {
+        // Clear snapshot once restored
+        localStorage.removeItem(SNAPSHOT_KEY);
+        if (window.App && window.App.showToast) {
+          window.App.showToast(t('backup.snapshot_reverted', 'Workspace reverted to snapshot state'), 'success');
+        }
+        refreshActiveSection();
+      };
+      const keepSnapshotAndReport = () => {
+        // The snapshot is the only way back, so it is kept until the restore has
+        // actually landed. A refused write means it did not.
+        if (window.App && window.App.showToast) {
+          window.App.showToast(t('storage.write_failed_banner'), 'error');
+        }
+        refreshActiveSection();
+      };
+
+      const state = window.MJStorage && typeof window.MJStorage.writeState === 'function'
+        ? window.MJStorage.writeState() : null;
+      if (state && state.failing) {
+        keepSnapshotAndReport();
+        return false;
+      }
+      const pending = window.MJStorage && typeof window.MJStorage.pendingWrite === 'function'
+        ? window.MJStorage.pendingWrite() : null;
+      if (pending && typeof pending.then === 'function') {
+        pending.then(ok => { if (ok) finish(); else keepSnapshotAndReport(); });
+        return true;
+      }
+      finish();
       return true;
     } catch (e) {
       console.error('Error restoring safety snapshot:', e);
@@ -1082,6 +1386,9 @@ window.Backup = (function() {
 
         // Check for My Journey Encrypted Backup Envelope
         if (parsed && (parsed.format === 'my-journey-encrypted-backup' || (parsed.ciphertext && parsed.kdf && parsed.cipher))) {
+          if (parsed.version !== 1) {
+            return { valid: false, error: t('backup.invalid_file_format', 'Invalid file format') };
+          }
           return {
             valid: true,
             type: 'encrypted',
@@ -1093,15 +1400,20 @@ window.Backup = (function() {
           };
         }
 
+        if (!window.MJStorage.supportsBackupVersion(parsed)) {
+          return { valid: false, error: t('backup.invalid_file_format', 'Invalid file format') };
+        }
         const data = parsed.data || parsed;
         const counts = {
           braindump: Array.isArray(data.mj_braindump) ? data.mj_braindump.length : 0,
+          bin: Array.isArray(data.mj_braindump_bin) ? data.mj_braindump_bin.length : 0,
           journal: Array.isArray(data.mj_journal) ? data.mj_journal.length : 0,
           tasks: Array.isArray(data.mj_tasks) ? data.mj_tasks.length : 0,
           goals: Array.isArray(data.mj_goals) ? data.mj_goals.length : 0,
           habits: Array.isArray(data.mj_habits) ? data.mj_habits.length : 0,
           events: Array.isArray(data.mj_events) ? data.mj_events.length : 0,
-          folders: Array.isArray(data.mj_folders) ? data.mj_folders.length : 0
+          folders: Array.isArray(data.mj_folders) ? data.mj_folders.length : 0,
+          courses: Array.isArray(data.mj_courses) ? data.mj_courses.length : 0
         };
 
         const totalItems = Object.values(counts).reduce((acc, n) => acc + n, 0);
@@ -1167,87 +1479,204 @@ window.Backup = (function() {
     return { valid: false, error: 'Unsupported file format. Please upload a .json, .md, .txt, or .csv file.' };
   }
 
-  function restoreFromJSON(parsedObj, mode = 'merge', saveSnapshot = true) {
-    if (saveSnapshot) {
-      createSafetySnapshot();
-    }
-
+  function planRestore(parsedObj, mode) {
     const sourceData = parsedObj.data || parsedObj;
-    const settings = parsedObj.settings || {};
+    const changes = {};
+    const removed = {};
+    const nowIso = new Date().toISOString();
     let totalRestored = 0;
 
     KEYS.forEach(key => {
-      const incomingList = sourceData[key];
-      if (!Array.isArray(incomingList)) return;
+      const incomingList = readIncomingList(parsedObj, sourceData, key);
 
       if (mode === 'overwrite') {
-        localStorage.setItem(key, JSON.stringify(incomingList));
-        totalRestored += incomingList.length;
-        if (window.Auth && window.Auth.getUser()) {
-          window.Auth.syncSetData(key, incomingList);
-        }
+        const listToSet = stampRestoredItems(incomingList || [], nowIso);
+        changes[key] = listToSet;
+        totalRestored += listToSet.length;
+        // An overwrite also removes whatever the backup does not contain. Those
+        // removals have to be recorded, or the next sync merge takes the cloud's
+        // copy back into the workspace and the notes the user removed return.
+        const incomingIds = new Set(listToSet.map(item => item && item.id).filter(Boolean));
+        const currentList = (window.MJStorage && typeof window.MJStorage.getData === 'function')
+          ? (window.MJStorage.getData(key) || [])
+          : [];
+        const goneHere = currentList
+          .map(item => item && item.id)
+          .filter(id => id && !incomingIds.has(id));
+        if (goneHere.length) removed[key] = goneHere;
       } else {
         // Safe non-destructive merge
-        const existingList = (window.Storage && window.Storage.getData(key)) || [];
+        if (!incomingList) return;
+        const existingList = ((window.MJStorage && window.MJStorage.getData(key)) || []).slice();
         const existingMap = new Map();
         existingList.forEach((item, idx) => {
           if (item && item.id) existingMap.set(item.id, idx);
         });
 
+        let applied = 0;
         incomingList.forEach(incomingItem => {
           if (!incomingItem || !incomingItem.id) return;
           if (existingMap.has(incomingItem.id)) {
             const existingIdx = existingMap.get(incomingItem.id);
             const existingItem = existingList[existingIdx];
-            // Compare timestamps: update if incoming has equal or newer timestamp
+            // Compare timestamps before stamping so stale backup rows do not overwrite newer local edits
             const inTime = incomingItem.updatedAt || incomingItem.createdAt || 0;
             const exTime = existingItem.updatedAt || existingItem.createdAt || 0;
             if (inTime >= exTime) {
-              existingList[existingIdx] = incomingItem;
+              existingList[existingIdx] = { ...incomingItem, updatedAt: nowIso };
+              applied++;
             }
           } else {
-            existingList.push(incomingItem);
+            existingList.push({ ...incomingItem, updatedAt: nowIso });
+            applied++;
           }
         });
 
-        localStorage.setItem(key, JSON.stringify(existingList));
-        totalRestored += incomingList.length;
-        if (window.Auth && window.Auth.getUser()) {
-          window.Auth.syncSetData(key, existingList);
+        changes[key] = existingList;
+        // Count what the merge actually applied, not every row the file carried.
+        totalRestored += applied;
+      }
+    });
+
+    const incomingBin = readIncomingList(parsedObj, sourceData, BIN_KEY);
+    if (mode === 'overwrite') {
+      const binToSet = sanitizeBinList(incomingBin || [], changes.mj_braindump);
+      changes[BIN_KEY] = binToSet;
+      totalRestored += binToSet.length;
+    } else {
+      const existingBin = ((window.MJStorage && window.MJStorage.getData(BIN_KEY)) || []).slice();
+      if (incomingBin) {
+        const mergedMap = new Map();
+        existingBin.forEach((item, idx) => {
+          if (item && item.id != null) mergedMap.set(String(item.id), idx);
+        });
+        let binApplied = 0;
+        incomingBin.forEach(incomingItem => {
+          if (!incomingItem || typeof incomingItem !== 'object' || incomingItem.id == null) return;
+          const idStr = String(incomingItem.id);
+          if (mergedMap.has(idStr)) {
+            const existingIdx = mergedMap.get(idStr);
+            const existingItem = existingBin[existingIdx];
+            const inTime = incomingItem.binnedAt || incomingItem.updatedAt || incomingItem.createdAt || 0;
+            const exTime = existingItem.binnedAt || existingItem.updatedAt || existingItem.createdAt || 0;
+            if (inTime >= exTime) {
+              existingBin[existingIdx] = { ...incomingItem };
+              binApplied++;
+            }
+          } else {
+            existingBin.push({ ...incomingItem });
+            binApplied++;
+          }
+        });
+        changes[BIN_KEY] = sanitizeBinList(existingBin, changes.mj_braindump);
+        totalRestored += binApplied;
+      } else {
+        const prunedBin = sanitizeBinList(existingBin, changes.mj_braindump);
+        if (prunedBin.length !== existingBin.length) {
+          changes[BIN_KEY] = prunedBin;
         }
       }
-    });
+    }
 
-    // Restore settings if present
-    SETTINGS_KEYS.forEach(sKey => {
-      const incomingVal = settings[sKey] || parsedObj[sKey];
-      if (incomingVal !== undefined && incomingVal !== null) {
-        localStorage.setItem(sKey, typeof incomingVal === 'object' ? JSON.stringify(incomingVal) : String(incomingVal));
+    return { changes, totalRestored, removed };
+  }
+
+  // Tells storage and the cloud that an overwrite removed these items: a tombstone
+  // so a later merge will not restore them, and the same delete a user removal uses.
+  function forgetRemovedItems(removed) {
+    if (!removed || typeof removed !== 'object') return;
+    Object.keys(removed).forEach(key => {
+      (removed[key] || []).forEach(id => {
+        if (window.MJStorage && typeof window.MJStorage.recordTombstone === 'function') {
+          window.MJStorage.recordTombstone(key, id);
+        }
+        const signedIn = window.Auth && typeof window.Auth.getUser === 'function' && window.Auth.getUser();
+        if (signedIn && typeof window.Auth.syncDelete === 'function') {
+          window.Auth.syncDelete(key, id);
+        }
+      });
+    });
+  }
+
+  function restoreFromJSON(parsedObj, mode = 'merge', saveSnapshot = true, refreshSection = null, committed = null) {
+    if (!window.MJStorage.supportsBackupVersion(parsedObj)) return false;
+    try { localStorage.setItem('starterSeeded', 'true'); } catch (e) {}
+    if (saveSnapshot) {
+      // A snapshot is the only undo an overwrite has, so no snapshot means no
+      // overwrite. A merge adds to what is there and never needs one, so it goes
+      // ahead without a recovery point rather than blocking the user.
+      const snapshotOk = createSafetySnapshot(!!committed);
+      if (!snapshotOk && mode === 'overwrite') {
+        if (window.App && window.App.showToast) {
+          window.App.showToast(t('backup.snapshot_failed', 'Could not save a safety copy of your workspace, so nothing was restored. Try again.'), 'error');
+        }
+        return false;
       }
-    });
+    }
 
-    localStorage.setItem('mj_last_restore', new Date().toISOString());
+    if (mode === 'overwrite' && window.Journal && window.Journal.discardDraft) window.Journal.discardDraft();
+    if (mode === 'overwrite' && window.Calendar && window.Calendar.discardEventDraft) window.Calendar.discardEventDraft();
+    if (mode === 'overwrite' && window.Progress && window.Progress.discardHabitDraft) window.Progress.discardHabitDraft();
+    if (mode === 'overwrite' && window.Tasks && window.Tasks.discardTaskEdit) window.Tasks.discardTaskEdit();
+    if (mode === 'overwrite' && window.Goals && window.Goals.discardGoalEdit) window.Goals.discardGoalEdit();
+    if (mode === 'overwrite' && window.QuickCapture && window.QuickCapture.discardSheetDrafts) window.QuickCapture.discardSheetDrafts();
+    const plan = committed || planRestore(parsedObj, mode);
+    const { changes, totalRestored } = plan;
+    for (const key of Object.keys(changes)) {
+      if (key === BIN_KEY && !committed) writeLocalBin(changes[key]);
+      else window.MJStorage.setData(key, changes[key], !!committed);
+    }
+    if (mode === 'overwrite') forgetRemovedItems(plan.removed);
+    const settings = parsedObj.settings || {};
+    // The collections are committed by now. A settings or timestamp write that
+    // throws here must not swallow the outcome: the restore did happen, and the
+    // caller has to be able to say so instead of leaving the user with nothing.
+    try {
+      // Restore only allowlisted safe settings (silently ignore secrets/denied keys)
+      applyAllowedSettings(settings, parsedObj);
+    } catch (err) {
+      console.warn('Restore applied the collections but not the saved settings:', err && err.message ? err.message : err);
+    }
+
+    try {
+      localStorage.setItem('mj_last_restore', new Date().toISOString());
+    } catch (err) {
+      console.warn('Could not record the restore time');
+    }
 
     if (window.Settings && window.Settings.loadSettings) {
       window.Settings.loadSettings();
       window.Settings.applySettings();
     }
 
-    refreshActiveSection();
+    // Backups written before the course model carry folders only. Converting them
+    // here keeps a restored workspace on one model instead of half-migrated.
+    if (window.Courses && typeof window.Courses.migrateFromFolders === 'function') {
+      try {
+        const restoredFolders = window.MJStorage.getData('mj_folders') || [];
+        window.Courses.migrateFromFolders(restoredFolders);
+      } catch (err) {
+        console.warn('Course migration after restore failed:', err && err.message ? err.message : err);
+      }
+    }
+
+    refreshActiveSection(refreshSection);
 
     return { success: true, count: totalRestored, mode };
   }
 
   function importMarkdown(inspected, target = 'braindump') {
     if (!inspected || !inspected.body) return false;
+    let announce = null;
 
     if (target === 'journal') {
-      const date = inspected.frontmatter.date || getTodayDateStr();
+      const importedDate = inspected.frontmatter.date;
+      const date = importedDate === '' ? '' : importedDate || getTodayDateStr();
       const title = inspected.title || 'Imported Entry';
       const mood = inspected.frontmatter.mood || 'okay';
       const tags = Array.isArray(inspected.frontmatter.tags) ? inspected.frontmatter.tags : [];
 
-      window.Storage.addItem('mj_journal', {
+      window.MJStorage.addItem('mj_journal', {
         title,
         date,
         content: inspected.body,
@@ -1255,11 +1684,13 @@ window.Backup = (function() {
         tags
       });
 
-      if (window.App && window.App.showToast) {
-        window.App.showToast(`Imported journal entry: ${title}`, 'success');
-      }
+      announce = () => {
+        if (window.App && window.App.showToast) {
+          window.App.showToast(t('backup.imported_journal', 'Imported journal entry: {title}', { title: title }), 'success');
+        }
+      };
     } else {
-      const title = inspected.title || 'Imported Note';
+      const title = inspected.title || t('backup.imported_note_default', 'Imported Note');
       const folder = inspected.frontmatter.folder || '';
       const tags = Array.isArray(inspected.frontmatter.tags) ? inspected.frontmatter.tags : [];
       const pinned = Boolean(inspected.frontmatter.pinned);
@@ -1271,7 +1702,7 @@ window.Backup = (function() {
         text = text.replace(headingRegex, '');
       }
 
-      window.Storage.addItem('mj_braindump', {
+      window.MJStorage.addItem('mj_braindump', {
         title,
         text,
         folder,
@@ -1281,13 +1712,74 @@ window.Backup = (function() {
         tags
       });
 
-      if (window.App && window.App.showToast) {
-        window.App.showToast(`Imported note: ${title}`, 'success');
-      }
+      announce = () => {
+        if (window.App && window.App.showToast) {
+          window.App.showToast(t('backup.imported_note', 'Imported note: {title}', { title: title }), 'success');
+        }
+      };
     }
 
-    refreshActiveSection();
+    const finish = () => {
+      if (announce) announce();
+      refreshActiveSection(target === 'journal' ? 'journal' : null);
+    };
+
+    // addItem returns before the write commits and a refused write is rolled back, so
+    // the import must not be announced until the storage layer has the row.
+    const pending = window.MJStorage && typeof window.MJStorage.pendingWrite === 'function'
+      ? window.MJStorage.pendingWrite()
+      : null;
+    if (pending && typeof pending.then === 'function') {
+      pending.then((ok) => {
+        if (ok === false) {
+          if (window.App && window.App.showToast) {
+            window.App.showToast(t('backup.import_failed', 'Failed to import data'), 'error');
+          }
+          return;
+        }
+        finish();
+      }, () => {});
+      return true;
+    }
+
+    finish();
     return true;
+  }
+
+  /**
+   * A due date the app cannot read is worse than no due date: the calendar skips a
+   * value it cannot parse, and the task list compares the raw string against today,
+   * so "12/31/2027" sorted before "2026-..." and the task was overdue a year early.
+   * Imported dates are normalised to the app's own YYYY-MM-DD form, and a value
+   * that cannot be read is dropped instead of being stored as a false due date.
+   */
+  function isValidCivilDate(year, month, day) {
+    if (!(year >= 1000 && year <= 9999) || !(month >= 1 && month <= 12) || !(day >= 1 && day <= 31)) return false;
+    const check = new Date(year, month - 1, day);
+    return check.getFullYear() === year && check.getMonth() === month - 1 && check.getDate() === day;
+  }
+
+  function normalizeImportedDate(value) {
+    const raw = String(value == null ? '' : value).trim();
+    if (!raw) return '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+      return isValidCivilDate(Number(raw.slice(0, 4)), Number(raw.slice(5, 7)), Number(raw.slice(8, 10))) ? raw : '';
+    }
+    const parts = /^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/.exec(raw);
+    if (parts) {
+      const month = Number(parts[1]);
+      const day = Number(parts[2]);
+      const year = Number(parts[3]);
+      if (isValidCivilDate(year, month, day)) {
+        return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      }
+    }
+    const parsed = Date.parse(raw);
+    if (!isNaN(parsed)) {
+      const d = new Date(parsed);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+    return '';
   }
 
   function importTasksFromCSV(csvText) {
@@ -1298,7 +1790,7 @@ window.Backup = (function() {
     const titleIdx = headers.indexOf('title');
     if (titleIdx === -1) {
       if (window.App && window.App.showToast) {
-        window.App.showToast('CSV must include a "title" column for tasks', 'error');
+        window.App.showToast(t('backup.csv_title_required', 'CSV must include a "title" column for tasks'), 'error');
       }
       return 0;
     }
@@ -1322,10 +1814,10 @@ window.Backup = (function() {
       let priority = priorityIdx !== -1 ? (row[priorityIdx] || 'medium').trim().toLowerCase() : 'medium';
       if (!['low', 'medium', 'high'].includes(priority)) priority = 'medium';
 
-      const dueDate = dueIdx !== -1 ? (row[dueIdx] || '').trim() : '';
+      const dueDate = normalizeImportedDate(dueIdx !== -1 ? row[dueIdx] : '');
       const category = catIdx !== -1 ? (row[catIdx] || '').trim() : '';
 
-      window.Storage.addItem('mj_tasks', {
+      const created = window.MJStorage.addItem('mj_tasks', {
         title,
         description,
         status,
@@ -1334,22 +1826,48 @@ window.Backup = (function() {
         category,
         tags: []
       });
-      count++;
+      // Only a stored row is imported; a refused write is not counted.
+      if (created && created.id) count++;
     }
 
-    if (window.App && window.App.showToast) {
-      window.App.showToast(`Successfully imported ${count} tasks from CSV`, 'success');
+    const announceImported = () => {
+      if (window.App && window.App.showToast) {
+        window.App.showToast(t('backup.tasks_imported_csv', 'Successfully imported {count} tasks from CSV', { count: count }), 'success');
+      }
+      refreshActiveSection();
+    };
+
+    // addItem hands back an id before the write commits, and a refused write is rolled
+    // back by the storage layer. Counting rows that are still in flight lets the import
+    // claim twenty tasks the user is about to watch disappear.
+    const pending = window.MJStorage && typeof window.MJStorage.pendingWrite === 'function'
+      ? window.MJStorage.pendingWrite()
+      : null;
+    if (pending && typeof pending.then === 'function') {
+      pending.then((ok) => {
+        if (ok === false) {
+          if (window.App && window.App.showToast) {
+            window.App.showToast(t('backup.import_failed', 'Failed to import data'), 'error');
+          }
+          return;
+        }
+        announceImported();
+      }, () => {});
+      return count;
     }
 
-    refreshActiveSection();
+    announceImported();
     return count;
   }
 
-  function refreshActiveSection() {
+  function refreshActiveSection(refreshSection) {
     const activeSection = document.querySelector('.section.active');
-    if (activeSection) {
+    if (activeSection && window.App) {
       const id = activeSection.id.replace('section-', '');
-      if (window.App && window.App.navigate) {
+      if (id === refreshSection && typeof window.App.refreshActive === 'function') {
+        // Same-section navigation is a no-op; refreshActive also leaves Journal editors intact.
+        window.App.refreshActive();
+      } else if (window.App.navigate) {
         window.App.navigate(id);
       }
     }
@@ -1364,10 +1882,20 @@ window.Backup = (function() {
   // ----------------------------------------------------
   let pendingInspectedFile = null;
 
+  function discardRestoreInspection() {
+    pendingInspectedFile = null;
+  }
+
   function openRestoreModal(inspected) {
-    pendingInspectedFile = inspected;
     const modal = document.getElementById('modal-restore-inspect');
     if (!modal) return;
+    pendingInspectedFile = inspected;
+
+    // Restore choices apply to this file only, including after dismissal.
+    const mergeOption = modal.querySelector('input[name="restore-mode"][value="merge"]');
+    const snapshotOption = modal.querySelector('#restore-create-snapshot');
+    if (mergeOption) mergeOption.checked = true;
+    if (snapshotOption) snapshotOption.checked = true;
 
     // Populate counts and metadata
     const counts = inspected.counts || {};
@@ -1376,27 +1904,27 @@ window.Backup = (function() {
       countContainer.innerHTML = `
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 0.6rem; margin-bottom: 1rem;">
           <div style="background: var(--bg-tertiary); padding: 0.75rem; border-radius: var(--radius-sm); border: 1px solid var(--border);">
-            <div style="font-size: 0.75rem; color: var(--text-secondary);">Notes</div>
+            <div style="font-size: 0.75rem; color: var(--text-secondary);">${t('backup.notes_count_label', 'Notes')}</div>
             <div style="font-size: 1.25rem; font-weight: 700; color: var(--text-primary);">${counts.braindump || 0}</div>
           </div>
           <div style="background: var(--bg-tertiary); padding: 0.75rem; border-radius: var(--radius-sm); border: 1px solid var(--border);">
-            <div style="font-size: 0.75rem; color: var(--text-secondary);">Journal Entries</div>
+            <div style="font-size: 0.75rem; color: var(--text-secondary);">${t('backup.journal_count_label', 'Journal Entries')}</div>
             <div style="font-size: 1.25rem; font-weight: 700; color: var(--text-primary);">${counts.journal || 0}</div>
           </div>
           <div style="background: var(--bg-tertiary); padding: 0.75rem; border-radius: var(--radius-sm); border: 1px solid var(--border);">
-            <div style="font-size: 0.75rem; color: var(--text-secondary);">Tasks</div>
+            <div style="font-size: 0.75rem; color: var(--text-secondary);">${t('backup.tasks_count_label', 'Tasks')}</div>
             <div style="font-size: 1.25rem; font-weight: 700; color: var(--text-primary);">${counts.tasks || 0}</div>
           </div>
           <div style="background: var(--bg-tertiary); padding: 0.75rem; border-radius: var(--radius-sm); border: 1px solid var(--border);">
-            <div style="font-size: 0.75rem; color: var(--text-secondary);">Goals</div>
+            <div style="font-size: 0.75rem; color: var(--text-secondary);">${t('backup.goals_count_label', 'Goals')}</div>
             <div style="font-size: 1.25rem; font-weight: 700; color: var(--text-primary);">${counts.goals || 0}</div>
           </div>
           <div style="background: var(--bg-tertiary); padding: 0.75rem; border-radius: var(--radius-sm); border: 1px solid var(--border);">
-            <div style="font-size: 0.75rem; color: var(--text-secondary);">Habits</div>
+            <div style="font-size: 0.75rem; color: var(--text-secondary);">${t('backup.habits_count_label', 'Habits')}</div>
             <div style="font-size: 1.25rem; font-weight: 700; color: var(--text-primary);">${counts.habits || 0}</div>
           </div>
           <div style="background: var(--bg-tertiary); padding: 0.75rem; border-radius: var(--radius-sm); border: 1px solid var(--border);">
-            <div style="font-size: 0.75rem; color: var(--text-secondary);">Events</div>
+            <div style="font-size: 0.75rem; color: var(--text-secondary);">${t('backup.events_count_label', 'Events')}</div>
             <div style="font-size: 1.25rem; font-weight: 700; color: var(--text-primary);">${counts.events || 0}</div>
           </div>
         </div>
@@ -1405,16 +1933,25 @@ window.Backup = (function() {
 
     const metaEl = modal.querySelector('#restore-inspect-meta');
     if (metaEl) {
-      const expDate = inspected.exportedAt ? new Date(inspected.exportedAt).toLocaleString() : 'Not recorded in file';
-      metaEl.textContent = `File: ${inspected.fileName} | Export Date: ${expDate}`;
+      const expDate = inspected.exportedAt ? new Date(inspected.exportedAt).toLocaleString() : t('backup.not_recorded', 'Not recorded in file');
+      metaEl.textContent = t('backup.meta_info', 'File: {fileName} | Export Date: {expDate}', { fileName: inspected.fileName, expDate });
     }
 
-    modal.classList.add('active');
+    if (window.App && typeof window.App.openModal === 'function') {
+      window.App.openModal('modal-restore-inspect');
+    } else {
+      modal.classList.add('active');
+    }
     if (window.lucide) window.lucide.createIcons();
   }
 
+  let pendingMarkdownFile = null;
+
+  function discardMarkdownImport() {
+    pendingMarkdownFile = null;
+  }
+
   function openMarkdownImportModal(inspected) {
-    pendingInspectedFile = inspected;
     const modal = document.getElementById('modal-import-markdown');
     if (!modal) {
       // Fallback: auto-import as default
@@ -1423,28 +1960,58 @@ window.Backup = (function() {
     }
 
     const titleEl = modal.querySelector('#md-import-title');
-    if (titleEl) titleEl.textContent = inspected.title || 'Untitled Document';
+    if (titleEl) titleEl.textContent = inspected.title || t('backup.untitled_document', 'Untitled Document');
 
     const snippetEl = modal.querySelector('#md-import-snippet');
     if (snippetEl) {
       snippetEl.textContent = inspected.body.slice(0, 300) + (inspected.body.length > 300 ? '...' : '');
     }
 
-    modal.classList.add('active');
+    pendingMarkdownFile = inspected;
+    if (window.App && typeof window.App.openModal === 'function') {
+      window.App.openModal('modal-import-markdown');
+    } else {
+      modal.classList.add('active');
+    }
     if (window.lucide) window.lucide.createIcons();
+  }
+
+  function confirmMarkdownImport(target) {
+    const modal = document.getElementById('modal-import-markdown');
+    if (!pendingMarkdownFile || !modal || !modal.classList.contains('active')) return;
+    const inspected = pendingMarkdownFile;
+    discardMarkdownImport();
+    importMarkdown(inspected, target);
+    if (window.App && typeof window.App.closeModal === 'function') {
+      window.App.closeModal('modal-import-markdown');
+    } else {
+      modal.classList.remove('active');
+    }
   }
 
   function handleFileSelected(file) {
     if (!file) return;
 
     const reader = new FileReader();
+    const reportUnreadable = function() {
+      if (window.App && window.App.showToast) {
+        window.App.showToast(t('backup.import_failed', 'Failed to import data'), 'error');
+      }
+    };
+    // A file the browser cannot read used to do nothing at all: the picker cleared and
+    // the user was left guessing whether the import ran.
+    reader.onerror = reportUnreadable;
     reader.onload = function(e) {
-      const content = e.target.result;
+      const content = e && e.target ? e.target.result : null;
+      if (typeof content !== 'string') {
+        reportUnreadable();
+        return;
+      }
       const inspected = inspectFile(content, file.name);
 
       if (!inspected.valid) {
         if (window.App && window.App.showToast) {
-          window.App.showToast(inspected.error || 'Invalid file format', 'error');
+          window.App.showToast(inspected.error || t('backup.invalid_file_format', 'Invalid file format'), 'error');
         }
         return;
       }
@@ -1460,12 +2027,16 @@ window.Backup = (function() {
           importTasksFromCSV(inspected.rawText);
         } else {
           if (window.App && window.App.showToast) {
-            window.App.showToast('CSV file detected. Only Tasks CSV is currently supported for direct import.', 'error');
+            window.App.showToast(t('backup.csv_tasks_only_supported', 'CSV file detected. Only Tasks CSV is currently supported for direct import.'), 'error');
           }
         }
       }
     };
-    reader.readAsText(file);
+    try {
+      reader.readAsText(file);
+    } catch (err) {
+      reportUnreadable();
+    }
   }
 
   let pendingEncryptedEnvelope = null;
@@ -1479,7 +2050,7 @@ window.Backup = (function() {
     if (!modal) return;
 
     const nameEl = document.getElementById('decrypt-file-name');
-    if (nameEl) nameEl.textContent = fileName || 'Encrypted Backup File';
+    if (nameEl) nameEl.textContent = fileName || t('backup.encrypted_file_default', 'Encrypted Backup File');
 
     const hintBanner = document.getElementById('decrypt-hint-banner');
     const hintText = document.getElementById('decrypt-hint-text');
@@ -1544,7 +2115,7 @@ window.Backup = (function() {
       const dateStr = new Date(snapshot.timestamp).toLocaleDateString();
       const textEl = banner.querySelector('#restore-undo-timestamp');
       if (textEl) {
-        textEl.textContent = `A safety snapshot was saved on ${dateStr} at ${timeStr}.`;
+        textEl.textContent = t('backup.snapshot_saved_at', 'A safety snapshot was saved on {date} at {time}.', { date: dateStr, time: timeStr });
       }
       banner.style.display = 'flex';
     } else {
@@ -1552,37 +2123,58 @@ window.Backup = (function() {
     }
   }
 
+  const boundExportButtons = new WeakSet();
+
   function init() {
     updateUndoBannerDisplay();
 
     // Setup modal action buttons
     const confirmRestoreBtn = document.getElementById('btn-confirm-restore');
     if (confirmRestoreBtn) {
-      confirmRestoreBtn.addEventListener('click', () => {
-        if (!pendingInspectedFile || !pendingInspectedFile.parsedData) return;
+      confirmRestoreBtn.addEventListener('click', async () => {
+        const modal = document.getElementById('modal-restore-inspect');
+        const inspected = pendingInspectedFile;
+        if (!inspected || !inspected.parsedData || !modal || !modal.classList.contains('active')) return;
+        discardRestoreInspection();
 
         const modeRadio = document.querySelector('input[name="restore-mode"]:checked');
         const mode = modeRadio ? modeRadio.value : 'merge';
         const snapshotCheck = document.getElementById('restore-create-snapshot');
         const saveSnapshot = snapshotCheck ? snapshotCheck.checked : true;
 
-        const res = restoreFromJSON(pendingInspectedFile.parsedData, mode, saveSnapshot);
-        const modal = document.getElementById('modal-restore-inspect');
-        if (modal) modal.classList.remove('active');
+        const parsed = inspected.parsedData;
+        // A plain JSON merge can update the visible Journal without leaving it.
+        const journalEntries = mode === 'merge' ? readIncomingList(parsed, parsed.data || parsed, 'mj_journal') : null;
+        const refreshSection = journalEntries && journalEntries.some(entry => entry && entry.id) ? 'journal' : null;
+        await window.MJStorage.ready();
+        const plan = planRestore(parsed, mode);
+        try {
+          await window.MJStorage.commitRestore(plan.changes, saveSnapshot);
+        } catch (err) {
+          window.App.closeModal('modal-restore-inspect');
+          window.App.showToast(t('backup.import_failed', 'Failed to import data'), 'error');
+          return;
+        }
+        const res = restoreFromJSON(parsed, mode, saveSnapshot, refreshSection, plan);
+        if (res === false) {
+          // The restore refused (no safety copy, unsupported version). It has
+          // already told the user why; never follow it with a success message.
+          if (window.App && typeof window.App.closeModal === 'function') {
+            window.App.closeModal('modal-restore-inspect');
+          } else {
+            modal.classList.remove('active');
+          }
+          return;
+        }
+        if (window.App && typeof window.App.closeModal === 'function') {
+          window.App.closeModal('modal-restore-inspect');
+        } else {
+          modal.classList.remove('active');
+        }
 
         if (window.App && window.App.showToast) {
-          window.App.showToast(`Restored ${res.count} items successfully (mode: ${mode})`, 'success');
+          window.App.showToast(t('backup.restored_success', 'Restored {count} items successfully (mode: {mode})', { count: res.count, mode: mode }), 'success');
         }
-        pendingInspectedFile = null;
-      });
-    }
-
-    const cancelRestoreBtn = document.getElementById('btn-cancel-restore');
-    if (cancelRestoreBtn) {
-      cancelRestoreBtn.addEventListener('click', () => {
-        const modal = document.getElementById('modal-restore-inspect');
-        if (modal) modal.classList.remove('active');
-        pendingInspectedFile = null;
       });
     }
 
@@ -1611,14 +2203,14 @@ window.Backup = (function() {
         const password = decryptPassInput ? decryptPassInput.value : '';
         if (!password) {
           if (decryptErrBox) {
-            decryptErrBox.textContent = 'Please enter the backup password.';
+            decryptErrBox.textContent = t('backup.enter_password', 'Please enter the backup password.');
             decryptErrBox.style.display = 'block';
           }
           return;
         }
 
         const btnText = document.getElementById('btn-confirm-decrypt-text');
-        if (btnText) btnText.textContent = 'Decrypting...';
+        if (btnText) btnText.textContent = t('backup.decrypting', 'Decrypting...');
         confirmDecryptBtn.disabled = true;
 
         try {
@@ -1638,27 +2230,22 @@ window.Backup = (function() {
             openRestoreModal(inspected);
           } else {
             if (window.App && window.App.showToast) {
-              window.App.showToast('Decrypted data did not contain valid workspace structure.', 'error');
+              window.App.showToast(t('backup.invalid_decrypted_data', 'Decrypted data did not contain valid workspace structure.'), 'error');
             }
           }
         } catch (err) {
           if (decryptErrBox) {
-            decryptErrBox.textContent = 'Incorrect password or damaged backup. Decryption failed.';
+            decryptErrBox.textContent = t('backup.decrypt_failed', 'Incorrect password or damaged backup. Decryption failed.');
             decryptErrBox.style.display = 'block';
           }
         } finally {
-          if (btnText) btnText.textContent = 'Decrypt & Inspect';
+          if (btnText) btnText.textContent = t('backup.decrypt_inspect', 'Decrypt & Inspect');
           confirmDecryptBtn.disabled = false;
         }
       });
     }
 
     // Export encrypted modal action buttons
-    const exportEncBtn = document.getElementById('btn-export-encrypted');
-    if (exportEncBtn) {
-      exportEncBtn.addEventListener('click', openExportEncryptedModal);
-    }
-
     const toggleEncPassBtn = document.getElementById('btn-toggle-enc-pass');
     const encPassInput = document.getElementById('enc-backup-password');
     if (toggleEncPassBtn && encPassInput) {
@@ -1668,16 +2255,17 @@ window.Backup = (function() {
     }
 
     const confirmExportEncBtn = document.getElementById('btn-confirm-export-encrypted');
-    if (confirmExportEncBtn) {
+    if (confirmExportEncBtn && !boundExportButtons.has(confirmExportEncBtn)) {
+      boundExportButtons.add(confirmExportEncBtn);
       confirmExportEncBtn.addEventListener('click', async () => {
-        const pass = document.getElementById('enc-backup-password')?.value || '';
-        const confirm = document.getElementById('enc-backup-confirm')?.value || '';
-        const hint = document.getElementById('enc-backup-hint')?.value || '';
+        const pass = document.getElementById('enc-backup-password') ? document.getElementById('enc-backup-password').value : '';
+        const confirm = document.getElementById('enc-backup-confirm') ? document.getElementById('enc-backup-confirm').value : '';
+        const hint = document.getElementById('enc-backup-hint') ? document.getElementById('enc-backup-hint').value : '';
         const errBox = document.getElementById('enc-export-error');
 
         if (!pass || pass.length < 6) {
           if (errBox) {
-            errBox.textContent = 'Password must be at least 6 characters long.';
+            errBox.textContent = t('backup.password_length_error', 'Password must be at least 6 characters long.');
             errBox.style.display = 'block';
           }
           return;
@@ -1685,7 +2273,7 @@ window.Backup = (function() {
 
         if (pass !== confirm) {
           if (errBox) {
-            errBox.textContent = 'Passwords do not match. Please verify.';
+            errBox.textContent = t('backup.passwords_not_matching', 'Passwords do not match. Please verify.');
             errBox.style.display = 'block';
           }
           return;
@@ -1704,7 +2292,7 @@ window.Backup = (function() {
           }
         } catch (err) {
           if (errBox) {
-            errBox.textContent = 'Failed to create encrypted backup: ' + (err.message || err);
+            errBox.textContent = t('backup.encrypted_backup_failed', 'Failed to create encrypted backup: {error}', { error: err.message || err });
             errBox.style.display = 'block';
           }
         } finally {
@@ -1713,44 +2301,22 @@ window.Backup = (function() {
       });
     }
 
-    // Markdown import modal buttons
+    // The shared modal handlers own Cancel and other dismissals.
     const importAsNoteBtn = document.getElementById('btn-import-as-note');
     if (importAsNoteBtn) {
-      importAsNoteBtn.addEventListener('click', () => {
-        if (pendingInspectedFile) {
-          importMarkdown(pendingInspectedFile, 'braindump');
-        }
-        const modal = document.getElementById('modal-import-markdown');
-        if (modal) modal.classList.remove('active');
-        pendingInspectedFile = null;
-      });
+      importAsNoteBtn.addEventListener('click', () => confirmMarkdownImport('braindump'));
     }
 
     const importAsJournalBtn = document.getElementById('btn-import-as-journal');
     if (importAsJournalBtn) {
-      importAsJournalBtn.addEventListener('click', () => {
-        if (pendingInspectedFile) {
-          importMarkdown(pendingInspectedFile, 'journal');
-        }
-        const modal = document.getElementById('modal-import-markdown');
-        if (modal) modal.classList.remove('active');
-        pendingInspectedFile = null;
-      });
-    }
-
-    const cancelMdImportBtn = document.getElementById('btn-cancel-md-import');
-    if (cancelMdImportBtn) {
-      cancelMdImportBtn.addEventListener('click', () => {
-        const modal = document.getElementById('modal-import-markdown');
-        if (modal) modal.classList.remove('active');
-        pendingInspectedFile = null;
-      });
+      importAsJournalBtn.addEventListener('click', () => confirmMarkdownImport('journal'));
     }
   }
 
   // Public Interface
   return {
     init,
+    getBackupData,
     exportJSON,
     exportEncrypted,
     decryptBackup,
@@ -1762,18 +2328,24 @@ window.Backup = (function() {
     exportJournalCSV,
     exportCalendarCSV,
     exportAllCSVZip,
+    exportableNotes,
+    markdownFilename,
     exportUnifiedMarkdown,
     exportMarkdownVaultZip,
     exportSingleNoteMarkdown,
     exportSingleJournalMarkdown,
     inspectFile,
     restoreFromJSON,
+    planRestore,
     createSafetySnapshot,
     getSafetySnapshot,
     restoreSafetySnapshot,
     importMarkdown,
     importTasksFromCSV,
+    normalizeImportedDate,
     handleFileSelected,
+    discardMarkdownImport,
+    discardRestoreInspection,
     htmlToMarkdown,
     parseCSV,
     generateCSV,

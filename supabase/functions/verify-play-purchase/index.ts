@@ -7,6 +7,7 @@
 // ====================================================================
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.8";
+import { resolvePurchaseTokenClaim, evaluatePlayVerificationPlan, verifyWithGooglePlay } from "../_shared/billing-security.mjs";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -16,7 +17,8 @@ const CORS_HEADERS = {
 
 // Known valid subscription product IDs
 const ALLOWED_PRODUCTS = new Set(["plus_monthly", "plus_annual"]);
-const DEFAULT_PACKAGE_NAME = "com.myjourney.app";
+// Must match the Android applicationId: Play answers about that package only.
+const DEFAULT_PACKAGE_NAME = "com.mjourny.app";
 
 interface VerifyRequestBody {
   purchaseToken: string;
@@ -85,33 +87,34 @@ Deno.serve(async (req: Request) => {
   const tokenHash = await sha256(purchaseToken.trim());
 
   // 6. Verify with Google Play Developer API (or Sandbox Fallback)
-  const isSandbox = Deno.env.get("GOOGLE_PLAY_SANDBOX") === "true";
+  const isSandbox = Deno.env.get("GOOGLE_PLAY_SANDBOX");
   const googleKeyJson = Deno.env.get("GOOGLE_SERVICE_ACCOUNT_JSON");
+
+  const plan = evaluatePlayVerificationPlan({
+    sandboxEnv: isSandbox,
+    serviceAccountJson: googleKeyJson,
+    purchaseToken: purchaseToken.trim(),
+    orderId,
+  });
+
+  if (!plan.allowed) {
+    return jsonResponse({
+      error: plan.error,
+      message: plan.message,
+    }, 503);
+  }
+
   let verificationDetails: {
-    orderId: string;
-    startTimeMillis: string;
+    orderId: string | null;
+    startTimeMillis: string | null;
     expiryTimeMillis: string;
     autoRenewing: boolean;
     acknowledged: boolean;
   };
 
-  if (googleKeyJson && !isSandbox) {
-    // Production Verification via Google Play Developer API v3
-    try {
-      verificationDetails = await verifyWithGooglePlay({
-        serviceAccountJson: googleKeyJson,
-        packageName,
-        productId,
-        purchaseToken: purchaseToken.trim(),
-      });
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Google Play verification failed";
-      console.error("Google Play Developer API error:", msg);
-      return jsonResponse({ error: "verification_failed", message: msg }, 402);
-    }
-  } else {
-    // Sandbox / Test Mode verification
-    console.log(`[VerifyPlayPurchase] Processing purchase in sandbox/test mode for user ${user.id}, product: ${productId}`);
+  if (plan.mode === "sandbox") {
+    // Sandbox / Test Mode verification: only when GOOGLE_PLAY_SANDBOX is exactly "true" AND request is clearly a test
+    console.warn("[VerifyPlayPurchase] Processing purchase in sandbox/test mode");
     const nowMs = Date.now();
     const durationMs = productId === "plus_annual" ? 365 * 24 * 60 * 60 * 1000 : 30 * 24 * 60 * 60 * 1000;
     verificationDetails = {
@@ -121,36 +124,57 @@ Deno.serve(async (req: Request) => {
       autoRenewing: true,
       acknowledged: true,
     };
+  } else {
+    // Production Verification via Google Play Developer API v3 (fail-closed if secret is missing)
+    if (!googleKeyJson || !googleKeyJson.trim()) {
+      return jsonResponse({
+        error: "play_verification_unavailable",
+        message: "Google Play verification is currently unavailable",
+      }, 503);
+    }
+
+    try {
+      verificationDetails = await verifyWithGooglePlay({
+        serviceAccountJson: googleKeyJson.trim(),
+        packageName,
+        productId,
+        purchaseToken: purchaseToken.trim(),
+      });
+    } catch {
+      console.error("Google Play Developer API verification failed");
+      return jsonResponse({ error: "verification_failed", message: "Google Play verification failed" }, 402);
+    }
   }
 
-  const startsAt = new Date(parseInt(verificationDetails.startTimeMillis, 10)).toISOString();
-  const expiresAt = new Date(parseInt(verificationDetails.expiryTimeMillis, 10)).toISOString();
+  const startsAt = (verificationDetails.startTimeMillis && !Number.isNaN(Number(verificationDetails.startTimeMillis)))
+    ? new Date(Number(verificationDetails.startTimeMillis)).toISOString()
+    : new Date().toISOString();
+  const expiresAt = new Date(Number(verificationDetails.expiryTimeMillis)).toISOString();
 
-  // 7. Record Purchase Record in billing_purchases Table
-  const { error: purchaseError } = await supabaseAdmin
-    .from("billing_purchases")
-    .upsert({
-      user_id: user.id,
-      store: "google_play",
-      purchase_token_hash: tokenHash,
-      order_id: verificationDetails.orderId,
-      product_id: productId,
-      base_plan_id: basePlanId || null,
-      purchase_state: "active",
-      payload_json: {
-        autoRenewing: verificationDetails.autoRenewing,
-        acknowledged: verificationDetails.acknowledged,
-        packageName,
-        verifiedAt: new Date().toISOString(),
-      },
-      verified_at: new Date().toISOString(),
-    }, {
-      onConflict: "purchase_token_hash",
-    });
+  // 7. Bind the purchase token hash to this account. A hash already owned by
+  // another account is a replay and must not grant Plus.
+  const purchaseWrite = await recordVerifiedPurchase(supabaseAdmin, user.id, tokenHash, {
+    store: "google_play",
+    purchase_token_hash: tokenHash,
+    order_id: verificationDetails.orderId,
+    product_id: productId,
+    base_plan_id: basePlanId || null,
+    purchase_state: "active",
+    payload_json: {
+      autoRenewing: verificationDetails.autoRenewing,
+      acknowledged: verificationDetails.acknowledged,
+      packageName,
+      verifiedAt: new Date().toISOString(),
+    },
+    verified_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  });
 
-  if (purchaseError) {
-    console.error("Failed to record billing purchase:", purchaseError);
-    // Continue despite purchase record error if entitlement can be updated
+  if (!purchaseWrite.ok) {
+    const message = purchaseWrite.status === 409
+      ? "This purchase is already linked to another account"
+      : "Failed to record purchase";
+    return jsonResponse({ error: purchaseWrite.error, message }, purchaseWrite.status);
   }
 
   // 8. Elevate User Entitlement to Plus
@@ -175,8 +199,14 @@ Deno.serve(async (req: Request) => {
     return jsonResponse({ error: "entitlement_update_failed", message: "Failed to activate subscription plan" }, 500);
   }
 
-  // 9. Refresh Current AI Quota Period (Allocating 100 credits)
-  await supabaseAdmin.rpc("get_or_create_current_period", { p_user_id: user.id });
+  // 9. Refresh Current AI Quota Period (Allocating 100 credits). The client library
+  // reports a failed RPC in the result, not by throwing, so the error has to be read:
+  // otherwise activation claims 100 allocated credits that were never created.
+  const quotaResult = await supabaseAdmin.rpc("get_or_create_current_period", { p_user_id: user.id });
+  const quotaConfirmed = !(quotaResult && quotaResult.error);
+  if (!quotaConfirmed) {
+    console.error("Failed to initialize the usage period for an activated subscription");
+  }
 
   return jsonResponse({
     success: true,
@@ -189,7 +219,8 @@ Deno.serve(async (req: Request) => {
       expiresAt: updatedEntitlement.expires_at,
     },
     quota: {
-      allocatedCredits: 100,
+      allocatedCredits: quotaConfirmed ? 100 : null,
+      confirmed: quotaConfirmed,
     },
   }, 200);
 });
@@ -205,6 +236,107 @@ function jsonResponse(data: Record<string, unknown>, status = 200) {
   });
 }
 
+interface PurchaseWriteRow {
+  store: string;
+  purchase_token_hash: string;
+  order_id: string | null;
+  product_id: string;
+  base_plan_id: string | null;
+  purchase_state: string;
+  payload_json: Record<string, unknown>;
+  verified_at: string;
+  updated_at: string;
+}
+
+type PurchaseWriteResult =
+  | { ok: true }
+  | { ok: false; status: number; error: string };
+
+// Insert a new token hash, or refresh the row when the same account re-verifies.
+// Never updates user_id. A unique violation from a concurrent insert is re-read
+// so the loser cannot take the winner's token.
+async function recordVerifiedPurchase(
+  supabaseAdmin: ReturnType<typeof createClient>,
+  userId: string,
+  tokenHash: string,
+  purchaseRow: PurchaseWriteRow,
+): Promise<PurchaseWriteResult> {
+  const existing = await supabaseAdmin
+    .from("billing_purchases")
+    .select("id, user_id")
+    .eq("purchase_token_hash", tokenHash)
+    .maybeSingle();
+
+  if (existing.error) {
+    console.error("Failed to look up purchase ownership");
+    return { ok: false, status: 500, error: "purchase_lookup_failed" };
+  }
+
+  const claim = resolvePurchaseTokenClaim(existing.data?.user_id ?? null, userId);
+  if (claim.action === "conflict") {
+    return { ok: false, status: 409, error: "purchase_token_conflict" };
+  }
+
+  if (claim.action === "reverify") {
+    return updateOwnedPurchase(supabaseAdmin, existing.data?.id, userId, purchaseRow);
+  }
+
+  const inserted = await supabaseAdmin
+    .from("billing_purchases")
+    .insert({ ...purchaseRow, user_id: userId });
+
+  if (!inserted.error) {
+    return { ok: true };
+  }
+  if (inserted.error.code !== "23505") {
+    console.error("Failed to record billing purchase");
+    return { ok: false, status: 500, error: "purchase_record_failed" };
+  }
+
+  const raced = await supabaseAdmin
+    .from("billing_purchases")
+    .select("id, user_id")
+    .eq("purchase_token_hash", tokenHash)
+    .maybeSingle();
+
+  if (raced.error || !raced.data) {
+    console.error("Failed to look up purchase ownership");
+    return { ok: false, status: 500, error: "purchase_lookup_failed" };
+  }
+
+  const raceClaim = resolvePurchaseTokenClaim(raced.data.user_id, userId);
+  if (raceClaim.action !== "reverify") {
+    return { ok: false, status: 409, error: "purchase_token_conflict" };
+  }
+  return updateOwnedPurchase(supabaseAdmin, raced.data.id, userId, purchaseRow);
+}
+
+async function updateOwnedPurchase(
+  supabaseAdmin: ReturnType<typeof createClient>,
+  purchaseId: string | undefined,
+  userId: string,
+  purchaseRow: PurchaseWriteRow,
+): Promise<PurchaseWriteResult> {
+  if (!purchaseId) {
+    return { ok: false, status: 500, error: "purchase_lookup_failed" };
+  }
+  const updated = await supabaseAdmin
+    .from("billing_purchases")
+    .update(purchaseRow)
+    .eq("id", purchaseId)
+    .eq("user_id", userId)
+    .select("id");
+
+  if (updated.error) {
+    console.error("Failed to record billing purchase");
+    return { ok: false, status: 500, error: "purchase_record_failed" };
+  }
+  if (!updated.data || updated.data.length === 0) {
+    return { ok: false, status: 409, error: "purchase_token_conflict" };
+  }
+  return { ok: true };
+}
+
 // Helper: SHA-256 Hex Hash
 async function sha256(str: string): Promise<string> {
   const buf = new TextEncoder().encode(str);
@@ -212,141 +344,4 @@ async function sha256(str: string): Promise<string> {
   return Array.from(new Uint8Array(hash))
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
-}
-
-// Helper: Google Play Developer API Verification & Acknowledgment
-async function verifyWithGooglePlay(params: {
-  serviceAccountJson: string;
-  packageName: string;
-  productId: string;
-  purchaseToken: string;
-}): Promise<{
-  orderId: string;
-  startTimeMillis: string;
-  expiryTimeMillis: string;
-  autoRenewing: boolean;
-  acknowledged: boolean;
-}> {
-  const sa = JSON.parse(params.serviceAccountJson);
-  const accessToken = await getGoogleOAuthToken(sa);
-
-  // 1. Query Subscription Status via Google Play Android Publisher API
-  const getUrl = `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${encodeURIComponent(params.packageName)}/purchases/subscriptions/${encodeURIComponent(params.productId)}/tokens/${encodeURIComponent(params.purchaseToken)}`;
-  const getRes = await fetch(getUrl, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-  });
-
-  if (!getRes.ok) {
-    const errText = await getRes.text();
-    throw new Error(`Google Play verification returned HTTP ${getRes.status}: ${errText}`);
-  }
-
-  const subData = await getRes.json();
-
-  // Validate paymentState: 1 = Payment received, 2 = Free trial
-  if (subData.paymentState !== 1 && subData.paymentState !== 2) {
-    throw new Error(`Subscription payment is not confirmed (paymentState: ${subData.paymentState})`);
-  }
-
-  // 2. Acknowledge Purchase if not yet acknowledged (prevents automatic Google refund after 3 days)
-  if (!subData.acknowledgementState || subData.acknowledgementState === 0) {
-    const ackUrl = `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${encodeURIComponent(params.packageName)}/purchases/subscriptions/${encodeURIComponent(params.productId)}/tokens/${encodeURIComponent(params.purchaseToken)}:acknowledge`;
-    await fetch(ackUrl, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ developerPayload: "my-journey-ack" }),
-    });
-  }
-
-  return {
-    orderId: subData.orderId || `GPA.${Date.now()}`,
-    startTimeMillis: subData.startTimeMillis || String(Date.now()),
-    expiryTimeMillis: subData.expiryTimeMillis || String(Date.now() + 30 * 24 * 60 * 60 * 1000),
-    autoRenewing: subData.autoRenewing !== false,
-    acknowledged: true,
-  };
-}
-
-// Helper: Google Service Account OAuth 2.0 Bearer Token Generator
-async function getGoogleOAuthToken(sa: { client_email: string; private_key: string }): Promise<string> {
-  const now = Math.floor(Date.now() / 1000);
-  const header = { alg: "RS256", typ: "JWT" };
-  const claim = {
-    iss: sa.client_email,
-    scope: "https://www.googleapis.com/auth/androidpublisher",
-    aud: "https://oauth2.googleapis.com/token",
-    exp: now + 3600,
-    iat: now,
-  };
-
-  const b64Header = base64UrlEncode(JSON.stringify(header));
-  const b64Claim = base64UrlEncode(JSON.stringify(claim));
-  const unsignedToken = `${b64Header}.${b64Claim}`;
-
-  const signature = await signRsaSha256(unsignedToken, sa.private_key);
-  const jwt = `${unsignedToken}.${signature}`;
-
-  const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
-      assertion: jwt,
-    }),
-  });
-
-  if (!tokenRes.ok) {
-    const errText = await tokenRes.text();
-    throw new Error(`Google OAuth token retrieval failed: ${errText}`);
-  }
-
-  const tokenData = await tokenRes.json();
-  return tokenData.access_token;
-}
-
-function base64UrlEncode(str: string): string {
-  const bytes = new TextEncoder().encode(str);
-  let binary = "";
-  for (let i = 0; i < bytes.length; i++) {
-    binary += String.fromCharCode(bytes[i]);
-  }
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
-async function signRsaSha256(content: string, pemKey: string): Promise<string> {
-  // Strip PEM headers and whitespace
-  const cleanKey = pemKey
-    .replace(/-----BEGIN [A-Z ]+-----/g, "")
-    .replace(/-----END [A-Z ]+-----/g, "")
-    .replace(/\s+/g, "");
-
-  const binaryKey = atob(cleanKey);
-  const keyBytes = new Uint8Array(binaryKey.length);
-  for (let i = 0; i < binaryKey.length; i++) {
-    keyBytes[i] = binaryKey.charCodeAt(i);
-  }
-
-  const cryptoKey = await crypto.subtle.importKey(
-    "pkcs8",
-    keyBytes,
-    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
-    false,
-    ["sign"]
-  );
-
-  const sigBuf = await crypto.subtle.sign(
-    "RSASSA-PKCS1-v1_5",
-    cryptoKey,
-    new TextEncoder().encode(content)
-  );
-
-  let binarySig = "";
-  const sigBytes = new Uint8Array(sigBuf);
-  for (let i = 0; i < sigBytes.length; i++) {
-    binarySig += String.fromCharCode(sigBytes[i]);
-  }
-  return btoa(binarySig).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }

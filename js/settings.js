@@ -1,8 +1,46 @@
 /* ============================================
- * Settings Module - My Journey
- * Handles Appearance, Notes, AI, Notifications, Privacy & Security
+ * Settings Core Module
+ * Handles UI, Appearance, Data, and System Preferences
  * ============================================ */
+
 window.Settings = (function() {
+  function t(key, fallback, params) {
+    let actualFallback = typeof fallback === 'string' ? fallback : undefined;
+    let actualParams = typeof fallback === 'object' && fallback !== null ? fallback : params;
+    if (typeof window !== 'undefined' && window.I18n && typeof window.I18n.t === 'function') {
+      const val = window.I18n.t(key, actualParams);
+      if (val && val !== key) return val;
+    }
+    if (typeof actualFallback === 'string') {
+      if (actualParams && typeof actualParams === 'object') {
+        return actualFallback.replace(/\{(\w+)\}/g, (m, k) => (k in actualParams ? actualParams[k] : m));
+      }
+      return actualFallback;
+    }
+    return key || '';
+  }
+
+  function getScrollBehavior() {
+    if (typeof window !== 'undefined' && window.App && typeof window.App.getScrollBehavior === 'function') {
+      return window.App.getScrollBehavior();
+    }
+    if (typeof document !== 'undefined') {
+      if (document.body && document.body.dataset && document.body.dataset.reducedMotion === 'true') {
+        return 'auto';
+      }
+      if (document.documentElement && document.documentElement.dataset && document.documentElement.dataset.reducedMotion === 'true') {
+        return 'auto';
+      }
+    }
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      try {
+        const mql = window.matchMedia('(prefers-reduced-motion: reduce)');
+        if (mql && mql.matches) return 'auto';
+      } catch (e) {}
+    }
+    return 'smooth';
+  }
+
   const UI_SETTINGS_KEY = 'mj_ui_settings';
   const NOTE_SETTINGS_KEY = 'mj_note_settings';
   const NOTIFICATION_SETTINGS_KEY = 'mj_notification_settings';
@@ -12,21 +50,27 @@ window.Settings = (function() {
   const ACCENT_PRESETS = {
     default: {
       light: {
-        primary: '#5B7FFF',
-        hover: '#4A6BE0',
-        active: '#3D5DC9',
-        subtle: 'rgba(91, 127, 255, 0.12)',
-        subtleBorder: 'rgba(91, 127, 255, 0.25)',
-        glow: 'rgba(91, 127, 255, 0.25)',
+        primary: '#2A59FF',
+        hover: '#1F4AE6',
+        active: '#183DC9',
+        solid: '#2A59FF',
+        solidHover: '#1F4AE6',
+        solidActive: '#183DC9',
+        subtle: 'rgba(42, 89, 255, 0.06)',
+        subtleBorder: 'rgba(42, 89, 255, 0.22)',
+        glow: 'rgba(42, 89, 255, 0.25)',
         contrast: '#FFFFFF'
       },
       dark: {
         primary: '#6B8AFF',
         hover: '#829DFF',
         active: '#5B7FFF',
-        subtle: 'rgba(107, 138, 255, 0.18)',
-        subtleBorder: 'rgba(107, 138, 255, 0.32)',
-        glow: 'rgba(107, 138, 255, 0.35)',
+        solid: '#3D63F0',
+        solidHover: '#3456D6',
+        solidActive: '#2F4CC4',
+        subtle: 'rgba(107, 138, 255, 0.16)',
+        subtleBorder: 'rgba(107, 138, 255, 0.28)',
+        glow: 'rgba(107, 138, 255, 0.3)',
         contrast: '#FFFFFF'
       }
     },
@@ -204,6 +248,8 @@ window.Settings = (function() {
     initSecurity();
     setupEventListeners();
     captureSettingsSnapshot();
+    // Lock at launch when a PIN is configured.
+    lockApp();
   }
 
   function loadSettings() {
@@ -219,14 +265,23 @@ window.Settings = (function() {
 
       const savedSecurity = localStorage.getItem(SECURITY_SETTINGS_KEY);
       if (savedSecurity) securitySettings = { ...securitySettings, ...JSON.parse(savedSecurity) };
+      if (!securitySettings.hashedPin) securitySettings.pinEnabled = false;
 
       const savedAccess = localStorage.getItem(ACCESSIBILITY_SETTINGS_KEY);
       if (savedAccess) accessibilitySettings = { ...accessibilitySettings, ...JSON.parse(savedAccess) };
+      if (window.I18n && window.I18n.getDirection) {
+        accessibilitySettings.textDirection = window.I18n.getDirection();
+      } else {
+        const loc = localStorage.getItem('mj_locale') || localStorage.getItem('mj_language');
+        if (loc === 'ar') accessibilitySettings.textDirection = 'rtl';
+      }
     } catch (e) {
       console.error('Failed to load settings', e);
     }
   }
 
+  // Returns null when everything was stored, or the error that stopped it, so the
+  // caller can say so instead of announcing a save that did not happen.
   function saveSettings() {
     try {
       localStorage.setItem(UI_SETTINGS_KEY, JSON.stringify(uiSettings));
@@ -234,8 +289,15 @@ window.Settings = (function() {
       localStorage.setItem(NOTIFICATION_SETTINGS_KEY, JSON.stringify(notificationSettings));
       localStorage.setItem(SECURITY_SETTINGS_KEY, JSON.stringify(securitySettings));
       localStorage.setItem(ACCESSIBILITY_SETTINGS_KEY, JSON.stringify(accessibilitySettings));
+      // The reminder time can change here, so Android's copy of the schedule is refreshed
+      // with the settings that were just written.
+      if (window.Reminders && typeof window.Reminders.syncNativeSchedule === 'function') {
+        window.Reminders.syncNativeSchedule();
+      }
+      return null;
     } catch (e) {
       console.error('Failed to save settings', e);
+      return e;
     }
   }
 
@@ -257,6 +319,9 @@ window.Settings = (function() {
         el.style.setProperty('--accent-primary', accent.primary);
         el.style.setProperty('--accent-hover', accent.hover);
         el.style.setProperty('--accent-active', accent.active);
+        el.style.setProperty('--accent-solid', accent.solid || accent.primary);
+        el.style.setProperty('--accent-solid-hover', accent.solidHover || accent.hover);
+        el.style.setProperty('--accent-solid-active', accent.solidActive || accent.active);
         el.style.setProperty('--accent-subtle', accent.subtle);
         el.style.setProperty('--accent-subtle-border', accent.subtleBorder);
         el.style.setProperty('--accent-glow', accent.glow);
@@ -268,6 +333,9 @@ window.Settings = (function() {
         el.style.removeProperty('--accent-primary');
         el.style.removeProperty('--accent-hover');
         el.style.removeProperty('--accent-active');
+        el.style.removeProperty('--accent-solid');
+        el.style.removeProperty('--accent-solid-hover');
+        el.style.removeProperty('--accent-solid-active');
         el.style.removeProperty('--accent-subtle');
         el.style.removeProperty('--accent-subtle-border');
         el.style.removeProperty('--accent-glow');
@@ -279,11 +347,20 @@ window.Settings = (function() {
     document.body.dataset.density = uiSettings.density || 'comfortable';
 
     // 4. Accessibility - Direction
-    if (accessibilitySettings.textDirection === 'rtl') {
-      document.documentElement.setAttribute('dir', 'rtl');
-    } else {
-      document.documentElement.setAttribute('dir', 'ltr');
+    const activeDir = (window.I18n && window.I18n.getDirection)
+      ? window.I18n.getDirection()
+      : (accessibilitySettings.textDirection === 'rtl' ? 'rtl' : 'ltr');
+    document.documentElement.setAttribute('dir', activeDir);
+    if (document.body) {
+      document.body.setAttribute('dir', activeDir);
+      if (document.body.classList) {
+        document.body.classList.toggle('rtl-layout', activeDir === 'rtl');
+      }
     }
+    if (document.documentElement.classList) {
+      document.documentElement.classList.toggle('rtl-layout', activeDir === 'rtl');
+    }
+    accessibilitySettings.textDirection = activeDir;
 
     // 5. Accessibility - High Contrast
     if (accessibilitySettings.highContrast) {
@@ -301,294 +378,72 @@ window.Settings = (function() {
 
     // 7. Auto Direction Detection
     if (accessibilitySettings.autoDirectionDetection) {
+      document.body.removeAttribute('data-note-direction');
       document.querySelectorAll('input[type="text"], input[type="search"], textarea, .ql-editor').forEach(el => {
         el.setAttribute('dir', 'auto');
       });
-    }
-  }
-
-  // ---- Security & Screen Privacy Lock ----
-
-  function getDeviceSalt() {
-    let salt = localStorage.getItem('mj_pin_device_salt');
-    if (!salt) {
-      salt = 'mj_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 10);
-      localStorage.setItem('mj_pin_device_salt', salt);
-    }
-    return salt;
-  }
-
-  async function hashPin(pin) {
-    if (!pin) return '';
-    const salt = getDeviceSalt();
-    try {
-      if (window.crypto && window.crypto.subtle) {
-        const enc = new TextEncoder();
-        const data = enc.encode(salt + "_" + pin);
-        const hashBuf = await window.crypto.subtle.digest('SHA-256', data);
-        return Array.from(new Uint8Array(hashBuf)).map(b => b.toString(16).padStart(2, '0')).join('');
-      }
-    } catch (e) {
-      console.warn('Subtle crypto fallback', e);
-    }
-    // Fallback simple hash
-    let hash = 0;
-    const str = salt + "_" + pin;
-    for (let i = 0; i < str.length; i++) {
-      hash = ((hash << 5) - hash) + str.charCodeAt(i);
-      hash |= 0;
-    }
-    return 'fallback_' + Math.abs(hash).toString(16);
-  }
-
-  let lockoutInterval = null;
-
-  function checkLockoutStatus() {
-    const lockoutUntil = parseInt(localStorage.getItem('mj_pin_lockout_until') || '0', 10);
-    const now = Date.now();
-    if (lockoutUntil > now) {
-      return Math.ceil((lockoutUntil - now) / 1000);
-    }
-    return 0;
-  }
-
-  function startLockoutCountdown(seconds) {
-    const input = document.getElementById('unlock-pin-input');
-    const submitBtn = document.getElementById('btn-unlock-app');
-    const desc = document.getElementById('lock-screen-desc');
-
-    if (input) input.disabled = true;
-    if (submitBtn) submitBtn.disabled = true;
-
-    if (lockoutInterval) clearInterval(lockoutInterval);
-
-    let remaining = seconds;
-    const updateDesc = () => {
-      if (desc) {
-        desc.textContent = `Too many failed attempts. Try again in ${remaining}s...`;
-        desc.style.color = '#ef4444';
-      }
-    };
-    updateDesc();
-
-    lockoutInterval = setInterval(() => {
-      remaining--;
-      if (remaining <= 0) {
-        clearInterval(lockoutInterval);
-        lockoutInterval = null;
-        if (input) {
-          input.disabled = false;
-          input.focus();
-        }
-        if (submitBtn) submitBtn.disabled = false;
-        if (desc) {
-          desc.textContent = 'Enter your 4-digit privacy PIN to access your workspace.';
-          desc.style.color = 'var(--text-secondary)';
-        }
-      } else {
-        updateDesc();
-      }
-    }, 1000);
-  }
-
-  function lockApp() {
-    if (!securitySettings.pinEnabled || !securitySettings.hashedPin) return;
-    const lockScreen = document.getElementById('app-lock-screen');
-    if (lockScreen) {
-      lockScreen.style.display = 'flex';
-      const input = document.getElementById('unlock-pin-input');
-      const submitBtn = document.getElementById('btn-unlock-app');
-      const desc = document.getElementById('lock-screen-desc');
-
-      const remainingLockout = checkLockoutStatus();
-      if (remainingLockout > 0) {
-        startLockoutCountdown(remainingLockout);
-      } else {
-        if (input) {
-          input.disabled = false;
-          input.value = '';
-          setTimeout(() => input.focus(), 100);
-        }
-        if (submitBtn) submitBtn.disabled = false;
-        if (desc) {
-          desc.textContent = 'Enter your 4-digit privacy PIN to access your workspace.';
-          desc.style.color = 'var(--text-secondary)';
-        }
-      }
-
-      if (window.lucide && window.lucide.createIcons) {
-        window.lucide.createIcons({ root: lockScreen });
-      }
-    }
-  }
-
-  async function attemptUnlock(enteredPin) {
-    if (!securitySettings.hashedPin) {
-      const lockScreen = document.getElementById('app-lock-screen');
-      if (lockScreen) lockScreen.style.display = 'none';
-      return;
-    }
-
-    const remainingLockout = checkLockoutStatus();
-    if (remainingLockout > 0) {
-      if (window.App && window.App.showToast) {
-        window.App.showToast(`Too many failed attempts. Locked for ${remainingLockout} seconds.`, 'error');
-      }
-      return;
-    }
-
-    const hashed = await hashPin(enteredPin);
-    if (hashed === securitySettings.hashedPin) {
-      localStorage.removeItem('mj_pin_failed_attempts');
-      localStorage.removeItem('mj_pin_lockout_until');
-      const lockScreen = document.getElementById('app-lock-screen');
-      if (lockScreen) lockScreen.style.display = 'none';
-      resetInactivityTimer();
-      if (window.App && window.App.showToast) {
-        window.App.showToast('Workspace unlocked.', 'success');
-      }
     } else {
-      let failedAttempts = parseInt(localStorage.getItem('mj_pin_failed_attempts') || '0', 10) + 1;
-      localStorage.setItem('mj_pin_failed_attempts', failedAttempts.toString());
+      document.body.setAttribute('data-note-direction', 'inherit');
+    }
+  }
 
-      if (failedAttempts >= 5) {
-        const penaltySeconds = Math.min(900, 30 * Math.pow(2, failedAttempts - 5)); // 30s, 60s, 120s... max 15m
-        localStorage.setItem('mj_pin_lockout_until', (Date.now() + penaltySeconds * 1000).toString());
-        if (window.App && window.App.showToast) {
-          window.App.showToast(`Too many failed attempts. Locked for ${penaltySeconds} seconds.`, 'error');
-        }
-        startLockoutCountdown(penaltySeconds);
-      } else {
-        const attemptsLeft = 5 - failedAttempts;
-        if (window.App && window.App.showToast) {
-          window.App.showToast(`Incorrect PIN. ${attemptsLeft} attempt${attemptsLeft === 1 ? '' : 's'} remaining.`, 'error');
-        }
-      }
-
-      const input = document.getElementById('unlock-pin-input');
-      if (input && !input.disabled) {
-        input.value = '';
-        input.focus();
-      }
+  function initSecurity() {
+    if (window.SettingsSecurity && window.SettingsSecurity.initSecurity) {
+      window.SettingsSecurity.initSecurity();
     }
   }
 
   function resetInactivityTimer() {
-    if (inactivityTimer) clearTimeout(inactivityTimer);
-    if (!securitySettings.pinEnabled || !securitySettings.hashedPin || securitySettings.autoLock === 'never' || securitySettings.autoLock === 'blur') {
-      return;
-    }
-
-    const minutes = parseInt(securitySettings.autoLock, 10);
-    if (isNaN(minutes) || minutes <= 0) return;
-
-    inactivityTimer = setTimeout(() => {
-      lockApp();
-    }, minutes * 60 * 1000);
-  }
-
-  function initSecurity() {
-    // Window focus / blur listeners for privacy blur and blur auto-lock
-    window.addEventListener('blur', () => {
-      if (securitySettings.privacyBlur) {
-        document.body.classList.add('privacy-blurred');
-      }
-      if (securitySettings.pinEnabled && securitySettings.hashedPin && securitySettings.autoLock === 'blur') {
-        lockApp();
-      }
-    });
-
-    window.addEventListener('focus', () => {
-      document.body.classList.remove('privacy-blurred');
-    });
-
-    // Inactivity activity tracking
-    ['mousemove', 'keydown', 'click', 'touchstart'].forEach(evt => {
-      window.addEventListener(evt, resetInactivityTimer, { passive: true });
-    });
-
-    resetInactivityTimer();
-
-    // Hook unlock screen button
-    const unlockBtn = document.getElementById('btn-unlock-app');
-    const unlockInput = document.getElementById('unlock-pin-input');
-
-    if (unlockBtn && unlockInput) {
-      unlockBtn.addEventListener('click', () => {
-        attemptUnlock(unlockInput.value.trim());
-      });
-      unlockInput.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-          attemptUnlock(unlockInput.value.trim());
-        }
-      });
+    if (window.SettingsSecurity && window.SettingsSecurity.resetInactivityTimer) {
+      window.SettingsSecurity.resetInactivityTimer();
     }
   }
 
-  function updateNotificationBadge() {
-    const badge = document.getElementById('notification-permission-badge');
-    const btnText = document.getElementById('btn-notification-perm-text');
-    if (!badge) return;
-
-    if (!('Notification' in window)) {
-      badge.textContent = 'Unsupported';
-      badge.style.background = 'rgba(239, 68, 68, 0.1)';
-      badge.style.color = '#EF4444';
-      if (btnText) btnText.textContent = 'Unavailable';
-      return;
-    }
-
-    const perm = Notification.permission;
-    if (perm === 'granted') {
-      badge.textContent = 'Active';
-      badge.style.background = 'rgba(16, 185, 129, 0.12)';
-      badge.style.color = '#10B981';
-      if (btnText) btnText.textContent = 'Enabled';
-    } else if (perm === 'denied') {
-      badge.textContent = 'Blocked';
-      badge.style.background = 'rgba(239, 68, 68, 0.1)';
-      badge.style.color = '#EF4444';
-      if (btnText) btnText.textContent = 'Blocked in Browser';
-    } else {
-      badge.textContent = 'Not Enabled';
-      badge.style.background = 'rgba(0, 0, 0, 0.06)';
-      badge.style.color = 'var(--text-secondary)';
-      if (btnText) btnText.textContent = 'Enable';
+  function lockApp() {
+    if (window.SettingsSecurity && window.SettingsSecurity.lockApp) {
+      return window.SettingsSecurity.lockApp();
     }
   }
 
   function playNotificationSound(soundType) {
-    const sType = soundType || notificationSettings.sound;
-    if (sType === 'mute') return;
+    if (window.SettingsNotifications && window.SettingsNotifications.playNotificationSound) {
+      return window.SettingsNotifications.playNotificationSound(soundType);
+    }
+  }
 
-    try {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) return;
-      const ctx = new AudioCtx();
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.connect(gain);
-      gain.connect(ctx.destination);
+  function updateNotificationBadge() {
+    if (window.SettingsNotifications && window.SettingsNotifications.updateNotificationBadge) {
+      return window.SettingsNotifications.updateNotificationBadge();
+    }
+  }
 
-      if (sType === 'gentle') {
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(440, ctx.currentTime);
-        gain.gain.setValueAtTime(0.08, ctx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
-        osc.start();
-        osc.stop(ctx.currentTime + 0.25);
-      } else {
-        // Soft chime
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(587.33, ctx.currentTime);
-        osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.15);
-        gain.gain.setValueAtTime(0.08, ctx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.4);
-        osc.start();
-        osc.stop(ctx.currentTime + 0.4);
-      }
-    } catch (e) {
-      console.warn('Audio playback not permitted yet', e);
+  function updateStorageDisplay() {
+    if (window.SettingsBackup && window.SettingsBackup.updateStorageDisplay) {
+      return window.SettingsBackup.updateStorageDisplay();
+    }
+  }
+
+  function updateSyncStatusDisplay() {
+    if (window.SettingsAccount && window.SettingsAccount.updateSyncStatusDisplay) {
+      return window.SettingsAccount.updateSyncStatusDisplay();
+    }
+  }
+
+  function updatePlanDisplay() {
+    if (window.SettingsBilling && window.SettingsBilling.updatePlanDisplay) {
+      return window.SettingsBilling.updatePlanDisplay();
+    }
+  }
+
+  function exportNotesToMarkdown() {
+    if (window.SettingsBackup && window.SettingsBackup.exportNotesToMarkdown) {
+      return window.SettingsBackup.exportNotesToMarkdown();
+    }
+  }
+
+  function exportNotesToTxt() {
+    if (window.SettingsBackup && window.SettingsBackup.exportNotesToTxt) {
+      return window.SettingsBackup.exportNotesToTxt();
     }
   }
 
@@ -600,19 +455,26 @@ window.Settings = (function() {
     const sizeSelect = document.getElementById('ui-font-size');
     if (sizeSelect) sizeSelect.value = uiSettings.fontSize;
 
+    const langSelect = document.getElementById('setting-language');
+    if (langSelect && window.I18n) langSelect.value = window.I18n.getLocale();
+
     if (window.Theme && window.Theme.getMode) {
-      const currentThemeMode = window.Theme.getMode();
+      const currentThemeMode = (hasUnsavedChanges && draftThemeMode) || window.Theme.getMode();
       document.querySelectorAll('.theme-choice-card').forEach(card => {
         card.classList.toggle('active', card.dataset.themeChoice === currentThemeMode);
       });
     }
 
     document.querySelectorAll('.accent-swatch-btn[data-accent]').forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.accent === (uiSettings.accentColor || 'default'));
+      const active = btn.dataset.accent === (uiSettings.accentColor || 'default');
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
     });
 
     document.querySelectorAll('.density-btn').forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.density === (uiSettings.density || 'comfortable'));
+      const active = btn.dataset.density === (uiSettings.density || 'comfortable');
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
     });
 
     // 2. Notes
@@ -620,14 +482,18 @@ window.Settings = (function() {
     if (noteViewSelect) noteViewSelect.value = noteSettings.defaultView || 'grid';
 
     document.querySelectorAll('.view-choice-card').forEach(card => {
-      card.classList.toggle('active', card.dataset.viewChoice === (noteSettings.defaultView || 'grid'));
+      const active = card.dataset.viewChoice === (noteSettings.defaultView || 'grid');
+      card.classList.toggle('active', active);
+      card.setAttribute('aria-pressed', String(active));
     });
 
     const noteSortSelect = document.getElementById('notes-default-sort');
     if (noteSortSelect) noteSortSelect.value = noteSettings.defaultSort || 'created_desc';
 
     document.querySelectorAll('#notes-default-color-swatches .accent-swatch-btn').forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.color === (noteSettings.defaultColor || '#FFF9C4'));
+      const active = btn.dataset.color === (noteSettings.defaultColor || '#FFF9C4');
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
     });
 
     const previewToggle = document.getElementById('notes-show-preview');
@@ -672,7 +538,7 @@ window.Settings = (function() {
 
     const pinStatusText = document.getElementById('security-pin-status-text');
     if (pinStatusText) {
-      pinStatusText.textContent = securitySettings.hashedPin ? 'PIN is configured. Enter 4 digits to change.' : 'Enter 4-digit code to protect workspace.';
+      pinStatusText.textContent = securitySettings.hashedPin ? t('settings.pin_configured', 'PIN is configured. Enter 4 digits to change.') : t('settings.pin_empty_hint', 'Enter 4-digit code to protect workspace.');
     }
 
     const blurToggle = document.getElementById('security-privacy-blur');
@@ -682,8 +548,6 @@ window.Settings = (function() {
     if (autolockSelect) autolockSelect.value = securitySettings.autoLock || 'never';
 
     // 5. Accessibility & Writing
-    const dirSelect = document.getElementById('access-direction-select');
-    if (dirSelect) dirSelect.value = accessibilitySettings.textDirection || 'ltr';
 
     const autoDirToggle = document.getElementById('access-auto-detect-dir');
     if (autoDirToggle) autoDirToggle.checked = accessibilitySettings.autoDirectionDetection !== false;
@@ -706,50 +570,195 @@ window.Settings = (function() {
   let cachedPanes = null;
   let cachedContentEl = null;
 
-  function switchTab(tabId) {
+  function isReducedMotionEnabled() {
+    if (typeof window !== 'undefined' && window.App && typeof window.App.prefersReducedMotion === 'function') {
+      return window.App.prefersReducedMotion();
+    }
+    if (typeof document !== 'undefined') {
+      if (document.body && document.body.dataset && document.body.dataset.reducedMotion === 'true') return true;
+      if (document.documentElement && document.documentElement.dataset && document.documentElement.dataset.reducedMotion === 'true') return true;
+    }
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      try {
+        const mql = window.matchMedia('(prefers-reduced-motion: reduce)');
+        if (mql && mql.matches) return true;
+      } catch (e) {}
+    }
+    return false;
+  }
+
+  function getVisibleSettingsTabOrder() {
+    const items = (cachedNavItems && cachedNavItems.length)
+      ? cachedNavItems
+      : (typeof document.querySelectorAll === 'function' ? Array.from(document.querySelectorAll('.settings-nav-item')) : []);
+    const order = [];
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (!item || item.hidden || item.disabled) continue;
+      if (item.style && item.style.display === 'none') continue;
+      if (typeof item.hasAttribute === 'function' && item.hasAttribute('hidden')) continue;
+      const id = (item.dataset && item.dataset.settingsTab)
+        || (typeof item.getAttribute === 'function' ? item.getAttribute('data-settings-tab') : '');
+      if (id && order.indexOf(id) === -1) {
+        order.push(id);
+      }
+    }
+    return order;
+  }
+
+  function setTabSelection(item, selected) {
+    if (item.setAttribute) item.setAttribute('aria-selected', String(selected));
+    item.tabIndex = selected ? 0 : -1;
+  }
+
+  function syncTabOrientation(nav) {
+    const horizontal = typeof window.getComputedStyle === 'function' && window.getComputedStyle(nav).flexDirection === 'row';
+    if (nav.setAttribute) nav.setAttribute('aria-orientation', horizontal ? 'horizontal' : 'vertical');
+    return horizontal;
+  }
+
+  function revealSettingsTab(item) {
+    if (!item) return;
+    const nav = item.parentElement;
+    if (!nav || !nav.getBoundingClientRect || !item.getBoundingClientRect) {
+      if (item.scrollIntoView) item.scrollIntoView({ block: 'nearest', inline: 'center', behavior: getScrollBehavior() });
+      return;
+    }
+    const bounds = nav.getBoundingClientRect();
+    const tab = item.getBoundingClientRect();
+    // Scroll only the category list, even when the dialog is partially offscreen.
+    if (syncTabOrientation(nav) && nav.scrollBy) {
+      nav.scrollBy({ left: tab.left + (tab.width - bounds.width) / 2 - bounds.left,
+        behavior: getScrollBehavior() });
+    } else if (tab.top < bounds.top || tab.bottom > bounds.bottom) {
+      nav.scrollTop += tab.top < bounds.top ? tab.top - bounds.top : tab.bottom - bounds.bottom;
+    }
+  }
+
+  function onSettingsTabKeydown(event) {
+    const item = event.currentTarget;
+    if (event.target !== item || event.defaultPrevented || event.altKey ||
+        event.ctrlKey || event.metaKey || event.shiftKey) return;
+
+    const nav = item.parentElement;
+    const order = getVisibleSettingsTabOrder();
+    const index = order.indexOf(item.dataset.settingsTab);
+    if (index < 0) return;
+
+    let next;
+    if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = order.length - 1;
+    else {
+      const horizontal = syncTabOrientation(nav);
+      const rtl = horizontal && window.getComputedStyle(nav).direction === 'rtl';
+      const forward = horizontal ? (rtl ? 'ArrowLeft' : 'ArrowRight') : 'ArrowDown';
+      const back = horizontal ? (rtl ? 'ArrowRight' : 'ArrowLeft') : 'ArrowUp';
+      if (event.key !== forward && event.key !== back) return;
+      next = (index + (event.key === forward ? 1 : -1) + order.length) % order.length;
+    }
+
+    event.preventDefault();
+    if (next === index) return;
+    switchTab(order[next]);
+    document.getElementById('settings-tab-' + order[next]).focus({ preventScroll: true });
+  }
+
+  function switchTab(tabId, options) {
     if (!tabId) return;
+    const opts = options && typeof options === 'object' ? options : {};
 
     if (!cachedNavItems || !cachedNavItems.length) {
-      cachedNavItems = Array.from(document.querySelectorAll('.settings-nav-item'));
+      cachedNavItems = typeof document.querySelectorAll === 'function'
+        ? Array.from(document.querySelectorAll('.settings-nav-item'))
+        : [];
     }
     if (!cachedPanes || !cachedPanes.length) {
-      cachedPanes = Array.from(document.querySelectorAll('.settings-pane'));
+      cachedPanes = typeof document.querySelectorAll === 'function'
+        ? Array.from(document.querySelectorAll('.settings-pane'))
+        : [];
     }
-    if (!cachedContentEl) {
+    if (!cachedContentEl && typeof document.querySelector === 'function') {
       cachedContentEl = document.querySelector('.settings-content');
     }
 
+    const prevTab = currentActiveTab;
+    const tabOrder = getVisibleSettingsTabOrder();
+    if (tabOrder.length && tabOrder.indexOf(tabId) < 0) return;
+    let dir = 'none';
+    if (isReducedMotionEnabled()) {
+      dir = 'none';
+    } else if (opts.navDir === 'forward' || opts.navDir === 'back' || opts.navDir === 'none') {
+      dir = opts.navDir;
+    } else if (prevTab && prevTab !== tabId) {
+      const prevIdx = tabOrder.indexOf(prevTab);
+      const nextIdx = tabOrder.indexOf(tabId);
+      if (prevIdx !== -1 && nextIdx !== -1) {
+        dir = nextIdx > prevIdx ? 'forward' : 'back';
+      }
+    }
+
+    let activeNavItem = null;
     for (let i = 0; i < cachedNavItems.length; i++) {
       const item = cachedNavItems[i];
-      item.classList.toggle('active', item.dataset.settingsTab === tabId);
+      const itemTab = (item.dataset && item.dataset.settingsTab)
+        || (typeof item.getAttribute === 'function' ? item.getAttribute('data-settings-tab') : '');
+      const isActive = itemTab === tabId;
+      if (item.classList && typeof item.classList.toggle === 'function') {
+        item.classList.toggle('active', isActive);
+      }
+      setTabSelection(item, isActive);
+      if (isActive) activeNavItem = item;
     }
+    revealSettingsTab(activeNavItem);
 
     let activePane = null;
     for (let i = 0; i < cachedPanes.length; i++) {
       const pane = cachedPanes[i];
       const isMatch = pane.id === `settings-pane-${tabId}`;
-      pane.classList.toggle('active', isMatch);
+      if (pane.style) {
+        pane.style.transform = '';
+        pane.style.opacity = '';
+        pane.style.transition = '';
+      }
+      if (pane.classList && typeof pane.classList.toggle === 'function') {
+        pane.classList.toggle('active', isMatch);
+      }
       if (isMatch) activePane = pane;
     }
 
     currentActiveTab = tabId;
 
     if (cachedContentEl) {
+      if (typeof cachedContentEl.setAttribute === 'function') {
+        cachedContentEl.setAttribute('data-settings-dir', dir);
+      }
       cachedContentEl.scrollTop = 0;
     }
 
-    if (tabId === 'backup') {
+    if (activePane && dir !== 'none' && activePane.style) {
+      activePane.style.animation = 'none';
+      void activePane.offsetWidth;
+      activePane.style.animation = '';
+    }
+
+    if (tabId === 'backup' || tabId === 'sync') {
       updateSyncStatusDisplay();
-      requestAnimationFrame(() => {
-        updateStorageDisplay();
-      });
+      if (window.Auth && window.Auth.updateAccountChrome) window.Auth.updateAccountChrome();
+      if (tabId === 'backup') {
+        if (window.SettingsBackup && typeof window.SettingsBackup.updateStarterDataState === 'function') {
+          window.SettingsBackup.updateStarterDataState();
+        }
+        requestAnimationFrame(() => {
+          updateStorageDisplay();
+        });
+      }
     }
 
     if (tabId === 'plan' || tabId === 'ai') {
       updatePlanDisplay();
     }
 
-    if (activePane && activePane.querySelector('[data-lucide]') && window.lucide && window.lucide.createIcons) {
+    if (activePane && typeof activePane.querySelector === 'function' && activePane.querySelector('[data-lucide]') && window.lucide && window.lucide.createIcons) {
       window.lucide.createIcons({ root: activePane });
     }
   }
@@ -768,6 +777,31 @@ window.Settings = (function() {
     updateSaveStatusUI();
   }
 
+  function isObjectsEqual(a, b) {
+    if (a === b) return true;
+    if (!a || !b) return false;
+    return JSON.stringify(a) === JSON.stringify(b);
+  }
+
+  function recomputeDirtyState() {
+    if (!savedSnapshot) {
+      hasUnsavedChanges = false;
+      updateSaveStatusUI();
+      return false;
+    }
+    readControlsIntoState();
+    const themeDirty = draftThemeMode !== savedSnapshot.theme;
+    const uiDirty = !isObjectsEqual(uiSettings, savedSnapshot.ui);
+    const noteDirty = !isObjectsEqual(noteSettings, savedSnapshot.note);
+    const notifDirty = !isObjectsEqual(notificationSettings, savedSnapshot.notification);
+    const secDirty = !isObjectsEqual(securitySettings, savedSnapshot.security);
+    const accessDirty = !isObjectsEqual(accessibilitySettings, savedSnapshot.accessibility);
+
+    hasUnsavedChanges = Boolean(themeDirty || uiDirty || noteDirty || notifDirty || secDirty || accessDirty);
+    updateSaveStatusUI();
+    return hasUnsavedChanges;
+  }
+
   function markSettingsDirty() {
     hasUnsavedChanges = true;
     updateSaveStatusUI();
@@ -783,9 +817,9 @@ window.Settings = (function() {
     if (!indicator || !text) return;
 
     if (hasUnsavedChanges) {
-      indicator.style.background = 'var(--accent-primary, #5B7FFF)';
-      indicator.style.boxShadow = '0 0 6px var(--accent-glow, rgba(91, 127, 255, 0.4))';
-      text.textContent = 'Unsaved changes';
+      indicator.style.background = 'var(--accent-primary, #2A59FF)';
+      indicator.style.boxShadow = '0 0 6px var(--accent-glow, rgba(42, 89, 255, 0.4))';
+      text.textContent = t('settings.unsaved_changes');
       text.style.color = 'var(--text-primary)';
       if (saveBtn) {
         saveBtn.classList.add('has-unsaved');
@@ -793,7 +827,7 @@ window.Settings = (function() {
     } else {
       indicator.style.background = 'var(--text-tertiary, #9CA3AF)';
       indicator.style.boxShadow = 'none';
-      text.textContent = 'All changes saved';
+      text.textContent = t('settings.all_saved');
       text.style.color = 'var(--text-secondary)';
       if (saveBtn) {
         saveBtn.classList.remove('has-unsaved');
@@ -801,7 +835,7 @@ window.Settings = (function() {
     }
 
     if (saveText) {
-      saveText.textContent = 'Save Changes';
+      saveText.textContent = t('settings.save_changes');
     }
     if (saveIcon) {
       saveIcon.style.display = 'none';
@@ -837,7 +871,7 @@ window.Settings = (function() {
     if (soundSelect) notificationSettings.sound = soundSelect.value;
 
     const dailyTimeInput = document.getElementById('notif-daily-time');
-    if (dailyTimeInput) notificationSettings.dailyReminderTime = dailyTimeInput.value;
+    if (dailyTimeInput) notificationSettings.dailyReminderTime = dailyTimeInput.value || '20:00';
 
     const dailyToggle = document.getElementById('notif-daily-toggle');
     if (dailyToggle) notificationSettings.dailyReminder = dailyToggle.checked;
@@ -857,8 +891,6 @@ window.Settings = (function() {
     const autolockSelect = document.getElementById('security-autolock-select');
     if (autolockSelect) securitySettings.autoLock = autolockSelect.value;
 
-    const accessDirSelect = document.getElementById('access-direction-select');
-    if (accessDirSelect) accessibilitySettings.textDirection = accessDirSelect.value;
 
     const accessAutoDir = document.getElementById('access-auto-detect-dir');
     if (accessAutoDir) accessibilitySettings.autoDirectionDetection = accessAutoDir.checked;
@@ -870,9 +902,37 @@ window.Settings = (function() {
     if (accessMotion) accessibilitySettings.reduceMotion = accessMotion.checked;
   }
 
-  function confirmAndSaveSettings() {
+  let pendingSaveDismissal = null;
+
+  function cancelPendingSaveDismissal() {
+    const pending = pendingSaveDismissal;
+    if (!pending) return false;
+    pendingSaveDismissal = null;
+    clearTimeout(pending.timer);
+    if (pending.button) pending.button.classList.remove('btn-saved');
+    return true;
+  }
+
+  function confirmAndSaveSettings(event) {
+    if (securitySettings.pinEnabled && !securitySettings.hashedPin) {
+      if (event && event.stopImmediatePropagation) event.stopImmediatePropagation();
+      switchTab('privacy');
+      document.getElementById('security-pin-input').focus();
+      window.App.showToast(t('settings.privacy_pin_empty'), 'warning');
+      return;
+    }
+    cancelPendingSaveDismissal();
     readControlsIntoState();
-    saveSettings();
+    const saveError = saveSettings();
+    if (saveError) {
+      // Nothing was stored: keep the panel open, keep the button unsaved, and say what happened.
+      const quota = saveError.name === 'QuotaExceededError' || saveError.code === 22;
+      if (window.App && window.App.showToast) {
+        window.App.showToast(t(quota ? 'storage.full_save_failed' : 'storage.write_failed_banner'), 'error');
+      }
+      updateSaveStatusUI();
+      return;
+    }
 
     if (draftThemeMode && window.Theme && window.Theme.setMode) {
       window.Theme.setMode(draftThemeMode);
@@ -916,11 +976,11 @@ window.Settings = (function() {
       indicator.style.boxShadow = '0 0 6px rgba(16, 185, 129, 0.4)';
     }
     if (text) {
-      text.textContent = 'Changes saved';
+      text.textContent = t('settings.changes_saved', 'Changes saved');
       text.style.color = '#10B981';
     }
     if (saveText) {
-      saveText.textContent = 'Saved!';
+      saveText.textContent = t('settings.saved_status');
     }
     if (saveIcon) {
       saveIcon.style.display = 'inline-block';
@@ -934,7 +994,7 @@ window.Settings = (function() {
     }
 
     if (window.App && window.App.showToast) {
-      window.App.showToast('Settings saved successfully', 'success');
+      window.App.showToast(t('settings.saved_success', 'Settings saved successfully'), 'success', { source: 'settings-save' });
     }
 
     setTimeout(() => {
@@ -948,13 +1008,24 @@ window.Settings = (function() {
     }, 450);
   }
 
+  // Delegated listeners retain these objects. Rebuild keys in snapshot order for JSON comparison.
+  function restoreDraft(draft, snapshot) {
+    const restored = JSON.parse(JSON.stringify(snapshot));
+    Object.keys(draft).forEach(key => { delete draft[key]; });
+    Object.defineProperties(draft, Object.getOwnPropertyDescriptors(restored));
+  }
+
+  function restoreSettingsDrafts() {
+    restoreDraft(uiSettings, savedSnapshot.ui);
+    restoreDraft(noteSettings, savedSnapshot.note);
+    restoreDraft(notificationSettings, savedSnapshot.notification);
+    restoreDraft(securitySettings, savedSnapshot.security);
+    restoreDraft(accessibilitySettings, savedSnapshot.accessibility);
+  }
+
   function cancelSettings() {
     if (hasUnsavedChanges && savedSnapshot) {
-      uiSettings = JSON.parse(JSON.stringify(savedSnapshot.ui));
-      noteSettings = JSON.parse(JSON.stringify(savedSnapshot.note));
-      notificationSettings = JSON.parse(JSON.stringify(savedSnapshot.notification));
-      securitySettings = JSON.parse(JSON.stringify(savedSnapshot.security));
-      accessibilitySettings = JSON.parse(JSON.stringify(savedSnapshot.accessibility));
+      restoreSettingsDrafts();
       draftThemeMode = savedSnapshot.theme;
 
       if (window.Theme && window.Theme.setMode) {
@@ -967,7 +1038,7 @@ window.Settings = (function() {
       updateSaveStatusUI();
 
       if (window.App && window.App.showToast) {
-        window.App.showToast('Changes discarded', 'info');
+        window.App.showToast(t('settings.changes_discarded', 'Changes discarded'), 'info', { source: 'settings-discard' });
       }
     }
 
@@ -978,11 +1049,7 @@ window.Settings = (function() {
 
   function onModalClosed() {
     if (hasUnsavedChanges && savedSnapshot) {
-      uiSettings = JSON.parse(JSON.stringify(savedSnapshot.ui));
-      noteSettings = JSON.parse(JSON.stringify(savedSnapshot.note));
-      notificationSettings = JSON.parse(JSON.stringify(savedSnapshot.notification));
-      securitySettings = JSON.parse(JSON.stringify(savedSnapshot.security));
-      accessibilitySettings = JSON.parse(JSON.stringify(savedSnapshot.accessibility));
+      restoreSettingsDrafts();
       draftThemeMode = savedSnapshot.theme;
 
       if (window.Theme && window.Theme.setMode) {
@@ -995,339 +1062,255 @@ window.Settings = (function() {
       updateSaveStatusUI();
 
       if (window.App && window.App.showToast) {
-        window.App.showToast('Unsaved changes discarded', 'info');
+        window.App.showToast(t('settings.unsaved_changes_discarded', 'Unsaved changes discarded'), 'info', { source: 'settings-discard' });
       }
     }
   }
 
+  function shouldIgnoreSettingsSwipeTarget(target, contentEl) {
+    if (!target || typeof target.closest !== 'function') return false;
+    if (target.closest('input, textarea, select, [contenteditable="true"], .themed-select, .themed-select-popover, .settings-nav')) {
+      return true;
+    }
+    let node = target;
+    while (node && node !== contentEl) {
+      if (typeof node.scrollWidth === 'number' && typeof node.clientWidth === 'number' && node.scrollWidth > node.clientWidth + 2) {
+        if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+          try {
+            const ovX = window.getComputedStyle(node).overflowX;
+            if (ovX === 'auto' || ovX === 'scroll') return true;
+          } catch (e) {}
+        } else {
+          return true;
+        }
+      }
+      node = node.parentElement || null;
+    }
+    return false;
+  }
+
+  function setupSwipeNavigation() {
+    if (typeof document === 'undefined' || typeof document.querySelector !== 'function') return;
+    const contentEl = document.querySelector('#modal-settings .settings-content') || document.querySelector('.settings-content');
+    if (!contentEl || typeof contentEl.addEventListener !== 'function' || contentEl._mjSwipeBound) return;
+    contentEl._mjSwipeBound = true;
+
+    let tracking = false;
+    let startX = 0;
+    let startY = 0;
+    let startTime = 0;
+    let axisLock = null;
+    let activePaneEl = null;
+    let tabs = [];
+    let activeTabIdx = -1;
+    let snapBackTimer = null;
+
+    function clearSnapTimer() {
+      if (snapBackTimer !== null) {
+        clearTimeout(snapBackTimer);
+        snapBackTimer = null;
+      }
+    }
+
+    function resetPaneTransform(pane, animateBack) {
+      if (!pane || !pane.style) return;
+      clearSnapTimer();
+      if (animateBack && !isReducedMotionEnabled()) {
+        pane.style.transition = 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease';
+        pane.style.transform = '';
+        pane.style.opacity = '';
+        snapBackTimer = setTimeout(() => {
+          snapBackTimer = null;
+          if (pane.style) {
+            pane.style.transition = '';
+          }
+        }, 200);
+      } else {
+        pane.style.transition = '';
+        pane.style.transform = '';
+        pane.style.opacity = '';
+      }
+    }
+
+    function isRtlLayout() {
+      if (typeof document !== 'undefined' && document.documentElement && typeof document.documentElement.getAttribute === 'function') {
+        return document.documentElement.getAttribute('dir') === 'rtl';
+      }
+      return false;
+    }
+
+    contentEl.addEventListener('touchstart', (e) => {
+      if (!e || !e.touches || e.touches.length !== 1) {
+        tracking = false;
+        return;
+      }
+      const modal = typeof document.getElementById === 'function' ? document.getElementById('modal-settings') : null;
+      if (modal && modal.classList && !modal.classList.contains('active')) {
+        tracking = false;
+        return;
+      }
+      if (shouldIgnoreSettingsSwipeTarget(e.target, contentEl)) {
+        tracking = false;
+        return;
+      }
+      const touch = e.touches[0];
+      if (!touch) return;
+      clearSnapTimer();
+      tabs = getVisibleSettingsTabOrder();
+      activeTabIdx = tabs.indexOf(currentActiveTab);
+      if (tabs.length < 2 || activeTabIdx === -1) {
+        tracking = false;
+        return;
+      }
+      activePaneEl = typeof contentEl.querySelector === 'function'
+        ? (contentEl.querySelector(`#settings-pane-${currentActiveTab}`) || contentEl.querySelector('.settings-pane.active'))
+        : null;
+      if (activePaneEl && activePaneEl.style) {
+        activePaneEl.style.transition = '';
+        activePaneEl.style.transform = '';
+        activePaneEl.style.opacity = '';
+      }
+      tracking = true;
+      axisLock = null;
+      startX = touch.clientX;
+      startY = touch.clientY;
+      startTime = Date.now();
+    }, { passive: true });
+
+    contentEl.addEventListener('touchmove', (e) => {
+      if (!tracking) return;
+      if (!e || !e.touches || e.touches.length !== 1) {
+        resetPaneTransform(activePaneEl, true);
+        tracking = false;
+        return;
+      }
+      const touch = e.touches[0];
+      if (!touch) return;
+      const dx = touch.clientX - startX;
+      const dy = touch.clientY - startY;
+
+      if (!axisLock) {
+        if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+        if (Math.abs(dy) > Math.abs(dx) * 1.1) {
+          axisLock = 'y';
+          tracking = false;
+          return;
+        }
+        axisLock = 'x';
+      }
+
+      if (axisLock === 'x' && activePaneEl && activePaneEl.style && !isReducedMotionEnabled()) {
+        const rtl = isRtlLayout();
+        const step = rtl ? (dx > 0 ? 1 : -1) : (dx < 0 ? 1 : -1);
+        const atEdge = (activeTabIdx === 0 && step < 0) || (activeTabIdx === tabs.length - 1 && step > 0);
+        const factor = atEdge ? 0.18 : 0.42;
+        const cap = atEdge ? 26 : 72;
+        const offset = Math.max(-cap, Math.min(cap, dx * factor));
+        activePaneEl.style.transition = 'none';
+        activePaneEl.style.transform = `translateX(${offset}px)`;
+        activePaneEl.style.opacity = String(Math.max(0.72, 1 - Math.abs(offset) / 220));
+      }
+    }, { passive: true });
+
+    function finishSwipe(e, canceled) {
+      if (!tracking) return;
+      const wasLockedX = axisLock === 'x';
+      tracking = false;
+      axisLock = null;
+
+      if (canceled) {
+        resetPaneTransform(activePaneEl, wasLockedX);
+        activePaneEl = null;
+        return;
+      }
+
+      const touch = (e && e.changedTouches && e.changedTouches[0])
+        || (e && e.touches && e.touches[0])
+        || null;
+      if (!touch) {
+        resetPaneTransform(activePaneEl, wasLockedX);
+        activePaneEl = null;
+        return;
+      }
+
+      const dx = touch.clientX - startX;
+      const dy = touch.clientY - startY;
+      const elapsed = Math.max(1, Date.now() - startTime);
+      const isQuickFlick = Math.abs(dx) >= 28 && elapsed < 260 && Math.abs(dx) > Math.abs(dy) * 1.35;
+      const isLongSwipe = Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.2;
+
+      if (isQuickFlick || isLongSwipe) {
+        const rtl = isRtlLayout();
+        const step = rtl ? (dx > 0 ? 1 : -1) : (dx < 0 ? 1 : -1);
+        const nextIdx = activeTabIdx + step;
+        if (nextIdx >= 0 && nextIdx < tabs.length) {
+          resetPaneTransform(activePaneEl, false);
+          activePaneEl = null;
+          switchTab(tabs[nextIdx], { navDir: step > 0 ? 'forward' : 'back' });
+          return;
+        }
+      }
+
+      resetPaneTransform(activePaneEl, wasLockedX);
+      activePaneEl = null;
+    }
+
+    contentEl.addEventListener('touchend', (e) => finishSwipe(e, false), { passive: true });
+    contentEl.addEventListener('touchcancel', (e) => finishSwipe(e, true), { passive: true });
+  }
+
   function setupEventListeners() {
     // 1. Tab Navigation
+    const nav = document.querySelector('#modal-settings .settings-nav');
+    if (nav) {
+      syncTabOrientation(nav);
+      if (window.addEventListener) window.addEventListener('resize', () => syncTabOrientation(nav));
+    }
     document.querySelectorAll('.settings-nav-item').forEach(item => {
-      item.addEventListener('click', () => {
-        const tab = item.dataset.settingsTab;
-        if (tab) switchTab(tab);
-      });
+      const tab = item.dataset.settingsTab;
+      const pane = document.getElementById('settings-pane-' + tab);
+      if (pane && pane.id && item.setAttribute && pane.setAttribute) {
+        item.id = 'settings-tab-' + tab;
+        item.setAttribute('role', 'tab');
+        item.setAttribute('aria-controls', pane.id);
+        pane.setAttribute('role', 'tabpanel');
+        pane.setAttribute('aria-labelledby', item.id);
+        setTabSelection(item, tab === currentActiveTab);
+        item.addEventListener('keydown', onSettingsTabKeydown);
+      }
+      item.addEventListener('click', () => switchTab(tab));
     });
-
-    // 2. Theme Choice Cards
-    document.querySelectorAll('.theme-choice-card').forEach(card => {
-      card.addEventListener('click', () => {
-        const choice = card.dataset.themeChoice;
-        if (choice) {
-          draftThemeMode = choice;
-          if (window.Theme && window.Theme.preview) {
-            window.Theme.preview(choice);
-          } else if (window.Theme && window.Theme.setMode) {
-            window.Theme.setMode(choice);
-          }
-          document.querySelectorAll('.theme-choice-card').forEach(c => c.classList.remove('active'));
-          card.classList.add('active');
-          markSettingsDirty();
-        }
-      });
-    });
-
-    // 3. Accent Swatches
-    document.querySelectorAll('.accent-swatch-btn[data-accent]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const accent = btn.dataset.accent || 'default';
-        uiSettings.accentColor = accent;
-        applySettings();
-        document.querySelectorAll('.accent-swatch-btn[data-accent]').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        markSettingsDirty();
-      });
-    });
-
-    // 4. Density Segmented Control
-    document.querySelectorAll('.density-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const density = btn.dataset.density || 'comfortable';
-        uiSettings.density = density;
-        applySettings();
-        document.querySelectorAll('.density-btn').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        markSettingsDirty();
-      });
-    });
-
-    // 5. Typography selects (live preview)
-    const fontSelect = document.getElementById('ui-font-family');
-    if (fontSelect) {
-      fontSelect.addEventListener('change', (e) => {
-        uiSettings.fontFamily = e.target.value;
-        applySettings();
-        markSettingsDirty();
-      });
-    }
-
-    const sizeSelect = document.getElementById('ui-font-size');
-    if (sizeSelect) {
-      sizeSelect.addEventListener('change', (e) => {
-        uiSettings.fontSize = e.target.value;
-        applySettings();
-        markSettingsDirty();
-      });
-    }
-
-    // 6. Notes Color Swatches
-    document.querySelectorAll('#notes-default-color-swatches .accent-swatch-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const color = btn.dataset.color || '#FFF9C4';
-        noteSettings.defaultColor = color;
-        document.querySelectorAll('#notes-default-color-swatches .accent-swatch-btn').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        markSettingsDirty();
-      });
-    });
-
-    // Live Note Settings Listeners
-    document.querySelectorAll('.view-choice-card').forEach(card => {
-      card.addEventListener('click', () => {
-        const choice = card.dataset.viewChoice;
-        if (choice) {
-          noteSettings.defaultView = choice;
-          const hiddenInput = document.getElementById('notes-default-view');
-          if (hiddenInput) hiddenInput.value = choice;
-          document.querySelectorAll('.view-choice-card').forEach(c => c.classList.remove('active'));
-          card.classList.add('active');
-          markSettingsDirty();
-        }
-      });
-    });
-
-    const noteViewSelect = document.getElementById('notes-default-view');
-    if (noteViewSelect) {
-      noteViewSelect.addEventListener('change', (e) => {
-        noteSettings.defaultView = e.target.value;
-        markSettingsDirty();
-      });
-    }
-
-    const noteSortSelect = document.getElementById('notes-default-sort');
-    if (noteSortSelect) {
-      noteSortSelect.addEventListener('change', (e) => {
-        noteSettings.defaultSort = e.target.value;
-        markSettingsDirty();
-      });
-    }
-
-    const previewToggle = document.getElementById('notes-show-preview');
-    if (previewToggle) {
-      previewToggle.addEventListener('change', (e) => {
-        noteSettings.showPreview = e.target.checked;
-        markSettingsDirty();
-      });
-    }
-
-    const timestampToggle = document.getElementById('notes-show-timestamps');
-    if (timestampToggle) {
-      timestampToggle.addEventListener('change', (e) => {
-        noteSettings.showTimestamps = e.target.checked;
-        markSettingsDirty();
-      });
-    }
-
-    const deleteToggle = document.getElementById('notes-confirm-delete');
-    if (deleteToggle) {
-      deleteToggle.addEventListener('change', (e) => {
-        noteSettings.confirmDelete = e.target.checked;
-        markSettingsDirty();
-      });
-    }
-
-    // 7. Notification Listeners
-    const startOfWeekSelect = document.getElementById('notif-start-of-week');
-    if (startOfWeekSelect) {
-      startOfWeekSelect.addEventListener('change', (e) => {
-        notificationSettings.startOfWeek = e.target.value;
-        markSettingsDirty();
-      });
-    }
-
-    const soundSelect = document.getElementById('notif-sound-select');
-    if (soundSelect) {
-      soundSelect.addEventListener('change', (e) => {
-        notificationSettings.sound = e.target.value;
-        markSettingsDirty();
-      });
-    }
-
-    const testSoundBtn = document.getElementById('btn-test-sound');
-    if (testSoundBtn) {
-      testSoundBtn.addEventListener('click', () => {
-        playNotificationSound();
-      });
-    }
-
-    const permBtn = document.getElementById('btn-request-notification-perm');
-    if (permBtn) {
-      permBtn.addEventListener('click', async () => {
-        if (!('Notification' in window)) {
-          if (window.App && window.App.showToast) window.App.showToast('Notifications are not supported in this browser.', 'warning');
-          return;
-        }
-        try {
-          const res = await Notification.requestPermission();
-          updateNotificationBadge();
-          if (res === 'granted') {
-            notificationSettings.enabled = true;
-            markSettingsDirty();
-            playNotificationSound('chime');
-            if (window.App && window.App.showToast) window.App.showToast('Desktop notifications enabled.', 'success');
-          } else {
-            if (window.App && window.App.showToast) window.App.showToast('Notification permission was not granted.', 'info');
-          }
-        } catch (err) {
-          console.warn('Notification permission error', err);
-        }
-      });
-    }
-
-    const dailyTimeInput = document.getElementById('notif-daily-time');
-    if (dailyTimeInput) {
-      dailyTimeInput.addEventListener('change', (e) => {
-        notificationSettings.dailyReminderTime = e.target.value;
-        markSettingsDirty();
-      });
-    }
-
-    const dailyToggle = document.getElementById('notif-daily-toggle');
-    if (dailyToggle) {
-      dailyToggle.addEventListener('change', (e) => {
-        notificationSettings.dailyReminder = e.target.checked;
-        markSettingsDirty();
-      });
-    }
-
-    const dueToggle = document.getElementById('notif-due-toggle');
-    if (dueToggle) {
-      dueToggle.addEventListener('change', (e) => {
-        notificationSettings.dueReminders = e.target.checked;
-        markSettingsDirty();
-      });
-    }
-
-    const streakToggle = document.getElementById('notif-streak-toggle');
-    if (streakToggle) {
-      streakToggle.addEventListener('change', (e) => {
-        notificationSettings.streakReminders = e.target.checked;
-        markSettingsDirty();
-      });
-    }
-
-    const weeklyToggle = document.getElementById('notif-weekly-digest');
-    if (weeklyToggle) {
-      weeklyToggle.addEventListener('change', (e) => {
-        notificationSettings.weeklyDigest = e.target.checked;
-        markSettingsDirty();
-      });
-    }
-
-    // 8. Privacy & Security Listeners
-    const pinToggle = document.getElementById('security-pin-toggle');
-    const pinConfigArea = document.getElementById('security-pin-config');
-    if (pinToggle) {
-      pinToggle.addEventListener('change', (e) => {
-        securitySettings.pinEnabled = e.target.checked;
-        if (pinConfigArea) pinConfigArea.style.display = e.target.checked ? 'block' : 'none';
-        if (!e.target.checked) {
-          securitySettings.hashedPin = '';
-        }
-        markSettingsDirty();
-      });
-    }
-
-    const savePinBtn = document.getElementById('btn-save-pin');
-    const pinInput = document.getElementById('security-pin-input');
-    if (savePinBtn && pinInput) {
-      savePinBtn.addEventListener('click', async () => {
-        const pin = pinInput.value.trim();
-        if (pin.length !== 4 || isNaN(pin)) {
-          if (window.App && window.App.showToast) window.App.showToast('PIN must be exactly 4 numeric digits.', 'warning');
-          return;
-        }
-        securitySettings.hashedPin = await hashPin(pin);
-        securitySettings.pinEnabled = true;
-        saveSettings();
-        if (savedSnapshot && savedSnapshot.security) {
-          savedSnapshot.security.hashedPin = securitySettings.hashedPin;
-          savedSnapshot.security.pinEnabled = true;
-        }
-        pinInput.value = '';
-        const statusText = document.getElementById('security-pin-status-text');
-        if (statusText) statusText.textContent = 'PIN saved securely. Enter 4 digits to change.';
-        if (window.App && window.App.showToast) window.App.showToast('Passcode saved successfully.', 'success');
-      });
-    }
-
-    const privacyBlurToggle = document.getElementById('security-privacy-blur');
-    if (privacyBlurToggle) {
-      privacyBlurToggle.addEventListener('change', (e) => {
-        securitySettings.privacyBlur = e.target.checked;
-        markSettingsDirty();
-      });
-    }
-
-    const autolockSelect = document.getElementById('security-autolock-select');
-    if (autolockSelect) {
-      autolockSelect.addEventListener('change', (e) => {
-        securitySettings.autoLock = e.target.value;
-        markSettingsDirty();
-        resetInactivityTimer();
-      });
-    }
-
-
-    const clearCacheBtn = document.getElementById('btn-clear-search-cache');
-    if (clearCacheBtn) {
-      clearCacheBtn.addEventListener('click', () => {
-        try {
-          localStorage.removeItem('mj_search_history');
-          localStorage.removeItem('mj_ai_embeddings');
-          localStorage.removeItem('mj_cached_results');
-          if (window.AISearch && window.AISearch.updateEmbeddings) {
-            window.AISearch.updateEmbeddings();
-          }
-          if (window.App && window.App.showToast) {
-            window.App.showToast('Local search and query cache purged.', 'success');
-          }
-        } catch (err) {
-          console.warn('Cache purge error', err);
-        }
-      });
-    }
-
-    const revokeAiConsentBtn = document.getElementById('btn-revoke-ai-consent');
-    if (revokeAiConsentBtn) {
-      revokeAiConsentBtn.addEventListener('click', () => {
-        localStorage.removeItem('mj_ai_remote_consent');
-        if (window.AIProvider) {
-          const s = window.AIProvider.getSettings();
-          s.allowRemote = false;
-        }
-        if (window.App && window.App.showToast) {
-          window.App.showToast('Remote AI processing consent revoked. Local heuristic mode active.', 'info');
-        }
-      });
-    }
+    setupSwipeNavigation();
 
     // 9. Settings Modal Open button
     const settingsBtn = document.getElementById('settings-btn');
     if (settingsBtn) {
       settingsBtn.addEventListener('click', () => {
+        const sidebar = document.getElementById('sidebar');
+        const backdrop = document.getElementById('sidebar-backdrop');
+        if (sidebar) sidebar.classList.remove('mobile-open');
+        if (backdrop) backdrop.classList.remove('active');
+
         syncControlsWithState();
         captureSettingsSnapshot();
         updatePlanDisplay();
+        if (window.SettingsBackup && typeof window.SettingsBackup.updateStarterDataState === 'function') {
+          window.SettingsBackup.updateStarterDataState();
+        }
+        if (window.Entitlements && window.Entitlements.refresh) {
+          window.Entitlements.refresh();
+        }
         if (window.App && window.App.openModal) {
           window.App.openModal('modal-settings');
         }
+        if (typeof requestAnimationFrame === 'function') {
+          requestAnimationFrame(() => {
+            const activeItem = document.querySelector('#modal-settings .settings-nav-item.active');
+            revealSettingsTab(activeItem);
+          });
+        }
       });
     }
-
-    window.addEventListener('myjourney:entitlements-changed', () => {
-      updatePlanDisplay();
-    });
 
     // 10. Save Settings button
     const saveBtn = document.getElementById('save-settings-btn');
@@ -1338,155 +1321,44 @@ window.Settings = (function() {
     // 11. Cancel Settings button
     const cancelBtn = document.getElementById('cancel-settings-btn');
     if (cancelBtn) {
-      cancelBtn.addEventListener('click', cancelSettings);
-    }
-
-    // 17. Data & Backup Action Listeners
-    const syncNowBtn = document.getElementById('btn-sync-now');
-    if (syncNowBtn) {
-      syncNowBtn.addEventListener('click', triggerSyncNow);
-    }
-
-    const deleteCloudDataBtn = document.getElementById('btn-delete-cloud-data');
-    if (deleteCloudDataBtn) {
-      deleteCloudDataBtn.addEventListener('click', () => {
-        const confirmed = window.confirm(
-          'Delete Cloud Data:\n\nAre you sure you want to delete all synced notes, habits, goals, and tasks stored in Supabase?\n\nYour local data on this device will NOT be deleted.'
-        );
-        if (confirmed && window.Auth && window.Auth.deleteCloudAccountAndData) {
-          window.Auth.deleteCloudAccountAndData();
-        }
-      });
-    }
-
-    const exportEncryptedBtn = document.getElementById('btn-export-encrypted');
-    if (exportEncryptedBtn) {
-      exportEncryptedBtn.addEventListener('click', () => {
-        if (window.Backup && window.Backup.openExportEncryptedModal) {
-          window.Backup.openExportEncryptedModal();
-        }
-      });
-    }
-
-    const reqPersistBtn = document.getElementById('btn-request-persistence');
-    if (reqPersistBtn) {
-      reqPersistBtn.addEventListener('click', async () => {
-        if (window.Storage && window.Storage.requestPersistence) {
-          const granted = await window.Storage.requestPersistence();
-          updateStorageDisplay();
-          if (window.App && window.App.showToast) {
-            if (granted) {
-              window.App.showToast('Persistent storage granted by browser', 'success');
-            } else {
-              window.App.showToast('Browser maintained default storage policy', 'info');
-            }
+      cancelBtn.addEventListener('click', () => {
+        if (hasUnsavedChanges) {
+          if (window.App && window.App.openModal) {
+            window.App.openModal('modal-settings-unsaved');
           }
+        } else {
+          cancelSettings();
         }
       });
     }
 
-    const exportJsonBtn = document.getElementById('export-btn');
-    if (exportJsonBtn) {
-      exportJsonBtn.addEventListener('click', () => {
-        if (window.Backup) window.Backup.exportJSON();
-        else localStorage.setItem('mj_last_export', new Date().toISOString());
+    // 12. Settings Unsaved Confirmation Dialog buttons
+    const unsavedDiscardBtn = document.getElementById('settings-unsaved-discard-btn');
+    if (unsavedDiscardBtn) {
+      unsavedDiscardBtn.addEventListener('click', () => {
+        if (window.App && window.App.closeModal) {
+          window.App.closeModal('modal-settings-unsaved');
+        }
+        cancelSettings();
       });
     }
 
-    const exportVaultBtn = document.getElementById('btn-export-vault-zip');
-    if (exportVaultBtn) {
-      exportVaultBtn.addEventListener('click', () => {
-        if (window.Backup) window.Backup.exportMarkdownVaultZip();
+    const unsavedSaveBtn = document.getElementById('settings-unsaved-save-btn');
+    if (unsavedSaveBtn) {
+      unsavedSaveBtn.addEventListener('click', () => {
+        if (window.App && window.App.closeModal) {
+          window.App.closeModal('modal-settings-unsaved');
+        }
+        confirmAndSaveSettings();
       });
     }
 
-    const exportMdBtn = document.getElementById('btn-export-markdown');
-    if (exportMdBtn) {
-      exportMdBtn.addEventListener('click', () => {
-        if (window.Backup) window.Backup.exportUnifiedMarkdown();
-        else exportNotesToMarkdown();
-      });
-    }
-
-    const exportTasksCsvBtn = document.getElementById('btn-export-tasks-csv');
-    if (exportTasksCsvBtn) {
-      exportTasksCsvBtn.addEventListener('click', () => {
-        if (window.Backup) window.Backup.exportTasksCSV();
-      });
-    }
-
-    const exportGoalsCsvBtn = document.getElementById('btn-export-goals-csv');
-    if (exportGoalsCsvBtn) {
-      exportGoalsCsvBtn.addEventListener('click', () => {
-        if (window.Backup) window.Backup.exportGoalsCSV();
-      });
-    }
-
-    const exportHabitsCsvBtn = document.getElementById('btn-export-habits-csv');
-    if (exportHabitsCsvBtn) {
-      exportHabitsCsvBtn.addEventListener('click', () => {
-        if (window.Backup) window.Backup.exportHabitsCSV();
-      });
-    }
-
-    const exportJournalCsvBtn = document.getElementById('btn-export-journal-csv');
-    if (exportJournalCsvBtn) {
-      exportJournalCsvBtn.addEventListener('click', () => {
-        if (window.Backup) window.Backup.exportJournalCSV();
-      });
-    }
-
-    const exportAllCsvZipBtn = document.getElementById('btn-export-all-csv-zip');
-    if (exportAllCsvZipBtn) {
-      exportAllCsvZipBtn.addEventListener('click', () => {
-        if (window.Backup) window.Backup.exportAllCSVZip();
-      });
-    }
-
-    const clearAppCacheBtn = document.getElementById('btn-clear-app-cache');
-    if (clearAppCacheBtn) {
-      clearAppCacheBtn.addEventListener('click', clearAppCache);
-    }
-
-    const wipeWorkspaceBtn = document.getElementById('btn-wipe-workspace');
-    if (wipeWorkspaceBtn) {
-      wipeWorkspaceBtn.addEventListener('click', resetWorkspace);
-    }
-
-    // 18. Accessibility & Writing Controls
-    const accessDirSelect = document.getElementById('access-direction-select');
-    if (accessDirSelect) {
-      accessDirSelect.addEventListener('change', () => {
-        accessibilitySettings.textDirection = accessDirSelect.value;
-        applySettings();
-        markSettingsDirty();
-      });
-    }
-
-    const accessAutoDir = document.getElementById('access-auto-detect-dir');
-    if (accessAutoDir) {
-      accessAutoDir.addEventListener('change', () => {
-        accessibilitySettings.autoDirectionDetection = accessAutoDir.checked;
-        applySettings();
-        markSettingsDirty();
-      });
-    }
-
-    const accessContrast = document.getElementById('access-high-contrast');
-    if (accessContrast) {
-      accessContrast.addEventListener('change', () => {
-        accessibilitySettings.highContrast = accessContrast.checked;
-        applySettings();
-        markSettingsDirty();
-      });
-    }
-
-    const accessMotion = document.getElementById('access-reduce-motion');
-    if (accessMotion) {
-      accessMotion.addEventListener('change', () => {
-        accessibilitySettings.reduceMotion = accessMotion.checked;
-        applySettings();
-        markSettingsDirty();
+    const unsavedKeepBtn = document.getElementById('settings-unsaved-keep-btn');
+    if (unsavedKeepBtn) {
+      unsavedKeepBtn.addEventListener('click', () => {
+        if (window.App && window.App.closeModal) {
+          window.App.closeModal('modal-settings-unsaved');
+        }
       });
     }
 
@@ -1499,10 +1371,24 @@ window.Settings = (function() {
         if (settingsModal) {
           const isOpen = settingsModal.classList.contains('active');
           if (isOpen) {
-            if (window.App && window.App.closeModal) window.App.closeModal('modal-settings');
+            if (hasUnsavedChanges) {
+              if (window.App && window.App.openModal) {
+                window.App.openModal('modal-settings-unsaved');
+              }
+            } else {
+              if (window.App && window.App.closeModal) window.App.closeModal('modal-settings');
+            }
           } else {
+            const sidebar = document.getElementById('sidebar');
+            const backdrop = document.getElementById('sidebar-backdrop');
+            if (sidebar) sidebar.classList.remove('mobile-open');
+            if (backdrop) backdrop.classList.remove('active');
+
             syncControlsWithState();
             captureSettingsSnapshot();
+            if (window.SettingsBackup && typeof window.SettingsBackup.updateStarterDataState === 'function') {
+              window.SettingsBackup.updateStarterDataState();
+            }
             if (window.App && window.App.openModal) window.App.openModal('modal-settings');
           }
         }
@@ -1517,6 +1403,25 @@ window.Settings = (function() {
           e.preventDefault();
           const settingsModal = document.getElementById('modal-settings');
           if (settingsModal && settingsModal.classList.contains('active')) {
+            if (hasUnsavedChanges) {
+              if (window.App && window.App.openModal) {
+                window.App.openModal('modal-settings-unsaved');
+              }
+              return;
+            }
+            const currentSection = (window.App && typeof window.App.getActiveSection === 'function')
+              ? window.App.getActiveSection()
+              : null;
+            if (currentSection && currentSection === targetSection) {
+              if (window.App && window.App.closeModal) window.App.closeModal(settingsModal);
+              return;
+            }
+            if (window.App && typeof window.App.closeLayer === 'function') {
+              const closed = window.App.closeLayer('modal-settings', { consumeOnly: true });
+              if (!closed && window.App.closeModal) window.App.closeModal(settingsModal);
+              window.App.navigate(targetSection, { replaceHistory: true });
+              return;
+            }
             if (window.App && window.App.closeModal) window.App.closeModal(settingsModal);
           }
           window.App.navigate(targetSection);
@@ -1524,676 +1429,55 @@ window.Settings = (function() {
       }
     });
 
-    // 20. About & Support Actions
-    const checkUpdatesBtn = document.getElementById('btn-check-updates');
-    if (checkUpdatesBtn) {
-      checkUpdatesBtn.addEventListener('click', checkForUpdates);
-    }
-
-    setupFeedbackHandlers();
-  }
-
-  // ============================================
-  // 6. Data & Backup Functions
-  // ============================================
-
-  function decodeHtmlEntities(str) {
-    if (!str) return '';
-    return str
-      .replace(/&amp;/g, '&')
-      .replace(/&lt;/g, '<')
-      .replace(/&gt;/g, '>')
-      .replace(/&quot;/g, '"')
-      .replace(/&#39;/g, "'")
-      .replace(/&nbsp;/g, ' ');
-  }
-
-  function htmlToMarkdown(html) {
-    if (!html) return '';
-    let md = html
-      .replace(/<h1[^>]*>(.*?)<\/h1>/gi, '# $1\n\n')
-      .replace(/<h2[^>]*>(.*?)<\/h2>/gi, '## $1\n\n')
-      .replace(/<h3[^>]*>(.*?)<\/h3>/gi, '### $1\n\n')
-      .replace(/<blockquote[^>]*>(.*?)<\/blockquote>/gi, '> $1\n\n')
-      .replace(/<pre[^>]*><code[^>]*>(.*?)<\/code><\/pre>/gis, '```\n$1\n```\n\n')
-      .replace(/<code[^>]*>(.*?)<\/code>/gi, '`$1`')
-      .replace(/<strong[^>]*>(.*?)<\/strong>/gi, '**$1**')
-      .replace(/<b[^>]*>(.*?)<\/b>/gi, '**$1**')
-      .replace(/<em[^>]*>(.*?)<\/em>/gi, '*$1*')
-      .replace(/<i[^>]*>(.*?)<\/i>/gi, '*$1*')
-      .replace(/<u[^>]*>(.*?)<\/u>/gi, '_$1_')
-      .replace(/<s[^>]*>(.*?)<\/s>/gi, '~~$1~~')
-      .replace(/<strike[^>]*>(.*?)<\/strike>/gi, '~~$1~~')
-      .replace(/<li[^>]*>(.*?)<\/li>/gi, '- $1\n')
-      .replace(/<p[^>]*>(.*?)<\/p>/gi, '$1\n\n')
-      .replace(/<br\s*[\/]?>/gi, '\n')
-      .replace(/<[^>]+>/g, '');
-
-    md = decodeHtmlEntities(md);
-    return md.replace(/\n{3,}/g, '\n\n').trim();
-  }
-
-  function exportNotesToMarkdown() {
-    const thoughts = (window.Storage && window.Storage.getData('mj_braindump')) || [];
-    const journals = (window.Storage && window.Storage.getData('mj_journal')) || [];
-    const goals = (window.Storage && window.Storage.getData('mj_goals')) || [];
-    const tasks = (window.Storage && window.Storage.getData('mj_tasks')) || [];
-
-    const dateStr = new Date().toISOString().split('T')[0];
-    let md = `# My Journey Workspace Export\n\n`;
-    md += `*Exported on ${new Date().toLocaleDateString()} at ${new Date().toLocaleTimeString()}*\n\n`;
-    md += `---\n\n`;
-
-    // Notes
-    md += `## Brain Dump & Notes (${thoughts.length})\n\n`;
-    if (thoughts.length === 0) {
-      md += `*No notes found in workspace.*\n\n`;
-    } else {
-      thoughts.forEach((item, idx) => {
-        const title = item.title ? item.title.trim() : `Note ${idx + 1}`;
-        const created = item.createdAt ? new Date(item.createdAt).toLocaleDateString() : '';
-        const folder = item.folder ? `Folder: ${item.folder}` : '';
-        const tags = (item.tags && item.tags.length > 0) ? `Tags: ${item.tags.map(t => '#' + t).join(' ')}` : '';
-        const meta = [created, folder, tags].filter(Boolean).join(' | ');
-
-        md += `### ${title}\n`;
-        if (meta) md += `*${meta}*\n\n`;
-        md += `${htmlToMarkdown(item.text || '')}\n\n`;
-        md += `---\n\n`;
-      });
-    }
-
-    // Journal
-    md += `## Journal Entries (${journals.length})\n\n`;
-    if (journals.length === 0) {
-      md += `*No journal entries found in workspace.*\n\n`;
-    } else {
-      journals.forEach(entry => {
-        const title = entry.title ? entry.title.trim() : 'Journal Entry';
-        const date = entry.date || (entry.createdAt ? new Date(entry.createdAt).toLocaleDateString() : '');
-        const mood = entry.mood ? `Mood: ${entry.mood}` : '';
-        const tags = (entry.tags && entry.tags.length > 0) ? `Tags: ${entry.tags.map(t => '#' + t).join(' ')}` : '';
-        const meta = [date, mood, tags].filter(Boolean).join(' | ');
-
-        md += `### ${date} - ${title}\n`;
-        if (meta) md += `*${meta}*\n\n`;
-        md += `${entry.content || ''}\n\n`;
-        md += `---\n\n`;
-      });
-    }
-
-    // Goals
-    md += `## Goals (${goals.length})\n\n`;
-    if (goals.length === 0) {
-      md += `*No goals recorded.*\n\n`;
-    } else {
-      goals.forEach(goal => {
-        md += `### ${goal.title || 'Untitled Goal'} [Status: ${goal.status || 'active'}]\n`;
-        if (goal.description) md += `${goal.description}\n\n`;
-        if (goal.deadline) md += `*Deadline: ${goal.deadline}*\n\n`;
-        if (goal.milestones && goal.milestones.length > 0) {
-          md += `Milestones:\n`;
-          goal.milestones.forEach(m => {
-            md += `- [${m.completed ? 'x' : ' '}] ${m.text}\n`;
-          });
-          md += `\n`;
+    const sharedOptions = {
+      markSettingsDirty,
+      applySettings,
+      saveSettings,
+      populateSettingsForm: syncControlsWithState,
+      getUiSettings: () => uiSettings,
+      getNoteSettings: () => noteSettings,
+      getNotificationSettings: () => notificationSettings,
+      getSecuritySettings: () => securitySettings,
+      commitSecurity: commitSecuritySettings,
+      getAccessibilitySettings: () => accessibilitySettings,
+      recomputeDirtyState,
+      setDraftThemeMode: (mode) => {
+        draftThemeMode = mode;
+        if (savedSnapshot && savedSnapshot.theme === mode) {
+          recomputeDirtyState();
+        } else if (savedSnapshot && savedSnapshot.theme !== mode) {
+          markSettingsDirty();
         }
-        md += `---\n\n`;
-      });
-    }
-
-    // Tasks
-    md += `## Tasks (${tasks.length})\n\n`;
-    if (tasks.length === 0) {
-      md += `*No tasks recorded.*\n\n`;
-    } else {
-      tasks.forEach(t => {
-        const check = t.status === 'done' ? 'x' : ' ';
-        const priority = t.priority ? ` [Priority: ${t.priority}]` : '';
-        const due = t.dueDate ? ` (Due: ${t.dueDate})` : '';
-        md += `- [${check}] ${t.title}${priority}${due}\n`;
-        if (t.description) md += `  ${t.description}\n`;
-      });
-      md += `\n`;
-    }
-
-    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `my-journey-notes-${dateStr}.md`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-
-    localStorage.setItem('mj_last_export', new Date().toISOString());
-    if (window.App && window.App.showToast) {
-      window.App.showToast('Markdown notes exported successfully', 'success');
-    }
-  }
-
-  function exportNotesToTxt() {
-    const thoughts = (window.Storage && window.Storage.getData('mj_braindump')) || [];
-    const journals = (window.Storage && window.Storage.getData('mj_journal')) || [];
-    const tasks = (window.Storage && window.Storage.getData('mj_tasks')) || [];
-
-    const dateStr = new Date().toISOString().split('T')[0];
-    let txt = `MY JOURNEY - WORKSPACE ARCHIVE\n`;
-    txt += `Exported: ${new Date().toLocaleString()}\n`;
-    txt += `============================================================\n\n`;
-
-    txt += `1. BRAIN DUMP & NOTES (${thoughts.length})\n`;
-    txt += `------------------------------------------------------------\n\n`;
-    thoughts.forEach((item, idx) => {
-      txt += `[${idx + 1}] ${item.title || 'Untitled Note'}\n`;
-      if (item.createdAt) txt += `Date: ${new Date(item.createdAt).toLocaleString()}\n`;
-      if (item.folder) txt += `Folder: ${item.folder}\n`;
-      if (item.tags && item.tags.length > 0) txt += `Tags: ${item.tags.join(', ')}\n`;
-      txt += `\n${htmlToMarkdown(item.text || '')}\n\n`;
-      txt += `--------------------\n\n`;
-    });
-
-    txt += `\n2. JOURNAL ENTRIES (${journals.length})\n`;
-    txt += `------------------------------------------------------------\n\n`;
-    journals.forEach((entry, idx) => {
-      txt += `[${idx + 1}] ${entry.date || 'No Date'} - ${entry.title || 'Untitled'}\n`;
-      if (entry.mood) txt += `Mood: ${entry.mood}\n`;
-      if (entry.tags && entry.tags.length > 0) txt += `Tags: ${entry.tags.join(', ')}\n`;
-      txt += `\n${entry.content || ''}\n\n`;
-      txt += `--------------------\n\n`;
-    });
-
-    txt += `\n3. TASKS\n`;
-    txt += `------------------------------------------------------------\n\n`;
-    tasks.forEach(t => {
-      txt += `[${t.status === 'done' ? 'X' : ' '}] ${t.title}${t.dueDate ? ' (Due: ' + t.dueDate + ')' : ''}\n`;
-    });
-
-    const blob = new Blob([txt], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `my-journey-archive-${dateStr}.txt`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-
-    localStorage.setItem('mj_last_export', new Date().toISOString());
-    if (window.App && window.App.showToast) {
-      window.App.showToast('Plain text archive exported successfully', 'success');
-    }
-  }
-
-  async function updateStorageDisplay() {
-    const textEl = document.getElementById('storage-usage-text');
-    const barEl = document.getElementById('storage-usage-bar');
-    const notesEl = document.getElementById('storage-notes-count');
-    const journalEl = document.getElementById('storage-journal-count');
-    const tasksEl = document.getElementById('storage-tasks-count');
-    const otherEl = document.getElementById('storage-other-count');
-    const engineBadge = document.getElementById('storage-engine-badge');
-    const persistBadge = document.getElementById('storage-persisted-badge');
-    const reqPersistBtn = document.getElementById('btn-request-persistence');
-
-    if (!textEl) return;
-
-    // 1. Engine & Persistence Badges
-    if (engineBadge) {
-      const isIDB = ('indexedDB' in window);
-      engineBadge.textContent = isIDB ? 'IndexedDB (Local-First)' : 'localStorage (Fallback)';
-    }
-
-    if (window.Storage && window.Storage.isPersisted) {
-      try {
-        const persisted = await window.Storage.isPersisted();
-        if (persistBadge) {
-          if (persisted) {
-            persistBadge.textContent = 'Persistent Storage Active';
-            persistBadge.style.background = 'rgba(16, 185, 129, 0.15)';
-            persistBadge.style.color = 'var(--accent-success, #10B981)';
-          } else {
-            persistBadge.textContent = 'Standard Storage';
-            persistBadge.style.background = 'rgba(245, 158, 11, 0.15)';
-            persistBadge.style.color = 'var(--priority-medium, #f59e0b)';
-          }
-        }
-        if (reqPersistBtn) {
-          reqPersistBtn.style.display = persisted ? 'none' : 'inline-flex';
-        }
-      } catch (err) {
-        if (persistBadge) persistBadge.textContent = 'Standard Storage';
-      }
-    }
-
-    // 2. Storage Calculation
-    let totalBytes = 0;
-    let notesBytes = 0;
-    let journalBytes = 0;
-    let tasksBytes = 0;
-    let otherBytes = 0;
-
-    let notesCount = 0;
-    let journalCount = 0;
-    let tasksCount = 0;
-    let goalsCount = 0;
-
-    const parseCount = (val) => {
-      if (!val) return 0;
-      try {
-        const parsed = JSON.parse(val);
-        return Array.isArray(parsed) ? parsed.length : 0;
-      } catch (e) {
-        return 0;
-      }
+      },
+      resetInactivityTimer
     };
 
-    const keys = Object.keys(localStorage);
-    for (let i = 0; i < keys.length; i++) {
-      const key = keys[i];
-      const val = localStorage.getItem(key) || '';
-      const size = (key.length + val.length) * 2;
-      totalBytes += size;
-
-      if (key === 'mj_braindump' || key === 'mj_folders') {
-        notesBytes += size;
-        if (key === 'mj_braindump') notesCount = parseCount(val);
-      } else if (key === 'mj_journal') {
-        journalBytes += size;
-        journalCount = parseCount(val);
-      } else if (key === 'mj_goals' || key === 'mj_tasks' || key === 'mj_events' || key === 'mj_habits') {
-        tasksBytes += size;
-        if (key === 'mj_tasks') tasksCount = parseCount(val);
-        if (key === 'mj_goals') goalsCount = parseCount(val);
-      } else {
-        otherBytes += size;
-      }
+    if (window.SettingsAccount && window.SettingsAccount.setupEventListeners) {
+      window.SettingsAccount.setupEventListeners();
     }
-
-    const formatSize = (bytes) => {
-      if (bytes < 1024) return `${bytes} B`;
-      if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-      if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-      return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
-    };
-
-    // 3. Check for navigator.storage estimate
-    let actualQuota = 0;
-    let actualUsage = totalBytes;
-
-    if (navigator.storage && navigator.storage.estimate) {
-      try {
-        const est = await navigator.storage.estimate();
-        if (est.quota) actualQuota = est.quota;
-        if (est.usage) actualUsage = est.usage;
-      } catch (e) {}
+    if (window.SettingsAppearance && window.SettingsAppearance.setupEventListeners) {
+      window.SettingsAppearance.setupEventListeners(sharedOptions);
     }
-
-    if (actualQuota > 0) {
-      const pct = Math.min(100, Math.max(0.1, ((actualUsage / actualQuota) * 100))).toFixed(1);
-      textEl.textContent = `${formatSize(actualUsage)} of ${formatSize(actualQuota)} available (${pct}%)`;
-      if (barEl) barEl.style.width = `${Math.max(1, pct)}%`;
-    } else {
-      const maxStorage = 5 * 1024 * 1024;
-      const percent = Math.min(100, Math.max(1, ((totalBytes / maxStorage) * 100))).toFixed(1);
-      textEl.textContent = `${formatSize(totalBytes)} of ~5 MB (${percent}%)`;
-      if (barEl) barEl.style.width = `${percent}%`;
+    if (window.SettingsAI && window.SettingsAI.setupEventListeners) {
+      window.SettingsAI.setupEventListeners();
     }
-
-    if (notesEl) {
-      notesEl.textContent = `${formatSize(notesBytes)} (${notesCount} items)`;
+    if (window.SettingsBilling && window.SettingsBilling.setupEventListeners) {
+      window.SettingsBilling.setupEventListeners();
     }
-    if (journalEl) {
-      journalEl.textContent = `${formatSize(journalBytes)} (${journalCount} entries)`;
+    if (window.SettingsBackup && window.SettingsBackup.setupEventListeners) {
+      window.SettingsBackup.setupEventListeners();
     }
-    if (tasksEl) {
-      tasksEl.textContent = `${formatSize(tasksBytes)} (${tasksCount + goalsCount} items)`;
+    if (window.SettingsNotifications && window.SettingsNotifications.setupEventListeners) {
+      window.SettingsNotifications.setupEventListeners(sharedOptions);
     }
-    if (otherEl) {
-      otherEl.textContent = `${formatSize(otherBytes)}`;
+    if (window.SettingsSecurity && window.SettingsSecurity.setupEventListeners) {
+      window.SettingsSecurity.setupEventListeners(sharedOptions);
     }
-  }
-
-  function updateSyncStatusDisplay() {
-    const badge = document.getElementById('sync-status-badge');
-    const userInfo = document.getElementById('sync-user-info');
-    const lastTime = document.getElementById('sync-last-time');
-
-    if (!badge) return;
-
-    const user = window.Auth && window.Auth.getUser ? window.Auth.getUser() : null;
-    const lastSync = localStorage.getItem('mj_last_sync');
-
-    if (user && user.email) {
-      badge.textContent = 'Connected';
-      badge.style.background = 'rgba(16, 185, 129, 0.15)';
-      badge.style.color = 'var(--accent-success)';
-      if (userInfo) userInfo.textContent = `Synced with Supabase account (${user.email})`;
-    } else {
-      badge.textContent = 'Local-Only';
-      badge.style.background = 'rgba(107, 114, 128, 0.15)';
-      badge.style.color = 'var(--text-secondary)';
-      if (userInfo) userInfo.textContent = 'Local workspace mode. Connect to Supabase to enable multi-device sync.';
+    if (window.SettingsAccessibility && window.SettingsAccessibility.setupEventListeners) {
+      window.SettingsAccessibility.setupEventListeners(sharedOptions);
     }
-
-    if (lastTime) {
-      if (lastSync) {
-        try {
-          const d = new Date(lastSync);
-          lastTime.textContent = `Last synced: ${d.toLocaleDateString()} at ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-        } catch (e) {
-          lastTime.textContent = 'Last synced: Recently';
-        }
-      } else {
-        lastTime.textContent = user ? 'Last synced: Never' : 'Local storage active';
-      }
-    }
-  }
-
-  function updatePlanDisplay() {
-    if (!window.Entitlements) return;
-
-    const credits = window.Entitlements.getCredits();
-    const isPlus = window.Entitlements.isPlus();
-    const resetDateStr = window.Entitlements.formatResetDate(credits.periodEnd);
-
-    // 1. Plan & Credits Pane Elements
-    const badge = document.getElementById('plan-status-badge');
-    const title = document.getElementById('plan-status-title');
-    const desc = document.getElementById('plan-status-desc');
-    const creditsCount = document.getElementById('plan-credits-count');
-    const creditsBar = document.getElementById('plan-credits-bar');
-    const resetDate = document.getElementById('plan-reset-date');
-    const upgradeBox = document.getElementById('plan-upgrade-box');
-
-    if (badge) {
-      badge.textContent = isPlus ? 'Plus Active' : 'Free Plan';
-      badge.style.background = isPlus ? 'rgba(139, 92, 246, 0.15)' : 'rgba(91, 127, 255, 0.15)';
-      badge.style.color = isPlus ? '#8B5CF6' : 'var(--accent-primary)';
-    }
-
-    if (title) {
-      title.textContent = isPlus ? 'My Journey Plus' : 'Free Workspace Plan';
-    }
-
-    if (desc) {
-      desc.textContent = isPlus
-        ? 'Active Plus subscription with 100 monthly AI credits and advanced capabilities.'
-        : 'All core notes, habits, goals, local backups, and exports are free forever. Includes 5 AI credits each calendar month.';
-    }
-
-    if (creditsCount) {
-      creditsCount.textContent = `${credits.available} of ${credits.allocated} credits available`;
-    }
-
-    if (creditsBar) {
-      const pct = credits.allocated > 0 ? Math.round((credits.available / credits.allocated) * 100) : 0;
-      creditsBar.style.width = `${Math.min(100, Math.max(0, pct))}%`;
-      creditsBar.style.background = credits.available <= 1 ? 'var(--accent-warning, #FF9800)' : 'var(--accent-primary, #5B7FFF)';
-    }
-
-    if (resetDate) {
-      resetDate.textContent = `Credits reset automatically on ${resetDateStr} (UTC).`;
-    }
-
-    if (upgradeBox) {
-      upgradeBox.style.display = isPlus ? 'none' : 'block';
-    }
-
-    // 2. AI & Writing Pane Quota Banner
-    const aiQuotaCount = document.getElementById('ai-settings-quota-count');
-    const aiQuotaBar = document.getElementById('ai-settings-quota-bar');
-    const aiQuotaReset = document.getElementById('ai-settings-quota-reset');
-    const aiPlanBadge = document.getElementById('ai-settings-plan-badge');
-
-    if (aiPlanBadge) {
-      aiPlanBadge.textContent = isPlus ? 'Plus' : 'Free';
-      aiPlanBadge.style.background = isPlus ? 'rgba(139, 92, 246, 0.15)' : 'rgba(91, 127, 255, 0.15)';
-      aiPlanBadge.style.color = isPlus ? '#8B5CF6' : 'var(--accent-primary)';
-    }
-
-    if (aiQuotaCount) {
-      aiQuotaCount.textContent = `${credits.available} / ${credits.allocated} credits`;
-    }
-    if (aiQuotaBar) {
-      const pct = credits.allocated > 0 ? Math.round((credits.available / credits.allocated) * 100) : 0;
-      aiQuotaBar.style.width = `${Math.min(100, Math.max(0, pct))}%`;
-      aiQuotaBar.style.background = credits.available <= 1 ? 'var(--accent-warning, #FF9800)' : 'var(--accent-primary, #5B7FFF)';
-    }
-    if (aiQuotaReset) {
-      aiQuotaReset.textContent = `Resets ${resetDateStr} (UTC)`;
-    }
-  }
-
-  async function triggerSyncNow() {
-    const user = window.Auth && window.Auth.getUser ? window.Auth.getUser() : null;
-    const syncBtn = document.getElementById('btn-sync-now');
-    const syncIcon = document.getElementById('sync-btn-icon');
-    const syncText = document.getElementById('sync-btn-text');
-
-    if (!user) {
-      if (window.App && window.App.showToast) {
-        window.App.showToast('Please sign in or link a Supabase account to sync', 'info');
-      }
-      return;
-    }
-
-    if (syncBtn) syncBtn.disabled = true;
-    if (syncIcon) syncIcon.classList.add('rotating');
-    if (syncText) syncText.textContent = 'Syncing...';
-
-    try {
-      if (window.Auth && window.Auth.syncBidirectional) {
-        await window.Auth.syncBidirectional();
-      } else {
-        if (window.Auth && window.Auth.uploadToCloud) {
-          await window.Auth.uploadToCloud();
-        }
-        if (window.Auth && window.Auth.syncFromCloud) {
-          await window.Auth.syncFromCloud();
-        }
-      }
-      localStorage.setItem('mj_last_sync', new Date().toISOString());
-      updateSyncStatusDisplay();
-      updateStorageDisplay();
-      if (window.App && window.App.showToast) {
-        window.App.showToast('Cloud sync completed successfully', 'success');
-      }
-    } catch (err) {
-      console.error('Cloud sync error:', err);
-      if (window.App && window.App.showToast) {
-        window.App.showToast('Sync failed: ' + (err.message || 'Network error'), 'error');
-      }
-    } finally {
-      if (syncBtn) syncBtn.disabled = false;
-      if (syncIcon) syncIcon.classList.remove('rotating');
-      if (syncText) syncText.textContent = 'Sync Now';
-    }
-  }
-
-  async function clearAppCache() {
-    try {
-      localStorage.removeItem('mj_search_cache');
-      localStorage.removeItem('mj_ai_cache');
-
-      if ('caches' in window) {
-        const keys = await caches.keys();
-        for (const key of keys) {
-          await caches.delete(key);
-        }
-      }
-
-      updateStorageDisplay();
-      if (window.App && window.App.showToast) {
-        window.App.showToast('Temporary cache purged successfully', 'success');
-      }
-    } catch (err) {
-      console.error('Clear cache error:', err);
-      if (window.App && window.App.showToast) {
-        window.App.showToast('Failed to clear cache', 'error');
-      }
-    }
-  }
-
-  function resetWorkspace() {
-    const confirmed = window.confirm(
-      'WARNING: This will permanently delete all your notes, thoughts, journal entries, goals, and habits stored in this browser.\n\nAre you sure you want to completely reset your workspace?'
-    );
-
-    if (!confirmed) return;
-
-    const doubleConfirm = window.prompt(
-      'To confirm irreversible deletion, type RESET in capital letters below:'
-    );
-
-    if (doubleConfirm !== 'RESET') {
-      if (window.App && window.App.showToast) {
-        window.App.showToast('Reset cancelled', 'info');
-      }
-      return;
-    }
-
-    const keysToRemove = [];
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
-      if (key && (key.startsWith('mj_') || key.startsWith('app_pin_'))) {
-        keysToRemove.push(key);
-      }
-    }
-    keysToRemove.forEach(k => localStorage.removeItem(k));
-
-    if (window.App && window.App.showToast) {
-      window.App.showToast('Workspace reset. Reloading app...', 'info');
-    }
-
-    setTimeout(() => {
-      window.location.reload();
-    }, 1200);
-  }
-
-  // ============================================
-  // 8. About & Support Functions
-  // ============================================
-
-  function getDiagnosticsInfo() {
-    const ua = navigator.userAgent || 'Unknown';
-    const screenRes = `${window.screen.width}x${window.screen.height}`;
-    const theme = document.body.dataset.theme || 'light';
-    const lang = navigator.language || 'en';
-    const density = document.body.dataset.density || 'comfortable';
-    const contrast = document.body.dataset.contrast || 'normal';
-    const dir = document.documentElement.getAttribute('dir') || 'ltr';
-    let storageKeys = 0;
-    try { storageKeys = localStorage.length; } catch (e) {}
-
-    return [
-      `My Journey v2.4.0 (Build 2026.10)`,
-      `Screen: ${screenRes}`,
-      `Theme: ${theme} | Density: ${density} | Contrast: ${contrast} | Direction: ${dir}`,
-      `Language: ${lang} | Storage Keys: ${storageKeys}`,
-      `User Agent: ${ua}`
-    ].join('\n');
-  }
-
-  async function checkForUpdates() {
-    const icon = document.getElementById('check-updates-icon');
-    const text = document.getElementById('check-updates-text');
-    const btn = document.getElementById('btn-check-updates');
-
-    if (btn) btn.disabled = true;
-    if (icon) icon.classList.add('rotating');
-    if (text) text.textContent = 'Checking...';
-
-    try {
-      if ('serviceWorker' in navigator) {
-        const reg = await navigator.serviceWorker.getRegistration();
-        if (reg) {
-          await reg.update();
-          if (reg.waiting) {
-            if (window.App && window.App.showToast) {
-              window.App.showToast('New update is available. Reloading...', 'info');
-            }
-            setTimeout(() => window.location.reload(), 1500);
-            return;
-          }
-        }
-      }
-      await new Promise(r => setTimeout(r, 600));
-      if (window.App && window.App.showToast) {
-        window.App.showToast('You are running the latest version of My Journey', 'success');
-      }
-    } catch (err) {
-      console.error('Update check error:', err);
-      if (window.App && window.App.showToast) {
-        window.App.showToast('Could not check for updates', 'info');
-      }
-    } finally {
-      if (btn) btn.disabled = false;
-      if (icon) icon.classList.remove('rotating');
-      if (text) text.textContent = 'Check for Updates';
-    }
-  }
-
-  function setupFeedbackHandlers() {
-    const openFeedbackBtn = document.getElementById('btn-open-feedback-modal');
-    const feedbackModal = document.getElementById('modal-feedback');
-    const diagnosticsEl = document.getElementById('feedback-diagnostics-text');
-    const copyDiagBtn = document.getElementById('btn-copy-diagnostics');
-    const submitFeedbackBtn = document.getElementById('btn-submit-feedback');
-    const feedbackMsg = document.getElementById('feedback-message');
-    const feedbackType = document.getElementById('feedback-type');
-
-    if (openFeedbackBtn && feedbackModal) {
-      openFeedbackBtn.addEventListener('click', () => {
-        if (diagnosticsEl) {
-          diagnosticsEl.textContent = getDiagnosticsInfo();
-        }
-        if (window.App && window.App.openModal) {
-          window.App.openModal(feedbackModal);
-        }
-      });
-    }
-
-    if (copyDiagBtn && diagnosticsEl) {
-      copyDiagBtn.addEventListener('click', async () => {
-        try {
-          await navigator.clipboard.writeText(diagnosticsEl.textContent);
-          if (window.App && window.App.showToast) {
-            window.App.showToast('System diagnostics copied to clipboard', 'success');
-          }
-        } catch (e) {
-          if (window.App && window.App.showToast) {
-            window.App.showToast('Failed to copy info', 'error');
-          }
-        }
-      });
-    }
-
-    if (submitFeedbackBtn && feedbackModal) {
-      submitFeedbackBtn.addEventListener('click', () => {
-        const msg = feedbackMsg ? feedbackMsg.value.trim() : '';
-        const cat = feedbackType ? feedbackType.value : 'General Feedback';
-        if (!msg) {
-          if (window.App && window.App.showToast) {
-            window.App.showToast('Please enter a feedback message', 'info');
-          }
-          return;
-        }
-
-        const diagnostics = getDiagnosticsInfo();
-        const subject = encodeURIComponent(`[My Journey ${cat}] User Feedback`);
-        const body = encodeURIComponent(`${msg}\n\n--- System Diagnostics ---\n${diagnostics}`);
-        const mailtoUrl = `mailto:support@myjourney.app?subject=${subject}&body=${body}`;
-
-        window.open(mailtoUrl, '_blank');
-
-        if (window.App && window.App.showToast) {
-          window.App.showToast('Thank you for your feedback', 'success');
-          window.App.closeModal(feedbackModal);
-        }
-        if (feedbackMsg) feedbackMsg.value = '';
-      });
+    if (window.SettingsAbout && window.SettingsAbout.setupEventListeners) {
+      window.SettingsAbout.setupEventListeners();
     }
   }
 
@@ -2214,7 +1498,9 @@ window.Settings = (function() {
     saveSettings();
     if (key === 'defaultView') {
       document.querySelectorAll('.view-choice-card').forEach(c => {
-        c.classList.toggle('active', c.dataset.viewChoice === val);
+        const active = c.dataset.viewChoice === val;
+        c.classList.toggle('active', active);
+        c.setAttribute('aria-pressed', String(active));
       });
       const hiddenInput = document.getElementById('notes-default-view');
       if (hiddenInput) hiddenInput.value = val;
@@ -2237,6 +1523,32 @@ window.Settings = (function() {
     return { ...securitySettings };
   }
 
+  // Apply a change to the live security settings and mark it as saved, so a
+  // later Cancel does not roll it back. Only the security key is written.
+  // Returns null when the change was stored, or the error that stopped it. On a
+  // failure the live state is put back, so the app matches what is on disk.
+  function commitSecuritySettings(patch) {
+    if (!patch || typeof patch !== 'object') return null;
+    const before = { ...securitySettings };
+    const beforeSnapshot = savedSnapshot && savedSnapshot.security ? { ...savedSnapshot.security } : null;
+    Object.assign(securitySettings, patch);
+    if (savedSnapshot && savedSnapshot.security) Object.assign(savedSnapshot.security, patch);
+    try {
+      const committed = savedSnapshot ? savedSnapshot.security : securitySettings;
+      localStorage.setItem(SECURITY_SETTINGS_KEY, JSON.stringify(committed));
+    } catch (e) {
+      console.error('Failed to save security settings', e);
+      Object.assign(securitySettings, before);
+      if (beforeSnapshot && savedSnapshot && savedSnapshot.security) Object.assign(savedSnapshot.security, beforeSnapshot);
+      syncControlsWithState();
+      recomputeDirtyState();
+      return e;
+    }
+    syncControlsWithState();
+    recomputeDirtyState();
+    return null;
+  }
+
   function getAccessibilitySetting(key) {
     return accessibilitySettings[key];
   }
@@ -2253,6 +1565,8 @@ window.Settings = (function() {
 
   return {
     init,
+    saveSettings,
+    loadSettings,
     getSettings,
     getNoteSetting,
     getNoteSettings,
@@ -2261,10 +1575,12 @@ window.Settings = (function() {
     getNotificationSettings,
     getSecuritySetting,
     getSecuritySettings,
+    commitSecuritySettings,
     getAccessibilitySetting,
     getAccessibilitySettings,
     setAccessibilitySetting,
     playNotificationSound,
+    updateNotificationBadge,
     lockApp,
     switchTab,
     syncControlsWithState,
@@ -2276,6 +1592,17 @@ window.Settings = (function() {
     captureSettingsSnapshot,
     confirmAndSaveSettings,
     cancelSettings,
-    onModalClosed
+    onModalClosed,
+    applySettings,
+    hasUnsavedChanges: () => hasUnsavedChanges,
+    recomputeDirtyState,
+    setDraftThemeMode: (mode) => {
+      draftThemeMode = mode;
+      if (savedSnapshot && savedSnapshot.theme === mode) {
+        recomputeDirtyState();
+      } else if (savedSnapshot && savedSnapshot.theme !== mode) {
+        markSettingsDirty();
+      }
+    }
   };
 })();

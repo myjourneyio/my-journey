@@ -1,0 +1,2852 @@
+/* ============================================
+ * Mobile Native-Style Layout Overrides
+ * Applies strictly at max-width: 768px.
+ * Tablet and desktop (769px+) are never affected.
+ * ============================================ */
+
+@media (max-width: 768px) {
+  #modal-ai-goal-planner {
+    padding-left: 0.5rem;
+    padding-right: 0.5rem;
+  }
+
+  #modal-ai-goal-planner > .modal-content {
+    width: 100% !important;
+  }
+
+  #modal-ai-goal-planner .modal-header {
+    padding: 0.65rem 0.75rem !important;
+    align-items: flex-start;
+  }
+
+  #modal-ai-goal-planner .modal-header > div:first-child {
+    flex: 1 1 auto;
+    min-width: 0;
+    align-items: flex-start !important;
+  }
+
+  #modal-ai-goal-planner .modal-header > div:first-child > div:first-child {
+    flex: 0 0 34px;
+  }
+
+  #modal-ai-goal-planner .modal-header > div:first-child > div:last-child {
+    min-width: 0;
+    overflow-wrap: break-word;
+  }
+
+  #modal-ai-goal-planner .modal-header > .modal-close {
+    flex: 0 0 auto;
+    min-width: 44px;
+    min-height: 44px;
+    margin-left: 0.4rem;
+  }
+
+  [dir="rtl"] #modal-ai-goal-planner .modal-header > .modal-close {
+    margin-left: 0;
+    margin-right: 0.4rem;
+  }
+
+  #modal-ai-goal-planner .modal-body {
+    padding-left: 1rem !important;
+    padding-right: 1rem !important;
+  }
+
+  #modal-ai-goal-planner .ai-goal-title-row {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 0.5rem !important;
+    padding-left: 0.5rem !important;
+    padding-right: 0.5rem !important;
+  }
+
+  #ai-goal-plan-title-input {
+    min-height: 44px;
+    padding-left: 0.5rem !important;
+    padding-right: 0.5rem !important;
+  }
+
+  #modal-ai-goal-planner .ai-goal-title-row > :last-child {
+    justify-self: start;
+    text-align: start !important;
+  }
+
+  #ai-goal-plan-milestones-list label {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  #ai-goal-plan-milestones-list label > input[type="checkbox"] {
+    flex-shrink: 0;
+  }
+
+  #ai-goal-plan-milestones-list label > span {
+    min-width: 0;
+    overflow-wrap: break-word;
+  }
+
+  #modal-ai-writing-preview {
+    padding-left: 0.5rem;
+    padding-right: 0.5rem;
+  }
+
+  #modal-ai-writing-preview > .modal-content {
+    width: 100% !important;
+  }
+
+  #modal-ai-writing-preview .modal-header {
+    padding: 0.65rem 0.75rem !important;
+    align-items: flex-start;
+  }
+
+  #modal-ai-writing-preview .modal-header > div:first-child {
+    flex: 1 1 auto;
+    min-width: 0;
+    align-items: flex-start !important;
+  }
+
+  #modal-ai-writing-preview .modal-header > div:first-child > div:first-child {
+    flex: 0 0 34px;
+  }
+
+  #modal-ai-writing-preview .modal-header > div:first-child > div:last-child {
+    min-width: 0;
+    overflow-wrap: break-word;
+  }
+
+  #modal-ai-writing-preview .modal-header > .modal-close {
+    flex: 0 0 auto;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  #modal-ai-writing-preview .modal-body {
+    padding: 0.75rem !important;
+  }
+
+  #modal-ai-actionable-tasks,
+  #modal-ai-organize-dump {
+    padding: 0.5rem;
+  }
+
+  #modal-ai-actionable-tasks > .modal-content,
+  #modal-ai-organize-dump > .modal-content {
+    width: 100% !important;
+    max-height: calc(100vh - 1rem);
+  }
+
+  #modal-ai-actionable-tasks .modal-header,
+  #modal-ai-actionable-tasks .modal-body,
+  #modal-ai-actionable-tasks .modal-footer,
+  #modal-ai-organize-dump .modal-header,
+  #modal-ai-organize-dump .modal-body,
+  #modal-ai-organize-dump .modal-footer {
+    padding: 0.6rem !important;
+  }
+
+  #modal-ai-actionable-tasks .modal-header,
+  #modal-ai-organize-dump .modal-header {
+    align-items: flex-start;
+    gap: 0.4rem;
+  }
+
+  #modal-ai-actionable-tasks .modal-header > div:first-child,
+  #modal-ai-organize-dump .modal-header > div:first-child {
+    min-width: 0;
+  }
+
+  #modal-ai-actionable-tasks .modal-header > div:first-child > div:first-child,
+  #modal-ai-organize-dump .modal-header > div:first-child > div:first-child {
+    display: none !important;
+  }
+
+  #modal-ai-actionable-tasks .modal-close,
+  #modal-ai-organize-dump .modal-close {
+    flex: 0 0 44px;
+  }
+
+  #modal-ai-actionable-tasks .modal-body > div:first-child {
+    margin-bottom: 0.5rem !important;
+  }
+
+  #modal-ai-organize-dump .ai-organize-review-empty,
+  #modal-ai-actionable-tasks .ai-task-review-empty {
+    padding: 0.5rem 0.75rem !important;
+  }
+
+  #modal-ai-organize-dump .ai-organize-review-empty > svg,
+  #modal-ai-actionable-tasks .ai-task-review-empty > svg {
+    width: 24px !important;
+    height: 24px !important;
+    margin-bottom: 0.25rem !important;
+  }
+
+  #modal-ai-organize-dump .modal-body > div:first-child {
+    margin-bottom: 0.5rem !important;
+    padding: 0.5rem !important;
+    overflow-wrap: break-word;
+  }
+
+  #modal-ai-organize-dump .modal-body > div:nth-child(2),
+  #modal-ai-organize-dump .modal-body > div:nth-child(2) > div {
+    flex-wrap: wrap;
+    gap: 0.35rem !important;
+  }
+
+  #modal-ai-organize-dump .modal-footer {
+    flex-direction: row !important;
+  }
+
+  #modal-ai-organize-dump .modal-footer > button {
+    width: auto !important;
+    min-width: 44px;
+    white-space: normal;
+  }
+
+  #modal-ai-organize-dump .ai-organize-item-card > div > div {
+    flex-wrap: wrap;
+  }
+
+  #modal-share-card .modal-body > .share-card-actions {
+      flex-wrap: wrap;
+      gap: 0 !important;
+      margin: -0.375rem;
+      min-width: 0;
+  }
+
+  #modal-share-card .share-card-actions > button {
+      box-sizing: border-box;
+      flex: 0 0 auto;
+      min-width: 44px;
+      min-height: 44px;
+      max-width: calc(100% - 0.75rem);
+      margin: 0.375rem;
+      height: auto;
+      white-space: normal;
+  }
+
+  #modal-share-card .share-card-actions > button > span {
+      min-width: 0;
+      max-width: 100%;
+      white-space: normal;
+      overflow-wrap: break-word;
+      word-break: break-word;
+  }
+
+  #modal-share-card .share-card-actions > button > :first-child {
+      flex-shrink: 0;
+  }
+
+  #share-card-footer {
+    flex-wrap: wrap;
+  }
+
+  #share-card-footer > div:first-child,
+  #share-card-footer > #share-card-url {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: break-word;
+  }
+
+  #share-card-footer > div:first-child {
+    flex-wrap: wrap;
+    gap: 0 !important;
+  }
+
+  #share-card-footer > div:first-child > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  #share-card-footer > div:first-child > * + * {
+    -webkit-margin-start: 6px;
+    margin-inline-start: 6px;
+  }
+
+  #share-card-footer > #share-card-url {
+    direction: ltr;
+    unicode-bidi: isolate;
+  }
+
+  .share-card-palette-panel {
+    padding: 10px 12px !important;
+    gap: 8px !important;
+  }
+
+  .share-card-palette-panel .share-card-palette-group,
+  .share-card-palette-panel .share-card-art-group,
+  .share-card-palette-panel #share-card-themes {
+    gap: 6px !important;
+  }
+
+  .share-card-palette-group,
+  .share-card-art-group,
+  #share-card-themes {
+    flex-wrap: wrap;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  #share-card-themes > .share-theme-dot {
+    flex-shrink: 0;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .share-card-art-group > .btn {
+    box-sizing: border-box;
+    min-width: 44px;
+    min-height: 44px;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .mobile-fab.calendar-active,
+  #section-calendar .empty-state-cta[data-empty-action="add-event"] {
+    display: none !important;
+  }
+
+  #calendar-mobile-add {
+    display: inline-flex;
+    min-width: 44px;
+    min-height: 44px;
+    max-width: 100%;
+    white-space: normal;
+  }
+
+  html, body {
+    overflow-x: clip !important;
+    max-width: 100% !important;
+  }
+
+  @supports not (overflow-x: clip) {
+    .app-container {
+      overflow-x: hidden !important;
+    }
+  }
+
+  /* Calendar: keep intrinsic field widths from expanding the grid tracks. */
+  #event-form-panel > .responsive-form-grid-pair > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  #event-form-panel #ev-date {
+    padding-left: 0.25rem;
+    padding-right: 0.25rem;
+  }
+
+  #event-form-panel > .responsive-form-grid-pair + div {
+    flex-wrap: wrap;
+  }
+
+  /* --------------------------------------------
+   * 1. Navigation & Header
+   * Hide hamburger button as main nav; use bottom bar + More tab
+   * -------------------------------------------- */
+  #mobile-menu-btn {
+    display: none !important;
+  }
+
+  #mobile-logo-btn {
+    min-width: 44px;
+    min-height: 44px;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  #sidebar {
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  #sidebar.mobile-open .sidebar-nav {
+    flex: 1 0 auto;
+    overflow-y: visible;
+  }
+
+  .mobile-header {
+    height: calc(56px + env(safe-area-inset-top, 0px));
+    padding: env(safe-area-inset-top, 0px) 8px 0;
+    position: sticky;
+    top: 0;
+    z-index: 90;
+    background: var(--bg-secondary);
+    border-bottom: 1px solid var(--border);
+    box-sizing: border-box;
+  }
+
+  /* Override the inline nowrap for English. Two 25px lines fit at Extra Large. */
+  .mobile-header .logo-text:lang(en) {
+    white-space: normal !important;
+    overflow-wrap: normal;
+    word-break: normal;
+    line-height: 1;
+  }
+
+  .mobile-header > div:last-child {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    flex-shrink: 0;
+  }
+
+  #mobile-ask-notes-btn,
+  #mobile-reminders-btn,
+  #mobile-search-btn {
+    min-width: 44px;
+    min-height: 44px;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    background: none;
+    border: none;
+    color: var(--text-primary);
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .main-content {
+    margin-left: 0 !important;
+    padding: 0.75rem 1rem calc(56px + env(safe-area-inset-bottom, 0px) + 56px + 24px) 1rem !important;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .kb-open .main-content,
+  body.kb-open .main-content {
+    padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px) + 56px + 24px + var(--kb-inset, 0px)) !important;
+  }
+
+  .kb-open .modal-overlay:not(#modal-view-braindump):not(#modal-settings):not(.search-overlay):not(#quick-capture-sheet),
+  body.kb-open .modal-overlay:not(#modal-view-braindump):not(#modal-settings):not(.search-overlay):not(#quick-capture-sheet) {
+    padding-bottom: calc(1.5rem + var(--kb-inset, 0px)) !important;
+  }
+
+  .kb-open .modal-overlay:not(#modal-view-braindump):not(#modal-settings):not(.search-overlay):not(#quick-capture-sheet) .modal-content,
+  body.kb-open .modal-overlay:not(#modal-view-braindump):not(#modal-settings):not(.search-overlay):not(#quick-capture-sheet) .modal-content {
+    max-height: calc(var(--vvh, 100dvh) - 3rem) !important;
+  }
+
+  /* --------------------------------------------
+   * 2. Bottom Tab Bar
+   * Fixed 5-tab bar (Dashboard, Notes, Tasks, Goals, More)
+   * -------------------------------------------- */
+  .mobile-tab-bar {
+    display: flex !important;
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    width: 100%;
+    min-height: calc(56px + env(safe-area-inset-bottom, 0px));
+    height: auto;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    background: var(--bg-secondary);
+    border-top: 1px solid var(--border);
+    z-index: 95;
+    box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.06);
+    touch-action: manipulation;
+    transition: transform var(--motion-in, 200ms) var(--ease-in-out, cubic-bezier(0.4, 0, 0.2, 1)), opacity var(--motion-out, 180ms) ease;
+  }
+
+  .mobile-tab-bar.keyboard-open {
+    transform: translateY(100%);
+    opacity: 0;
+    pointer-events: none;
+    visibility: hidden;
+    transition: transform var(--motion-in, 200ms) var(--ease-in-out, cubic-bezier(0.4, 0, 0.2, 1)),
+      opacity var(--motion-out, 180ms) ease, visibility 0s linear var(--motion-in, 200ms);
+  }
+
+  /* Toasts and in-app reminder fallbacks sit above the tab bar across inline gutters. */
+  .toast-container,
+  .toast-container.toast-inline-start {
+    bottom: calc(56px + env(safe-area-inset-bottom, 0px) + 12px) !important;
+    inset-inline-start: 12px !important;
+    inset-inline-end: 12px !important;
+    max-width: none !important;
+    width: auto !important;
+    gap: 8px;
+    z-index: 2100 !important;
+  }
+
+  /* When a modal or bottom sheet is open, keep toasts at the top safe area so they never cover footer actions. */
+  body:has(.modal-overlay.active) .toast-container,
+  body:has(.modal-overlay.active) .toast-container.toast-inline-start,
+  body:has(#quick-capture-sheet.active) .toast-container,
+  body:has(#quick-capture-sheet.active) .toast-container.toast-inline-start,
+  body.qc-sheet-open .toast-container,
+  body.qc-sheet-open .toast-container.toast-inline-start {
+    top: calc(env(safe-area-inset-top, 0px) + 12px) !important;
+    bottom: auto !important;
+    z-index: 10000 !important;
+  }
+
+  html.kb-open body.qc-sheet-open #toast-container.qc-undo-above-sheet {
+    top: var(--qc-undo-top);
+    bottom: auto !important;
+  }
+
+  .toast {
+    min-height: 48px;
+    width: 100%;
+    box-sizing: border-box;
+    transform: translateY(16px);
+    opacity: 0;
+    transition: transform var(--motion-in, 200ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1)), opacity var(--motion-in, 200ms) ease;
+  }
+
+  [dir="rtl"] .toast,
+  .toast.toast-rtl {
+    transform: translateY(16px);
+  }
+
+  .toast.show,
+  [dir="rtl"] .toast.show,
+  .toast.toast-rtl.show {
+    transform: translateY(0);
+    opacity: 1;
+  }
+
+  .toast:has(.toast-action) {
+    padding: 0.5rem 0.75rem;
+    padding-inline-start: 1rem;
+    gap: 0.5rem;
+  }
+
+  .toast-action {
+    min-height: 44px !important;
+    min-width: 44px !important;
+    margin-inline-start: auto;
+    padding: 0 0.75rem;
+    flex-shrink: 0;
+  }
+
+  .mobile-tab-bar .tab-item {
+    /* Share spare width after sizing each translated label at the selected font. */
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 48px;
+    min-width: 44px;
+    padding: 0.35rem 2px;
+    background: none;
+    border: none;
+    color: var(--text-secondary);
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 0.7rem;
+    font-weight: 500;
+    line-height: 1.2;
+    gap: 0.2rem;
+    text-decoration: none;
+    touch-action: manipulation;
+    transition: color var(--motion-fast, 120ms) ease;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .mobile-tab-bar .tab-item span {
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-align: center;
+  }
+
+  .mobile-tab-bar .tab-item i,
+  .mobile-tab-bar .tab-item svg {
+    width: 20px;
+    height: 20px;
+    stroke-width: 2;
+    transition: transform var(--motion-fast, 120ms) ease;
+  }
+
+  .mobile-tab-bar .tab-item.active {
+    color: var(--accent-primary);
+    font-weight: 600;
+  }
+
+  .mobile-tab-bar .tab-item.active i,
+  .mobile-tab-bar .tab-item.active svg {
+    transform: scale(1.1);
+  }
+
+  /* --------------------------------------------
+   * 3. Floating Action Button (FAB)
+   * Bottom right (bottom left in RTL) for current section action
+   * -------------------------------------------- */
+  .mobile-fab {
+    display: flex !important;
+    align-items: center;
+    justify-content: center;
+    position: fixed;
+    bottom: calc(56px + env(safe-area-inset-bottom, 0px) + 16px);
+    right: 16px;
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    background: var(--accent-solid, var(--accent-primary));
+    color: var(--accent-contrast, #ffffff);
+    border: none;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+    cursor: pointer;
+    z-index: 92;
+    touch-action: manipulation;
+    transition: transform var(--motion-in, 200ms) var(--ease-in-out, cubic-bezier(0.4, 0, 0.2, 1)), opacity var(--motion-in, 200ms) ease, bottom var(--motion-in, 200ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1));
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .mobile-fab i,
+  .mobile-fab svg {
+    width: 24px;
+    height: 24px;
+    stroke-width: 2.2;
+    transition: transform var(--motion-in, 200ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1));
+  }
+
+  .mobile-fab.hidden,
+  body.form-open .mobile-fab {
+    opacity: 0 !important;
+    pointer-events: none !important;
+    transform: scale(0.7) !important;
+  }
+
+  body.toast-visible .mobile-fab {
+    bottom: calc(56px + env(safe-area-inset-bottom, 0px) + 16px + var(--toast-stack-h, 0px));
+  }
+
+  body.create-menu-open .mobile-fab {
+    z-index: 98;
+  }
+
+  body.create-menu-open .mobile-fab i,
+  body.create-menu-open .mobile-fab svg {
+    transform: rotate(45deg);
+  }
+
+  /* --------------------------------------------
+   * 4. Compact Stat Cards (2-column grid on dashboard only)
+   * -------------------------------------------- */
+  #section-dashboard .card-grid,
+  .card-grid:has(.stat-card) {
+    display: grid !important;
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 0.75rem !important;
+    margin-bottom: 1.25rem !important;
+  }
+
+  /* Goals cards full-width 1-column on mobile */
+  #section-goals .card-grid {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 0.875rem !important;
+    width: 100% !important;
+    margin-bottom: 1.25rem !important;
+  }
+
+  .card-grid .stat-card {
+    padding: 0.875rem !important;
+    gap: 0.625rem !important;
+    min-height: 44px;
+  }
+
+  .card-grid .stat-card h3,
+  .card-grid .stat-card .dashboard-summary-count {
+    font-size: 1.25rem !important;
+    line-height: 1.2;
+  }
+
+  .card-grid .stat-card p,
+  .card-grid .stat-card .dashboard-summary-caption {
+    font-size: 0.75rem !important;
+  }
+
+  .card-grid .stat-card div:first-child,
+  .card-grid .stat-card .dashboard-summary-icon {
+    padding: 0.625rem !important;
+  }
+
+  .card-grid .stat-card div:first-child i,
+  .card-grid .stat-card div:first-child svg,
+  .card-grid .stat-card .dashboard-summary-icon i,
+  .card-grid .stat-card .dashboard-summary-icon svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  /* --------------------------------------------
+   * 5. Dashboard Order & Horizontal Swipe Rows (85% Width with Peek)
+   * Puts Today's Tasks block first, followed by Active Goals, Habits, Stats, Thoughts
+   * -------------------------------------------- */
+  #section-dashboard.active {
+    display: flex;
+    flex-direction: column;
+  }
+
+  #section-dashboard > * {
+    order: 10;
+  }
+
+  #section-dashboard > .section-header {
+    order: 1 !important;
+    margin-bottom: 0.75rem;
+  }
+
+  #section-dashboard > .starter-banner-card,
+  #section-dashboard > .getting-started-card,
+  #section-dashboard > .backup-sync-card {
+    order: 2 !important;
+    margin-bottom: 1rem !important;
+    padding: 1rem !important;
+  }
+
+  #section-dashboard .getting-started-item {
+    flex-wrap: wrap;
+    /* Use one spacing source even where flex gap is supported. */
+    gap: 0;
+    padding-right: 4.5rem;
+    padding-inline-end: 4.5rem;
+  }
+
+  [dir="rtl"] #section-dashboard .getting-started-item {
+    padding-right: 1rem;
+    padding-left: 4.5rem;
+  }
+
+  #section-dashboard .getting-started-label {
+    flex: 1 1 0%;
+    min-width: 0;
+    overflow-wrap: break-word;
+    padding-left: 0.5rem;
+  }
+
+  [dir="rtl"] #section-dashboard .getting-started-label {
+    padding-left: 0;
+    padding-right: 0.5rem;
+  }
+
+  #section-dashboard .getting-started-action {
+    margin: 0.2rem 0 0;
+    margin-inline-start: 0;
+    flex-basis: 100%;
+    box-sizing: border-box;
+    min-width: 0;
+    overflow-wrap: break-word;
+    padding-left: 1.55rem;
+    padding-inline-start: calc(1.05rem + 0.5rem);
+    text-align: start;
+  }
+
+  [dir="rtl"] #section-dashboard .getting-started-action {
+    padding-left: 0;
+    padding-right: 1.55rem;
+  }
+
+  /* Most important block (Today's Tasks) first */
+  #section-dashboard > .dashboard-split-grid {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 1.25rem !important;
+    order: 3 !important;
+    margin-bottom: 1rem;
+  }
+
+  .dashboard-split-grid > div:first-child,
+  .dashboard-tasks-block {
+    order: 1;
+  }
+
+  .dashboard-split-grid > div:last-child,
+  .dashboard-goals-block {
+    order: 2;
+  }
+
+  #section-dashboard > .dashboard-habits-block {
+    order: 4 !important;
+    margin-top: 0 !important;
+    margin-bottom: 1rem !important;
+  }
+
+  #section-dashboard > .card-grid {
+    order: 5 !important;
+  }
+
+  #section-dashboard > .dashboard-recent-thoughts-heading,
+  #section-dashboard > h3 {
+    order: 6 !important;
+    margin-top: 1rem !important;
+    margin-bottom: 0.75rem !important;
+    font-size: 1.1rem !important;
+  }
+
+  #section-dashboard > .braindump-grid {
+    order: 7 !important;
+  }
+
+  #section-dashboard > .resurfaced-section-header {
+    order: 8 !important;
+    margin-top: 1.25rem !important;
+    margin-bottom: 0.75rem !important;
+  }
+
+  #section-dashboard > .resurfaced-grid {
+    order: 9 !important;
+  }
+
+  /* Horizontal swipe container with snap on dashboard only */
+  .dashboard-swipe-row,
+  #section-dashboard > .braindump-grid,
+  #section-dashboard > .resurfaced-grid {
+    display: flex !important;
+    overflow-x: auto !important;
+    scroll-snap-type: x mandatory !important;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-x pan-y;
+    gap: 0.75rem !important;
+    padding: 0.25rem 0 0.75rem 0 !important;
+    margin: 0 0 0.5rem 0 !important;
+    scrollbar-width: none;
+  }
+
+  .dashboard-swipe-row::-webkit-scrollbar,
+  #section-dashboard > .braindump-grid::-webkit-scrollbar,
+  #section-dashboard > .resurfaced-grid::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* Each card is ~85% width so the next one peeks */
+  .dashboard-swipe-row > *,
+  #section-dashboard > .braindump-grid > *,
+  #section-dashboard > .resurfaced-grid > * {
+    flex: 0 0 85% !important;
+    max-width: 85% !important;
+    scroll-snap-align: start !important;
+    scroll-snap-stop: normal;
+    margin: 0 !important;
+    box-sizing: border-box;
+  }
+
+  .tasks-swipe-row > .dashboard-task-preview,
+  .goals-swipe-row > .dashboard-goal-preview {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    font: inherit;
+    color: inherit;
+    text-align: inherit;
+  }
+
+  .habits-swipe-row > .dashboard-habit-preview {
+    font: inherit;
+    color: inherit;
+    text-align: inherit;
+  }
+
+  .dashboard-habit-preview .dashboard-habit-title {
+    font-family: var(--font-heading);
+    font-weight: 700;
+    line-height: 1.2;
+    color: var(--text-primary);
+  }
+
+  .habits-swipe-row > .dashboard-habit-preview:focus,
+  .tasks-swipe-row > .dashboard-task-preview:focus,
+  .goals-swipe-row > .dashboard-goal-preview:focus {
+    outline: 2px solid currentColor;
+    outline-offset: -4px;
+  }
+
+  /* Main Notes section: Keep-style columns. List view stays a single column. */
+  #section-braindump .braindump-grid:not(.braindump-list-view) {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: flex-start !important;
+    gap: 0.625rem !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  #section-braindump .braindump-grid:not(.braindump-list-view) > .braindump-masonry-col {
+    display: flex !important;
+    flex-direction: column !important;
+    flex: 1 1 0 !important;
+    width: auto !important;
+    max-width: none !important;
+    min-width: 0 !important;
+    margin: 0 !important;
+    gap: 0.625rem !important;
+    box-sizing: border-box !important;
+  }
+
+  #section-braindump .braindump-grid:not(.braindump-list-view) .braindump-masonry-col > .braindump-card {
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    margin: 0 !important;
+    box-sizing: border-box !important;
+  }
+
+  #section-braindump .braindump-grid:not(.braindump-list-view) > .empty-state {
+    display: block !important;
+    flex: 1 1 100% !important;
+    grid-column: 1 / -1 !important;
+    width: 100% !important;
+  }
+
+  #section-braindump .braindump-grid:not(.braindump-list-view) > .empty-state.empty-state-block {
+    display: flex !important;
+  }
+
+  /* Leave room for the fixed FAB and tab bar in both Notes views. */
+  @media (max-height: 640px) {
+    #section-braindump .notes-empty-create {
+      -webkit-padding-before: 8px;
+      padding-block-start: 8px;
+      gap: 0;
+    }
+
+    #section-braindump .notes-empty-create > .empty-state-icon {
+      display: none;
+    }
+
+    #section-braindump .notes-empty-create > .empty-state-subtitle {
+      -webkit-margin-before: 0.25rem;
+      margin-block-start: 0.25rem;
+    }
+
+    #section-braindump .notes-empty-create > .empty-state-cta {
+      -webkit-margin-before: 0.5rem;
+      margin-block-start: 0.5rem;
+    }
+  }
+
+  #section-braindump .braindump-grid:not(.braindump-list-view) .braindump-card {
+    padding: 0.75rem !important;
+    border-radius: 12px !important;
+    border: 1px solid var(--border) !important;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  #section-braindump .braindump-grid:not(.braindump-list-view) .braindump-card:hover:not(:active) {
+    transform: none !important;
+  }
+
+  #section-braindump .braindump-grid:not(.braindump-list-view) .braindump-card:active {
+    transform: scale(0.98);
+    background-color: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  }
+
+  #section-braindump .braindump-grid:not(.braindump-list-view) .braindump-card-top {
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    margin-bottom: 0 !important;
+    min-height: 0;
+  }
+
+  #section-braindump .braindump-grid:not(.braindump-list-view) .braindump-bin-card > .braindump-card-top:not(:has(.braindump-pin-badge)) {
+    height: 0 !important;
+    margin: 0 !important;
+    overflow: visible !important;
+  }
+
+  #section-braindump .braindump-grid:not(.braindump-list-view) .braindump-card-actions {
+    position: absolute !important;
+    top: 0;
+    right: 0;
+    left: auto;
+    z-index: 3;
+    gap: 0 !important;
+    margin-inline-start: 0 !important;
+  }
+
+  /* The dots stay on the physical right and the Pinned badge on the physical
+     left in both text directions (intentional exception to RTL mirroring). */
+  #section-braindump .braindump-grid:not(.braindump-list-view) .braindump-card-top {
+    direction: ltr;
+  }
+
+  [dir="rtl"] #section-braindump .braindump-grid:not(.braindump-list-view) .braindump-pin-badge {
+    direction: rtl;
+  }
+
+  #section-braindump .braindump-grid:not(.braindump-list-view) .braindump-card-actions .card-action-icon {
+    display: none !important;
+  }
+
+  #section-braindump .braindump-grid:not(.braindump-list-view) .braindump-card-actions .card-more-btn {
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    width: 44px !important;
+    height: 44px !important;
+    min-width: 44px !important;
+    min-height: 44px !important;
+    padding: 0 !important;
+    flex: 0 0 auto;
+    position: relative;
+    background: transparent !important;
+    color: #ffffff !important;
+  }
+
+  /* Small dark translucent chip behind white dots, centered in the 44px target */
+  #section-braindump .braindump-grid:not(.braindump-list-view) .braindump-card-actions .card-more-btn::before {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 30px;
+    height: 30px;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.5);
+    transition: background-color 120ms ease;
+    z-index: 0;
+  }
+
+  #section-braindump .braindump-grid:not(.braindump-list-view) .card-more-btn:hover::before,
+  #section-braindump .braindump-grid:not(.braindump-list-view) .card-more-btn:active::before {
+    background: rgba(0, 0, 0, 0.68);
+  }
+
+  #section-braindump .braindump-grid:not(.braindump-list-view) .card-more-btn:focus-visible {
+    outline: 2px solid var(--accent-primary, #4f46e5);
+    outline-offset: 2px;
+    border-radius: 50%;
+  }
+
+  #section-braindump .braindump-grid:not(.braindump-list-view) .card-more-btn svg,
+  #section-braindump .braindump-grid:not(.braindump-list-view) .card-more-btn i {
+    width: 18px !important;
+    height: 18px !important;
+    position: relative;
+    z-index: 1;
+    color: #ffffff !important;
+  }
+
+  #section-braindump .braindump-grid:not(.braindump-list-view) .braindump-card:has(.card-actions-menu:not([hidden])) {
+    overflow: visible;
+    z-index: 6;
+  }
+
+  /* In the mobile Notes list, title and pin lead; the snippet sits below. */
+  #section-braindump .braindump-list-item:not(.braindump-bin-card) .list-item-title {
+    flex: 1 1 0%;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: break-word;
+    line-height: 1.5;
+    max-height: 3em;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  #section-braindump .braindump-list-item:not(.braindump-bin-card) .list-pin-indicator {
+    align-self: flex-start;
+    margin-top: 0.35em;
+  }
+
+  #section-braindump .braindump-list-item:not(.braindump-bin-card) .list-item-snippet {
+    flex: 0 0 100%;
+  }
+
+  #section-braindump .braindump-list-view .list-item-actions .btn-icon {
+    width: 44px !important;
+    height: 44px !important;
+    min-width: 44px !important;
+    min-height: 44px !important;
+  }
+
+  /* Reserve the fixed More target in the top row, not beside every line. */
+  #section-braindump .braindump-grid:not(.braindump-list-view) .braindump-card:not(.braindump-bin-card) > .braindump-card-top {
+    min-height: calc(44px - 0.75rem);
+    padding-right: 48px;
+    box-sizing: border-box;
+  }
+
+  #section-braindump .braindump-grid:not(.braindump-list-view) .braindump-bin-card h3,
+  #section-braindump .braindump-grid:not(.braindump-list-view) .braindump-bin-card .braindump-content,
+  #section-braindump .braindump-grid:not(.braindump-list-view) .braindump-bin-card .braindump-checklist-preview,
+  #section-braindump .braindump-grid:not(.braindump-list-view) .braindump-pin-badge,
+  #section-braindump .braindump-grid:not(.braindump-list-view) .braindump-bin-card .braindump-card-meta,
+  #section-braindump .braindump-grid:not(.braindump-list-view) .braindump-bin-card > div:last-child {
+    padding-right: 48px;
+    padding-left: 0;
+  }
+
+  #section-braindump .braindump-grid:not(.braindump-list-view) .braindump-card h3 {
+    font-size: 0.95rem !important;
+    line-height: 1.3 !important;
+    margin-bottom: 0.35rem !important;
+  }
+
+  #section-braindump .braindump-grid:not(.braindump-list-view) .braindump-card .braindump-content {
+    font-size: 0.84rem !important;
+    line-height: 1.45 !important;
+    -webkit-line-clamp: 6 !important;
+    margin-bottom: 0.55rem !important;
+  }
+
+  #section-braindump .braindump-grid:not(.braindump-list-view) .braindump-card .braindump-checklist-preview {
+    margin-bottom: 0.55rem !important;
+    font-size: 0.82rem !important;
+  }
+
+  #section-braindump .braindump-grid:not(.braindump-list-view) .braindump-card .thought-folder-tag {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* --------------------------------------------
+   * 6. Section Headers and Sticky Filter Bars
+   * Filter bar pins below mobile-header when scrolling long lists
+   * -------------------------------------------- */
+  .section.active > .section-header {
+    position: static;
+    top: auto;
+    background: transparent;
+    border-bottom: none;
+    padding-top: 0;
+    padding-bottom: 0.5rem;
+    margin-bottom: 0.5rem;
+  }
+
+  /* Mobile Notes vs Desktop Brain Dump title overrides (P2-09) */
+  .desktop-only-braindump-title,
+  .sidebar .nav-item .desktop-only-braindump-title {
+    display: none !important;
+  }
+
+  .mobile-only-notes-title,
+  .sidebar .nav-item .mobile-only-notes-title {
+    display: inline !important;
+  }
+
+  .section-subtitle-mobile {
+    display: block !important;
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+    margin-top: 0.25rem;
+  }
+
+  .section.active > .filter-bar,
+  .section.active .filter-bar,
+  .filter-bar {
+    position: sticky;
+    top: calc(56px + env(safe-area-inset-top, 0px));
+    z-index: 24;
+    background: var(--bg-primary);
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    gap: 0.5rem !important;
+    padding-top: 0.25rem !important;
+    padding-bottom: 0.5rem !important;
+    margin-bottom: 0.75rem !important;
+    overflow-x: auto !important;
+    white-space: nowrap !important;
+    scrollbar-width: none !important;
+    -webkit-overflow-scrolling: touch !important;
+  }
+
+  .filter-bar::-webkit-scrollbar {
+    display: none !important;
+  }
+
+  /* Let Notes modes wrap as a unit before filters need to scroll. */
+  #section-braindump .filter-bar {
+    flex-wrap: wrap !important;
+    overflow: visible !important;
+  }
+
+  #section-braindump .filter-bar > [role="tablist"] {
+    width: auto !important;
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  #section-braindump .filter-bar > [role="tablist"]:first-child {
+    overflow-x: auto;
+    padding: 4px;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  #section-braindump .filter-bar > [role="tablist"]:first-child::-webkit-scrollbar {
+    display: none;
+  }
+
+  #section-braindump .filter-bar > .view-toggle-container {
+    position: static;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+  }
+
+  #section-braindump .filter-bar button:focus {
+    outline: 2px solid currentColor;
+    outline-offset: -3px;
+  }
+
+  .filter-bar .btn,
+  .filter-bar button,
+  .filter-bar .filter-btn {
+    flex: 0 0 auto !important;
+    width: auto !important;
+    min-width: 44px !important;
+    min-height: 44px !important;
+    touch-action: manipulation;
+  }
+
+  #section-goals .filter-bar {
+    flex-wrap: wrap !important;
+    overflow: visible !important;
+    white-space: normal !important;
+  }
+
+  #section-goals .filter-bar .filter-btn {
+    padding-left: 0.5rem;
+    padding-right: 0.5rem;
+  }
+
+  @media (max-height: 600px) {
+    #section-tasks .task-list > .empty-state-block {
+      padding: 4px 8px;
+      gap: 4px;
+    }
+
+    #section-tasks .task-list > .empty-state-block > .empty-state-icon[aria-hidden="true"] {
+      display: none;
+    }
+
+    #section-tasks .task-list > .empty-state-block > .empty-state-cta {
+      margin-top: 0;
+    }
+
+    #section-goals .card-grid > .empty-state-block {
+      padding: 4px 0;
+      gap: 4px;
+    }
+
+    #section-goals .card-grid > .empty-state-block > .empty-state-icon[aria-hidden="true"] {
+      display: none;
+    }
+  }
+
+  /* Keep the two full-width Tasks groups on separate lines. In a single
+     flex row the status buttons can overflow their group underneath Sort. */
+  #section-tasks .filter-bar {
+    display: block !important;
+    overflow: visible !important;
+    white-space: normal !important;
+  }
+
+  #section-tasks .filter-bar > [role="tablist"] {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-gap: 0.5rem !important;
+    margin-bottom: 0.5rem;
+  }
+
+  #section-tasks .filter-btn {
+    padding-left: 0.5rem;
+    padding-right: 0.5rem;
+    white-space: normal;
+  }
+
+  #section-tasks .filter-bar .themed-select,
+  #section-tasks .filter-bar .themed-select-trigger {
+    width: 100% !important;
+  }
+
+  #section-tasks .filter-bar .themed-select-value {
+    white-space: normal;
+    overflow-wrap: break-word;
+    overflow: visible;
+  }
+
+  /* --------------------------------------------
+   * 7. Collapsible Task / List Groups
+   * -------------------------------------------- */
+  .mobile-group-header {
+    display: flex;
+    width: 100%;
+    font-family: inherit;
+    text-align: inherit;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 44px;
+    padding: 0.625rem 0.875rem;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    cursor: pointer;
+    touch-action: manipulation;
+    user-select: none;
+    margin: 0.75rem 0 0.5rem 0;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .mobile-group-header i,
+  .mobile-group-header svg {
+    width: 16px;
+    height: 16px;
+    transition: transform var(--motion-in, 200ms) var(--ease-in-out, cubic-bezier(0.4, 0, 0.2, 1));
+  }
+
+  .mobile-group-header.collapsed i,
+  .mobile-group-header.collapsed svg {
+    transform: rotate(-90deg);
+  }
+
+  .mobile-group-items {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    transition: opacity var(--motion-in, 200ms) ease;
+  }
+
+  .mobile-group-items:not(.collapsed) {
+    animation: qcPanelReveal var(--motion-in, 200ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1)) both;
+  }
+
+  .mobile-group-items.collapsed {
+    display: none !important;
+  }
+
+  /* --------------------------------------------
+   * 8. Compact Cards & Interactive Touch Targets
+   * -------------------------------------------- */
+  .card {
+    padding: 1rem;
+    border-radius: var(--radius-md);
+  }
+
+  .task-item {
+    padding: 0.875rem !important;
+  }
+
+  /* Keep the native hit box stationary through the compatibility click. */
+  .task-item.card:active,
+  .task-item .task-checkbox:active {
+    transform: none;
+  }
+
+  .task-checkbox {
+    min-width: 44px !important;
+    min-height: 44px !important;
+    width: 44px !important;
+    height: 44px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    appearance: none !important;
+    -webkit-appearance: none !important;
+    background: transparent !important;
+    border: none !important;
+    cursor: pointer !important;
+    position: relative !important;
+    flex-shrink: 0 !important;
+    touch-action: manipulation;
+  }
+
+  .task-checkbox::before {
+    content: '' !important;
+    display: block !important;
+    width: 20px !important;
+    height: 20px !important;
+    border: 2px solid var(--border-strong, #1e1e1e) !important;
+    border-radius: 6px !important;
+    background: var(--bg-primary, #ffffff) !important;
+    box-sizing: border-box !important;
+    transition: all 0.15s ease !important;
+  }
+
+  .task-checkbox:checked::before {
+    background: var(--accent-solid, var(--accent-primary, #3D63F0)) !important;
+    border-color: var(--accent-solid, var(--accent-primary, #3D63F0)) !important;
+  }
+
+  .task-checkbox::after {
+    content: '' !important;
+    position: absolute !important;
+    width: 5px !important;
+    height: 9px !important;
+    border: solid var(--accent-contrast, #ffffff) !important;
+    border-width: 0 2px 2px 0 !important;
+    transform: rotate(45deg) scale(0) !important;
+    transition: transform 0.15s ease !important;
+    margin-top: -2px !important;
+    box-sizing: border-box !important;
+  }
+
+  .task-checkbox:checked::after {
+    transform: rotate(45deg) scale(1) !important;
+  }
+
+  .btn-icon {
+    min-width: 44px !important;
+    min-height: 44px !important;
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    touch-action: manipulation;
+  }
+
+  /* --------------------------------------------
+   * 9. Full RTL Support
+   * -------------------------------------------- */
+  [dir="rtl"] .mobile-tab-bar {
+    direction: rtl;
+  }
+
+  [dir="rtl"] .mobile-fab {
+    right: auto;
+    left: 16px;
+  }
+
+  /* Ask My Notes lives in the mobile header rather than as a second FAB */
+  .ask-notes-fab {
+    display: none !important;
+  }
+
+  [dir="rtl"] .mobile-group-header.collapsed i,
+  [dir="rtl"] .mobile-group-header.collapsed svg {
+    transform: rotate(90deg);
+  }
+
+  /* --------------------------------------------
+   * 10. Mobile Sheet & Modal Refinements
+   * -------------------------------------------- */
+
+  /* Reminders Modal as sheet under mobile-header */
+  #modal-today-reminders {
+    top: calc(56px + env(safe-area-inset-top, 0px)) !important;
+    height: calc(100vh - 56px - env(safe-area-inset-top, 0px)) !important;
+    height: calc(100dvh - 56px - env(safe-area-inset-top, 0px)) !important;
+    padding: 0 !important;
+    align-items: flex-start !important;
+    justify-content: flex-start !important;
+  }
+
+  #modal-today-reminders .modal-content {
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    border-radius: 0 0 16px 16px !important;
+    max-height: calc(100vh - 56px - env(safe-area-inset-top, 0px) - 20px) !important;
+    max-height: calc(100dvh - 56px - env(safe-area-inset-top, 0px) - 20px) !important;
+    transform: translateY(-16px);
+    opacity: 0;
+    transform-origin: top center;
+    transition: transform var(--motion-out, 150ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1)), opacity var(--motion-out, 150ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1));
+  }
+
+  #modal-today-reminders.active .modal-content {
+    transform: none;
+    opacity: 1;
+    transition: transform 220ms var(--ease-out, cubic-bezier(0.2, 0, 0, 1)), opacity 220ms var(--ease-out, cubic-bezier(0.2, 0, 0, 1));
+  }
+
+  /* Full-Screen Note View Modal on Mobile */
+  #modal-view-braindump {
+    padding: 0 !important;
+    align-items: stretch !important;
+  }
+
+  #modal-folder-form {
+    padding: 8px;
+  }
+
+  #modal-folder-form .folder-modal-content {
+    width: 100% !important;
+    padding: 12px !important;
+    max-height: calc(100vh - 16px);
+    max-height: calc(100dvh - 16px);
+  }
+
+  #modal-folder-form .modal-close {
+    top: 8px;
+    right: 8px;
+  }
+
+  [dir="rtl"] #modal-folder-form .modal-close {
+    inset-inline-start: 8px !important;
+  }
+
+  #modal-folder-form .folder-modal-header {
+    padding-right: 48px;
+    gap: 8px;
+    margin-bottom: 0.75rem;
+  }
+
+  #modal-folder-form .folder-modal-header > div:last-child {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  /* Keep the name and actions usable when the mobile Folder dialog shrinks. */
+  .kb-open #modal-folder-form .folder-modal-content {
+    box-sizing: border-box;
+    padding: 8px 12px !important;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  .kb-open #modal-folder-form .folder-modal-header {
+    flex: 0 0 auto;
+    min-height: 44px;
+    margin: 0;
+    padding: 0 44px;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+  }
+
+  .kb-open #modal-folder-form .folder-modal-icon-badge,
+  .kb-open #modal-folder-form .folder-modal-subtitle {
+    display: none;
+  }
+
+  .kb-open #modal-folder-form .modal-close {
+    top: 8px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .kb-open #modal-folder-form .folder-modal-body {
+    flex: 1 1 auto;
+    min-height: 68px;
+    margin: 0;
+    padding: 0 5px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .kb-open #modal-folder-form .folder-input-label {
+    margin-bottom: 2px;
+    line-height: 1.2;
+  }
+
+  .kb-open #modal-folder-form .folder-input-wrapper {
+    margin-bottom: 8px;
+  }
+
+  .kb-open #modal-folder-form .folder-styled-input {
+    box-sizing: border-box;
+    min-height: 44px;
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+
+  .kb-open #modal-folder-form .folder-modal-footer {
+    flex: 0 0 auto;
+    padding-top: 4px;
+    gap: 0;
+  }
+
+  .kb-open #modal-folder-form .folder-modal-footer button {
+    flex: 1 1 0%;
+    min-width: 0;
+    min-height: 44px;
+    padding: 6px 8px;
+    justify-content: center;
+    white-space: normal;
+  }
+
+  .kb-open #modal-folder-form .folder-modal-cancel-btn {
+    margin-right: 8px;
+  }
+
+  [dir="rtl"].kb-open #modal-folder-form .folder-modal-cancel-btn {
+    margin-right: 0;
+    margin-left: 8px;
+  }
+
+  #modal-view-braindump .braindump-view-modal-content {
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    height: 100% !important;
+    height: 100dvh !important;
+    max-height: 100vh !important;
+    max-height: 100dvh !important;
+    border-radius: 0 !important;
+    border: none !important;
+    border-left: none !important;
+    border-inline-start: none !important;
+    display: flex !important;
+    flex-direction: column !important;
+    overflow: hidden !important;
+    box-sizing: border-box !important;
+    padding-top: env(safe-area-inset-top, 0px) !important;
+    padding-bottom: 0 !important;
+    transition: none !important;
+  }
+
+  .note-color-dot {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    border: 1px solid var(--border-strong);
+  }
+
+  #modal-view-braindump .modal-header {
+    min-height: 56px;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background: inherit;
+    padding: 0.75rem 1rem 0.5rem 1rem !important;
+    align-items: flex-start;
+    gap: 0.5rem;
+  }
+
+  #modal-view-braindump .modal-close {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  #view-braindump-title {
+    font-family: var(--font-body) !important;
+    font-size: 1.5rem !important;
+    font-weight: 600 !important;
+    line-height: 1.3 !important;
+    color: var(--text-primary) !important;
+    min-height: 44px;
+    min-width: 0;
+    text-overflow: ellipsis;
+  }
+
+  #view-braindump-title:focus {
+    text-overflow: clip;
+    outline: 2px solid var(--accent-primary) !important;
+    outline-offset: 2px;
+    border-radius: var(--radius-xs);
+  }
+
+  #modal-view-braindump #view-braindump-title::placeholder {
+    color: var(--text-tertiary) !important;
+    font-weight: 400 !important;
+    opacity: 1 !important;
+  }
+
+  #view-braindump-date {
+    font-size: 13px;
+    color: var(--text-secondary);
+  }
+
+  #modal-view-braindump .modal-body {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    padding: 0 0.75rem !important;
+    padding-bottom: var(--kb-inset, 0px) !important;
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+    display: flex !important;
+    flex-direction: column !important;
+  }
+
+  /* Keep browser scroll anchoring from competing with the checklist row reveal. */
+  :root.kb-open #modal-view-braindump.active[data-type="checklist"] .modal-body.checklist-row-reflow {
+    overflow-anchor: none;
+  }
+
+  #modal-view-braindump #view-braindump-editor-container {
+    border: none !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    overflow: visible !important;
+    flex: 1 0 auto !important;
+    min-height: 0 !important;
+    margin-bottom: 0;
+    box-shadow: none !important;
+  }
+
+  #modal-view-braindump #view-braindump-editor {
+    min-height: 0 !important;
+    overflow: visible !important;
+    background: transparent !important;
+    border: none !important;
+    flex: 1 0 auto !important;
+  }
+
+  #modal-view-braindump #view-braindump-editor .ql-editor {
+    min-height: calc(var(--vvh, 100dvh) - 220px) !important;
+    max-height: none !important;
+    overflow: visible !important;
+    flex: 1 0 auto;
+    font-size: 16px !important;
+    padding-inline-start: 0.25rem !important;
+    padding-inline-end: 0.25rem !important;
+  }
+
+  #modal-view-braindump #view-braindump-editor-container {
+    border: 1px solid rgba(127, 127, 127, 0.16);
+    border-radius: 12px;
+    padding: 10px 12px;
+    background: rgba(127, 127, 127, 0.04);
+  }
+
+  #modal-view-braindump #view-braindump-editor .ql-editor.ql-blank::before {
+    left: 0.25rem !important;
+    right: 0.25rem !important;
+    inset-inline: 0.25rem !important;
+    text-align: start;
+    font-style: normal !important;
+    opacity: 0.62;
+  }
+
+  #modal-view-braindump #view-braindump-checklist-container {
+    flex: 0 0 auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    padding: 0.5rem 0.25rem !important;
+    border: none !important;
+    background: transparent !important;
+  }
+
+  #modal-view-braindump .braindump-checklist-item {
+    min-height: 48px;
+    gap: 0.25rem !important;
+  }
+
+  #modal-view-braindump .checklist-item-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: auto;
+    min-height: 44px;
+    font-size: 16px;
+    padding-inline: 8px !important;
+  }
+
+  #modal-view-braindump .checklist-item-check {
+    width: 44px !important;
+    height: 44px !important;
+    min-width: 44px !important;
+    min-height: 44px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    appearance: none !important;
+    -webkit-appearance: none !important;
+    background: transparent !important;
+    border: none !important;
+    cursor: pointer !important;
+    position: relative !important;
+    flex-shrink: 0 !important;
+    touch-action: manipulation;
+  }
+
+  #modal-view-braindump .checklist-item-check::before {
+    content: '' !important;
+    display: block !important;
+    width: 22px !important;
+    height: 22px !important;
+    border: 2px solid var(--border-strong, #8A8278) !important;
+    border-radius: 6px !important;
+    background: var(--bg-primary) !important;
+    box-sizing: border-box !important;
+    transition: all 0.15s ease !important;
+  }
+
+  #modal-view-braindump .checklist-item-check:checked::before {
+    background: var(--accent-solid, var(--accent-primary)) !important;
+    border-color: var(--accent-solid, var(--accent-primary)) !important;
+  }
+
+  #modal-view-braindump .checklist-item-check::after {
+    content: '' !important;
+    position: absolute !important;
+    width: 6px !important;
+    height: 10px !important;
+    border: solid var(--accent-contrast, #ffffff) !important;
+    border-width: 0 2px 2px 0 !important;
+    transform: rotate(45deg) scale(0) !important;
+    transition: transform 0.15s ease !important;
+    margin-top: -2px !important;
+    box-sizing: border-box !important;
+  }
+
+  #modal-view-braindump .checklist-item-check:checked::after {
+    transform: rotate(45deg) scale(1) !important;
+  }
+
+  #modal-view-braindump .note-close-x {
+    display: none !important;
+  }
+
+  #modal-view-braindump .note-close-back {
+    display: inline-flex !important;
+  }
+
+  [dir="rtl"] #modal-view-braindump .note-close-back {
+    transform: scaleX(-1);
+  }
+
+  #modal-view-braindump .checklist-add-item {
+    width: auto;
+    min-height: 44px;
+    justify-content: flex-start;
+    margin-top: 0;
+  }
+
+  #modal-view-braindump #view-braindump-ai-toolbar {
+    position: fixed !important;
+    left: 12px !important;
+    right: 12px !important;
+    inset-inline: 12px !important;
+    bottom: calc(56px + max(0px, env(safe-area-inset-bottom, 0px) - var(--kb-inset, 0px)) + 8px) !important;
+    margin: 0 !important;
+    padding: 10px !important;
+    max-width: none !important;
+    width: auto !important;
+    max-height: calc(var(--vvh, 100dvh) - 136px) !important;
+    overflow-x: visible !important;
+    overflow-y: auto !important;
+    white-space: normal !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 6px !important;
+    z-index: 25 !important;
+    background: var(--bg-secondary) !important;
+    border: 1px solid var(--border-strong, var(--border)) !important;
+    border-radius: 14px !important;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28) !important;
+    transform: translateY(calc(-1 * var(--kb-inset, 0px))) !important;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  #modal-view-braindump #view-braindump-ai-toolbar[hidden] {
+    display: none !important;
+  }
+
+  #modal-view-braindump #view-braindump-ai-toolbar .ai-toolbar-label {
+    flex: 1 0 100% !important;
+    font-size: 0.72rem !important;
+    margin-bottom: 2px !important;
+  }
+
+  #modal-view-braindump #view-braindump-ai-toolbar .ai-toolbar-btn {
+    flex: 1 1 auto !important;
+    min-height: 40px !important;
+    justify-content: center !important;
+    white-space: normal !important;
+    text-align: center !important;
+  }
+
+  #modal-view-braindump #note-ai-toggle-btn {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  #modal-view-braindump .note-sheet-footer-actions {
+    gap: 2px;
+    flex-shrink: 0;
+  }
+
+  #modal-view-braindump #view-folder-dropdown-container {
+    min-width: 0;
+    /* Reserve room for the folder controls, not the intrinsic folder-name width. */
+    flex: 1 1 72px;
+  }
+
+  #modal-view-braindump #view-folder-dropdown-trigger {
+    min-width: 44px;
+    max-width: 100%;
+    gap: 2px;
+    padding: 6px 5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  #modal-view-braindump .ql-toolbar {
+    flex-shrink: 0 !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+    border: none !important;
+    box-shadow: none !important;
+    background: var(--bg-secondary) !important;
+    position: sticky !important;
+    top: 0 !important;
+    z-index: 5 !important;
+    padding: 6px 0 !important;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  #modal-view-braindump .ql-toolbar.ql-background-open {
+    overflow-x: visible !important;
+    overflow-y: visible !important;
+  }
+
+  #modal-view-braindump .ql-toolbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  #modal-view-braindump .ql-toolbar .ql-formats {
+    margin-inline-end: 8px !important;
+    margin-right: 0 !important;
+    margin-bottom: 0 !important;
+    flex-shrink: 0;
+  }
+
+  .note-sheet-footer {
+    flex: 0 0 auto;
+    min-height: 56px;
+    padding: 6px 12px calc(6px + max(0px, env(safe-area-inset-bottom, 0px) - var(--kb-inset, 0px)));
+    border-top: 1px solid var(--border);
+    background: var(--bg-secondary);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 4px;
+    z-index: 10;
+    transform: translateY(calc(-1 * var(--kb-inset, 0px)));
+    transition: none !important;
+    will-change: transform;
+  }
+
+  .kb-open .note-sheet-footer {
+    padding-bottom: 6px;
+  }
+
+  #modal-view-braindump .note-course-picker {
+    flex: 1 1 100%;
+    order: -1;
+    width: 100%;
+    min-width: 0;
+    margin-block-end: 4px;
+  }
+
+  #modal-view-braindump .note-course-select {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    min-height: 40px;
+  }
+
+  #view-folder-dropdown-container {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  #view-folder-dropdown-trigger {
+    min-height: 44px;
+    min-width: 0;
+    max-width: 100%;
+    padding: 6px 12px;
+  }
+
+  #view-folder-selected-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  #note-more-actions-btn {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  #modal-save-braindump {
+    height: 44px;
+    min-width: 96px;
+    font-size: 15px;
+    font-weight: 600;
+    padding: 0 1rem;
+  }
+
+  #note-actions-sheet {
+    bottom: calc(56px + max(0px, env(safe-area-inset-bottom, 0px) - var(--kb-inset, 0px)) + 8px);
+    inset-inline-end: 12px;
+    min-width: 272px;
+    transform: translateY(calc(-1 * var(--kb-inset, 0px)));
+    transition: opacity var(--motion-out, 180ms) ease !important;
+  }
+
+  .kb-open #note-actions-sheet {
+    bottom: calc(56px + 8px);
+  }
+
+  #note-actions-sheet .create-menu-item,
+  #note-actions-sheet .note-action-item {
+    min-height: 48px;
+  }
+
+  #note-color-picker .color-dot {
+    width: 44px;
+    height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* Hide header Add buttons, dashboard quick-add buttons, and inline composer on mobile */
+  #new-entry-btn,
+  #add-habit-btn,
+  #add-event-btn,
+  #add-checklist-btn,
+  #toggle-form-btn,
+  #add-task-btn,
+  #add-goal-btn,
+  .braindump-quick-add-card,
+  #section-dashboard .dashboard-block button[data-navigate="tasks"]:not(.dashboard-task-preview),
+  #section-dashboard .dashboard-block button[data-navigate="goals"]:not(.dashboard-goal-preview),
+  #section-dashboard .dashboard-block button[data-navigate="progress"]:not(.dashboard-habit-preview) {
+    display: none !important;
+  }
+
+  /* Hide desktop Quick Capture inline rows and desktop Keep notes bar on mobile */
+  .quick-capture-inline,
+  .quick-capture-inline-host,
+  .braindump-keep-wrap {
+    display: none !important;
+  }
+
+  /* Mobile Create Scrim & Menu */
+  .mobile-create-scrim {
+    display: block;
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.32);
+    z-index: 96;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--motion-out, 150ms) var(--ease-in-out, cubic-bezier(0.3, 0, 1, 1));
+  }
+
+  body.create-menu-open .mobile-create-scrim {
+    opacity: 1;
+    pointer-events: auto;
+    transition: opacity var(--motion-in, 200ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1));
+  }
+
+  .mobile-create-menu {
+    position: fixed;
+    /* Follow the FAB above the tab bar, leaving 8px clear at both ends. */
+    --create-bottom: calc(56px + env(safe-area-inset-bottom, 0px) + 16px + var(--toast-stack-h, 0px) + 56px + 8px);
+    --create-top: calc(56px + env(safe-area-inset-top, 0px) + 8px);
+    bottom: calc(56px + env(safe-area-inset-bottom, 0px) + 16px + 56px + 8px);
+    bottom: var(--create-bottom);
+    max-height: calc(100vh - var(--create-top) - var(--create-bottom));
+    overflow-y: auto;
+    inset-inline-end: 16px;
+    z-index: 97;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-strong, var(--border));
+    border-radius: 12px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 140px;
+    opacity: 0;
+    pointer-events: none;
+    visibility: hidden;
+    transform: scale(0.92) translateY(8px);
+    transform-origin: bottom right;
+    transition: transform var(--motion-out, 150ms) var(--ease-in-out, cubic-bezier(0.3, 0, 1, 1)), opacity var(--motion-out, 150ms) var(--ease-in-out, cubic-bezier(0.3, 0, 1, 1)), visibility 0s linear var(--motion-out, 150ms);
+  }
+
+  @supports (height: 100dvh) {
+    .mobile-create-menu {
+      max-height: calc(100dvh - var(--create-top) - var(--create-bottom));
+    }
+  }
+
+  [dir="rtl"] .mobile-create-menu {
+    transform-origin: bottom left;
+  }
+
+  .mobile-create-menu.active {
+    opacity: 1;
+    pointer-events: auto;
+    visibility: visible;
+    transform: scale(1) translateY(0);
+    transition: transform var(--motion-in, 200ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1)), opacity var(--motion-in, 200ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1)), visibility 0s linear 0s,
+      bottom var(--motion-in, 200ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1)),
+      max-height var(--motion-in, 200ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1));
+  }
+
+  .mobile-create-menu .create-menu-item {
+    flex-shrink: 0;
+    opacity: 0;
+    transform: translateY(6px);
+  }
+
+  .mobile-create-menu.active .create-menu-item {
+    opacity: 1;
+    transform: none;
+    transition: transform 160ms var(--ease-out, cubic-bezier(0.2, 0, 0, 1)), opacity 160ms var(--ease-out, cubic-bezier(0.2, 0, 0, 1)), background-color var(--motion-fast, 120ms) ease;
+  }
+
+  .mobile-create-menu.active .create-menu-item:nth-child(1) { transition-delay: 0ms; }
+  .mobile-create-menu.active .create-menu-item:nth-child(2) { transition-delay: 30ms; }
+  .mobile-create-menu.active .create-menu-item:nth-child(3) { transition-delay: 60ms; }
+  .mobile-create-menu.active .create-menu-item:nth-child(4) { transition-delay: 90ms; }
+  .mobile-create-menu.active .create-menu-item:nth-child(5) { transition-delay: 120ms; }
+  .mobile-create-menu.active .create-menu-item:nth-child(6) { transition-delay: 150ms; }
+
+  .mobile-create-menu.active .create-menu-item:active {
+    transform: scale(0.97);
+    background-color: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  }
+
+  .create-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 48px;
+    padding: 10px 14px;
+    background: none;
+    border: none;
+    border-radius: 8px;
+    color: var(--text-primary);
+    font-size: 0.9rem;
+    font-weight: 500;
+    cursor: pointer;
+    text-align: start;
+    width: 100%;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    transition: background-color var(--motion-fast, 120ms) ease;
+  }
+
+  .create-menu-item:active,
+  .create-menu-item:hover {
+    background-color: var(--bg-hover, rgba(255, 255, 255, 0.08));
+  }
+
+  .create-menu-item i,
+  .create-menu-item svg {
+    width: 18px;
+    height: 18px;
+    color: var(--accent-primary);
+    flex-shrink: 0;
+  }
+
+  .create-menu-item[hidden] {
+    display: none !important;
+  }
+
+  /* --------------------------------------------
+   * 11. Mobile Search Sheet (P0-09)
+   * -------------------------------------------- */
+  .search-overlay {
+    padding: 0 !important;
+    align-items: stretch !important;
+  }
+
+  .search-container {
+    width: 100% !important;
+    max-width: 100% !important;
+    height: 100dvh !important;
+    height: var(--vvh, 100dvh) !important;
+    max-height: none !important;
+    border-radius: 0 !important;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .search-header {
+    min-height: 56px;
+    padding: calc(10px + env(safe-area-inset-top, 0px)) 1rem 0.75rem 1rem !important;
+    box-sizing: border-box;
+    flex-shrink: 0;
+    gap: 0.5rem !important;
+    max-height: 60%;
+    overflow: hidden;
+  }
+
+  .search-header > div:first-child {
+    gap: 0.5rem;
+    min-width: 0;
+    flex: 0 0 auto;
+  }
+
+  .search-header-controls {
+    flex: 0 1 auto;
+    min-height: 0;
+    gap: 0.5rem;
+    /* Leave room for focus rings without moving control content. */
+    width: calc(100% + 8px);
+    margin: 0 -4px;
+    padding: 0 4px;
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+
+  .search-header > div:first-child > i,
+  .search-header > div:first-child > svg {
+    margin-inline-end: 0.5rem;
+    margin-right: 0 !important;
+    flex-shrink: 0;
+  }
+
+  .search-input {
+    min-width: 0 !important;
+    min-height: 44px !important;
+    width: 0;
+    font-size: 16px !important;
+    flex: 1 1 0 !important;
+  }
+
+  .search-close {
+    width: 44px !important;
+    height: 44px !important;
+    min-width: 44px !important;
+    min-height: 44px !important;
+    flex: 0 0 44px !important;
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    padding: 0 !important;
+    background: none;
+    border: none;
+    color: var(--text-secondary);
+    cursor: pointer;
+  }
+
+  .search-results {
+    flex: 1 1 auto;
+    max-height: none !important;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .search-filter-pills {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    overflow-x: visible !important;
+    /* Physical margins work before flex gap and logical padding. */
+    gap: 0 !important;
+    padding: 4px 0;
+    flex: none;
+  }
+
+  .search-filter-pill {
+    box-sizing: border-box;
+    min-width: 44px;
+    min-height: 44px;
+    max-width: calc(100% - 6px);
+    margin: 3px;
+    padding: 5px 10px;
+    flex: none;
+    justify-content: center;
+    white-space: normal;
+  }
+
+  .search-semantic-toggle {
+    min-height: 44px;
+  }
+
+  .search-keyboard-hint {
+    display: none !important;
+  }
+
+  /* --------------------------------------------
+   * 12. Mobile Touch Targets (>= 44x44px, P1-04)
+   * Items in this list that live in a horizontal scroll row must also have flex-shrink: 0.
+   * -------------------------------------------- */
+  .modal-close,
+  .btn,
+  button.btn-sm,
+  a.btn-sm,
+  .btn-icon,
+  #close-ask-notes,
+  #ask-notes-form button[type="submit"],
+  #btn-test-sound,
+  .mood-select-btn,
+  .habit-toggle-today-btn,
+  #modal-today-reminders .btn-quick-check-habit,
+  #modal-today-reminders .btn-quick-check-task,
+  #modal-today-reminders .btn-goto-section,
+  #sidebar .nav-item,
+  .folder-chip,
+  .folder-tab-pill,
+  #open-add-folder-btn,
+  .add-folder-pill,
+  .folder-tab-action,
+  .density-btn,
+  #notif-daily-time,
+  .btn-text-link,
+  .ai-toolbar-btn,
+  .custom-folder-option,
+  #dropdown-new-folder-action,
+  .custom-folder-new-action,
+  #ev-color,
+  .share-theme-dot,
+  .accent-swatch-btn,
+  .onboard-choice,
+  .onboard-skip {
+    min-height: 44px !important;
+  }
+
+  a.btn-sm {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .modal-close,
+  .btn-icon,
+  #close-ask-notes,
+  #ask-notes-form button[type="submit"],
+  #btn-test-sound,
+  .mood-select-btn,
+  .habit-toggle-today-btn,
+  #modal-today-reminders .btn-quick-check-habit,
+  #modal-today-reminders .btn-quick-check-task,
+  #modal-today-reminders .btn-goto-section,
+  .folder-chip,
+  .folder-tab-pill,
+  #open-add-folder-btn,
+  .add-folder-pill,
+  .folder-tab-action,
+  .density-btn,
+  #notif-daily-time,
+  .btn-text-link,
+  .ai-toolbar-btn,
+  .custom-folder-option,
+  #dropdown-new-folder-action,
+  .custom-folder-new-action,
+  #ev-color,
+  .share-theme-dot,
+  .accent-swatch-btn {
+    min-width: 44px !important;
+  }
+
+  .folder-tab-pill {
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+
+  .folder-tab-action,
+  .btn-text-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  #ev-color {
+    height: 44px !important;
+  }
+
+  .modal-close,
+  #close-ask-notes {
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+  }
+
+  #close-ask-notes,
+  #ask-notes-form button[type="submit"],
+  .accent-swatch-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .goal-milestone-label {
+    min-height: 44px;
+  }
+
+  .switch,
+  input.ms-checkbox,
+  #ai-search-toggle,
+  input[type="checkbox"]:not(.task-checkbox):not(.checklist-item-check) {
+    position: relative;
+  }
+
+  .switch::after,
+  input.ms-checkbox::after,
+  #ai-search-toggle::after,
+  input[type="checkbox"]:not(.task-checkbox):not(.checklist-item-check)::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    min-width: 44px;
+    min-height: 44px;
+    width: 44px;
+    height: 44px;
+  }
+
+  /* --------------------------------------------
+   * 13. More Drawer Cleanup (P1-11)
+   * -------------------------------------------- */
+  #sidebar-toggle {
+    display: none !important;
+  }
+
+  .sidebar-footer .user-info:has(#user-email:empty),
+  .sidebar-footer .user-info.is-empty {
+    display: none !important;
+  }
+
+  /* --------------------------------------------
+   * 14. Settings Mobile Full-Screen Sheet (P1-16)
+   * -------------------------------------------- */
+  #modal-settings {
+    padding: 0 !important;
+    align-items: stretch !important;
+  }
+
+  #modal-settings .modal-settings-dialog {
+    width: 100% !important;
+    max-width: 100% !important;
+    height: 100dvh !important;
+    height: var(--vvh, 100dvh) !important;
+    max-height: 100dvh !important;
+    max-height: var(--vvh, 100dvh) !important;
+    margin: 0 !important;
+    border-radius: 0 !important;
+    border: none !important;
+    padding-top: env(safe-area-inset-top, 0px) !important;
+  }
+
+  #modal-settings .settings-layout {
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-template-rows: auto minmax(0, 1fr) !important;
+  }
+
+  #modal-settings .settings-nav {
+    flex-direction: row !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    border-inline-end: none !important;
+    border-bottom: 1px solid var(--border);
+    padding: 0.35rem 1rem !important;
+    gap: 0.35rem;
+    scroll-padding-inline: 16px;
+    scrollbar-width: none;
+    mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent 100%);
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent 100%);
+  }
+
+  #modal-settings .settings-nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  [dir="rtl"] #modal-settings .settings-nav {
+    mask-image: linear-gradient(to left, #000 calc(100% - 24px), transparent 100%);
+    -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 24px), transparent 100%);
+  }
+
+  #modal-settings .settings-nav-item {
+    min-height: 44px !important;
+    height: 44px;
+    white-space: nowrap;
+    flex: 0 0 auto;
+    width: auto !important;
+    padding: 0 0.85rem !important;
+  }
+
+  #modal-settings .modal-settings-footer {
+    min-height: 56px !important;
+    flex-direction: row !important;
+    flex-wrap: wrap;
+    align-items: center !important;
+    justify-content: space-between !important;
+    padding: 6px 12px calc(6px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  #modal-settings .modal-settings-footer > * {
+    width: auto !important;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  #cancel-settings-btn,
+  #save-settings-btn {
+    min-height: 44px !important;
+    height: 44px !important;
+  }
+
+  @media (max-width: 480px) {
+    #modal-settings .modal-settings-actions {
+      display: grid;
+      flex-basis: 100%;
+      grid-template-columns: minmax(44px, 2fr) minmax(44px, 3fr);
+      grid-column-gap: 8px;
+      align-items: stretch;
+    }
+
+    #cancel-settings-btn,
+    #save-settings-btn {
+      height: auto !important;
+      white-space: normal;
+      line-height: 1.4;
+      padding: 8px;
+      overflow-wrap: break-word;
+    }
+
+    #save-settings-text {
+      min-width: 0;
+    }
+  }
+
+  .theme-choice-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  /* --------------------------------------------
+   * 15. Touch Pressed Feedback (P1-06)
+   * -------------------------------------------- */
+  @media (hover: none) {
+    button:not(.mobile-fab),
+    .btn,
+    .btn-icon,
+    a,
+    [role="button"],
+    .nav-item,
+    .tab-item,
+    .mobile-tab-bar .tab-item,
+    .create-menu-item,
+    #mobile-reminders-btn,
+    #reminders-nav-btn,
+    #mobile-ask-notes-btn,
+    #mobile-search-btn {
+      transition: transform var(--motion-fast, 120ms) ease, opacity var(--motion-fast, 120ms) ease;
+    }
+
+    button:not(.mobile-fab):active,
+    .btn:active,
+    .btn-icon:active,
+    a:active,
+    [role="button"]:active,
+    .nav-item:active,
+    .tab-item:active,
+    .mobile-tab-bar .tab-item:active,
+    .create-menu-item:active {
+      transform: scale(0.97);
+      opacity: 0.9;
+    }
+
+    #mobile-reminders-btn:active,
+    #reminders-nav-btn:active,
+    #mobile-ask-notes-btn:active,
+    #mobile-search-btn:active {
+      transform: scale(0.94);
+      opacity: 0.88;
+    }
+
+    body:not(.form-open) .mobile-fab:not(.hidden):active {
+      transform: scale(0.94);
+    }
+  }
+
+  /* --------------------------------------------
+   * 16. ThemedSelect Mobile & Bottom Sheet
+   * -------------------------------------------- */
+  .themed-select-trigger,
+  .themed-select--compact .themed-select-trigger {
+    min-height: 44px !important;
+  }
+
+  .themed-select--compact .themed-select-trigger {
+    padding: 0.45rem 0.75rem;
+    font-size: 0.85rem;
+  }
+
+  .filter-bar .themed-select {
+    flex: 0 0 auto;
+    width: auto;
+  }
+
+  .themed-select-option {
+    min-height: 44px !important;
+  }
+
+  .themed-select-sheet-header button,
+  .themed-select-sheet-close {
+    min-width: 44px !important;
+    min-height: 44px !important;
+  }
+
+  .themed-select-popover.is-sheet {
+    top: auto !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: 55dvh;
+    max-height: min(55dvh, calc(var(--vvh, 100dvh) - 64px));
+    border-radius: 16px 16px 0 0;
+    border-bottom: none;
+    padding: 8px 10px calc(12px + env(safe-area-inset-bottom, 0px));
+    transform: translateY(100%);
+    transform-origin: bottom center;
+    transition: transform var(--motion-out, 180ms) var(--ease-in-out, cubic-bezier(0.4, 0, 0.2, 1)), opacity var(--motion-out, 180ms) ease, visibility 0s linear var(--motion-out, 180ms);
+  }
+
+  .themed-select-popover.is-sheet.active {
+    transform: translateY(0);
+    transition: transform var(--motion-in, 200ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1)), opacity var(--motion-in, 200ms) ease, visibility 0s linear 0s;
+  }
+
+  .themed-select-popover.is-sheet .themed-select-listbox {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+  }
+
+  /* --------------------------------------------
+   * 17. Quick Capture Mobile Sheet & Popovers
+   * -------------------------------------------- */
+  .quick-capture-sheet {
+    inset-inline: 0;
+    bottom: 0;
+    bottom: var(--kb-inset, 0px);
+    max-width: 100%;
+    max-height: calc(var(--vvh, 100dvh) - 24px);
+    padding: 8px 16px calc(14px + env(safe-area-inset-bottom, 0px));
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    max-height: calc(var(--vvh, 100dvh) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 8px);
+  }
+
+  .kb-open .quick-capture-sheet {
+    padding-bottom: 12px;
+  }
+
+  .kb-open .quick-capture-sheet .qc-sheet-options {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .kb-open .qc-sheet-options > * {
+    flex-shrink: 0;
+  }
+
+  .kb-open .qc-sheet-options .qc-details-panel {
+    max-height: none;
+    overflow: visible;
+  }
+
+  .qc-sheet-close,
+  .qc-add-btn {
+    min-width: 44px !important;
+    min-height: 44px !important;
+  }
+
+  #quick-capture-sheet .qc-add-btn {
+    padding: 0 0.55rem;
+  }
+
+  #quick-capture-sheet .qc-add-btn > [aria-hidden="true"] {
+    display: none;
+  }
+
+  .qc-title-input,
+  .qc-desc-textarea,
+  .quick-capture-sheet input:not([type="checkbox"]):not([type="radio"]),
+  .quick-capture-sheet textarea {
+    font-size: 16px !important;
+  }
+
+  .qc-chips-row {
+    position: static;
+  }
+
+  .quick-capture-sheet .qc-chip-wrap,
+  .quick-capture-sheet .qc-popover-anchor {
+    position: static;
+  }
+
+  .qc-chip {
+    min-height: 44px;
+    padding: 0.35rem 0.75rem;
+    font-size: 0.875rem;
+  }
+
+  .qc-chip.is-parsed {
+    padding-inline-end: 0;
+  }
+
+  .qc-chip-remove {
+    min-width: 44px !important;
+    min-height: 44px !important;
+    padding: 0.5rem;
+  }
+
+  .qc-chips-row .themed-select-trigger {
+    min-height: 44px !important;
+    border-radius: var(--radius-full, 9999px);
+  }
+
+  .quick-capture-sheet .qc-popover {
+    position: absolute;
+    inset-inline: 12px;
+    top: auto;
+    bottom: calc(58px + env(safe-area-inset-bottom, 0px));
+    width: auto;
+    min-width: 0;
+    max-width: calc(100vw - 24px);
+    max-height: calc(var(--vvh, 100dvh) - 96px);
+    margin-inline: auto;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    transform-origin: bottom center;
+  }
+
+  .kb-open .quick-capture-sheet .qc-popover {
+    bottom: 58px;
+  }
+
+  .kb-open .quick-capture-sheet > .qc-sheet-options > .qc-sheet-options-popover-open {
+    position: static;
+    align-self: stretch;
+    width: auto;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    overflow: visible;
+  }
+
+  /* Keep Task controls at their full size when the keyboard is closed. */
+  html:not(.kb-open) .quick-capture-sheet[data-qc-kind="task"] > .qc-sheet-options {
+    min-height: 0;
+  }
+
+  html:not(.kb-open) .quick-capture-sheet[data-qc-kind="task"] > .qc-sheet-options > :not(.qc-popover) {
+    flex-shrink: 0;
+  }
+
+  /* The optional menus must not cover the writing row or the chips. */
+  html:not(.kb-open) .quick-capture-sheet[data-qc-kind="task"] > .qc-sheet-options > .qc-popover,
+  html:not(.kb-open) .quick-capture-sheet[data-qc-kind="goal"] > .qc-sheet-options > .qc-popover {
+    position: static;
+    align-self: stretch;
+    width: auto;
+    max-width: none;
+    margin: 0;
+    min-height: 0;
+  }
+
+  .qc-popover-option {
+    min-height: 44px !important;
+    padding: 10px 12px;
+    font-size: 0.92rem;
+  }
+
+  .qc-details-toggle {
+    min-height: 44px !important;
+  }
+
+  .quick-capture-sheet .qc-details-panel {
+    max-height: calc(var(--vvh, 100dvh) - 210px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-inline-end: 2px;
+  }
+
+  /* Keep the Goal details scroller inside the space left by the fixed controls. */
+  html:not(.kb-open) .quick-capture-sheet[data-qc-kind="goal"] > .qc-sheet-options {
+    min-height: 0;
+  }
+
+  html:not(.kb-open) .quick-capture-sheet[data-qc-kind="goal"] > .qc-sheet-options > .qc-chips-row {
+    flex-shrink: 0;
+  }
+
+  html:not(.kb-open) .quick-capture-sheet[data-qc-kind="goal"] > .qc-sheet-options > .qc-details-panel {
+    min-height: 0;
+    max-height: none;
+  }
+
+  .qc-details-panel .remove-ms-btn {
+    min-width: 44px !important;
+    min-height: 44px !important;
+  }
+
+  .qc-category-pill {
+    min-height: 44px;
+    padding: 0.4rem 0.85rem;
+    font-size: 0.85rem;
+  }
+
+  @media (max-height: 560px) {
+    /* Keep the writing row fixed while all Task options share one scroll area. */
+    html:not(.kb-open) .quick-capture-sheet[data-qc-kind="task"] > .qc-sheet-options {
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+
+    html:not(.kb-open) .quick-capture-sheet[data-qc-kind="task"] > .qc-sheet-options > .qc-popover {
+      flex-shrink: 0;
+      max-height: none;
+      overflow-y: visible;
+    }
+  }
+
+  @media (max-height: 420px) {
+    /* Avoid squeezing the Goal menu and details into separate, tiny scroll areas. */
+    html:not(.kb-open) .quick-capture-sheet[data-qc-kind="goal"] > .qc-sheet-options {
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+
+    html:not(.kb-open) .quick-capture-sheet[data-qc-kind="goal"] > .qc-sheet-options > .qc-popover,
+    html:not(.kb-open) .quick-capture-sheet[data-qc-kind="goal"] > .qc-sheet-options > .qc-details-panel {
+      flex-shrink: 0;
+      max-height: none;
+      overflow-y: visible;
+    }
+  }
+}

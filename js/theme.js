@@ -38,6 +38,19 @@ window.Theme = (function() {
     return mode === 'dark' ? 'dark' : 'light';
   }
 
+  function syncNativeSystemBars(effective) {
+    const cap = typeof window !== 'undefined' ? window.Capacitor : null;
+    const isNative = !!(cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform());
+    const bars = isNative && cap.Plugins ? cap.Plugins.SystemBars : null;
+    if (!bars || typeof bars.setStyle !== 'function') return;
+    // DARK = light icons for a dark background. LIGHT = dark icons for a light background.
+    const style = effective === 'dark' ? 'DARK' : 'LIGHT';
+    try {
+      const p = bars.setStyle({ style });
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    } catch (e) {}
+  }
+
   function applyCurrentMode() {
     const effective = resolveEffectiveTheme(currentMode);
     document.documentElement.dataset.theme = effective;
@@ -56,6 +69,8 @@ window.Theme = (function() {
     if (window.lucide && window.lucide.createIcons) {
       window.lucide.createIcons();
     }
+
+    syncNativeSystemBars(effective);
   }
 
   function setMode(mode) {
@@ -80,6 +95,8 @@ window.Theme = (function() {
     if (window.lucide && window.lucide.createIcons) {
       window.lucide.createIcons();
     }
+
+    syncNativeSystemBars(effective);
   }
 
   function toggle() {

@@ -8,4 +8,9 @@ scratch/
 *.aab
 .idea/
 *.iml
+android/keystore.properties
+keystore.properties
+*.jks
+*.keystore
+supabase/.temp/
 

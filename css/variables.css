@@ -1,4 +1,5 @@
 :root {
+  color-scheme: light;
   --font-body: 'Inter', system-ui, -apple-system, sans-serif;
   --font-heading: 'Playfair Display', serif;
   --base-font-size: 16px;
@@ -8,29 +9,46 @@
   --bg-tertiary: #F0EDE8;
   --text-primary: #2D2B28;
   --text-secondary: #6B6966;
-  --text-tertiary: #9B9894;
+  --text-tertiary: #6E6B67;
+  --app-bg-primary: #FAF8F5;
+  --app-bg-secondary: #FFFFFF;
+  --app-bg-tertiary: #F0EDE8;
+  --app-text-primary: #2D2B28;
+  --app-text-secondary: #6B6966;
+  --app-text-tertiary: #6E6B67;
 
-  /* Common Accent & Brand Identity System (Default: Periwinkle) */
-  --accent-primary: #5B7FFF;
-  --accent-hover: #4A6BE0;
-  --accent-active: #3D5DC9;
-  --accent-subtle: rgba(91, 127, 255, 0.12);
-  --accent-subtle-border: rgba(91, 127, 255, 0.25);
-  --accent-glow: rgba(91, 127, 255, 0.25);
+  /* Common Accent & Brand Identity System (Default: Periwinkle, hue ~227) */
+  --accent-primary: #2A59FF;
+  --accent-hover: #1F4AE6;
+  --accent-active: #183DC9;
+  --accent-subtle: rgba(42, 89, 255, 0.06);
+  --accent-subtle-border: rgba(42, 89, 255, 0.22);
+  --accent-glow: rgba(42, 89, 255, 0.25);
   --accent-contrast: #FFFFFF;
+  /* Same hue as primary. Light primary already clears 4.5:1 for white labels. */
+  --accent-solid: #2A59FF;
+  --accent-solid-hover: #1F4AE6;
+  --accent-solid-active: #183DC9;
 
-  /* Semantic Status & Category Accents */
-  --accent-secondary: #FF6B6B;
-  --accent-secondary-subtle: rgba(255, 107, 107, 0.12);
-  --accent-success: #10B981;
-  --accent-success-subtle: rgba(16, 185, 129, 0.12);
-  --accent-warning: #F59E0B;
-  --accent-warning-subtle: rgba(245, 158, 11, 0.12);
-  --accent-danger: #EF4444;
-  --accent-danger-subtle: rgba(239, 68, 68, 0.12);
+  /* Semantic status. Darkened so text and white labels both clear 4.5:1. */
+  --accent-secondary: #C62828;
+  --accent-secondary-subtle: rgba(198, 40, 40, 0.06);
+  --accent-secondary-solid: #C62828;
+  --accent-success: #0F7A4A;
+  --accent-success-subtle: rgba(15, 122, 74, 0.06);
+  --accent-success-solid: #0F7A4A;
+  --accent-warning: #926200;
+  --accent-warning-subtle: rgba(146, 98, 0, 0.06);
+  --accent-warning-solid: #926200;
+  --accent-danger: #C62828;
+  --accent-danger-subtle: rgba(198, 40, 40, 0.06);
+  --accent-danger-solid: #C62828;
 
+  /* Decorative edges stay soft. --border-strong is for inputs and buttons. */
   --border: #E8E5E0;
   --border-hover: #D5D1CB;
+  --border-strong: #8A8278;
+  --border-strong-hover: #7A736A;
   --shadow-sm: 0 1px 3px rgba(0,0,0,0.08);
   --shadow-md: 0 4px 12px rgba(0,0,0,0.1);
   --shadow-lg: 0 8px 30px rgba(0,0,0,0.12);
@@ -44,10 +62,16 @@
   --transition-fast: 0.15s ease;
   --transition: 0.3s cubic-bezier(0.4, 0, 0.2, 1);
   --transition-slow: 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+  --motion-fast: 120ms;
+  --motion-in: 220ms;
+  --motion-out: 180ms;
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  --backdrop-scrim: rgba(0, 0, 0, 0.38);
   
-  --priority-high: #EF4444;
-  --priority-medium: #F59E0B;
-  --priority-low: #10B981;
+  --priority-high: #C62828;
+  --priority-medium: #926200;
+  --priority-low: #0F7A4A;
   --mood-great: #10B981;
   --mood-good: #34D399;
   --mood-okay: #F59E0B;
@@ -62,14 +86,21 @@
 }
 
 [data-theme="dark"] {
+  color-scheme: dark;
   --bg-primary: #0a0a0a;
   --bg-secondary: #141414;
   --bg-tertiary: #1f1f1f;
   --text-primary: #F3F4F6;
   --text-secondary: #9CA3AF;
-  --text-tertiary: #6B7280;
+  --text-tertiary: #7F8694;
+  --app-bg-primary: #0a0a0a;
+  --app-bg-secondary: #141414;
+  --app-bg-tertiary: #1f1f1f;
+  --app-text-primary: #F3F4F6;
+  --app-text-secondary: #9CA3AF;
+  --app-text-tertiary: #7F8694;
 
-  /* Dark Theme Harmonized Accent System (Maintains brand hue with accessible luminosity) */
+  /* Links and icons keep the lighter periwinkle. Fills under white text use --accent-solid. */
   --accent-primary: #6B8AFF;
   --accent-hover: #829DFF;
   --accent-active: #5B7FFF;
@@ -77,21 +108,49 @@
   --accent-subtle-border: rgba(107, 138, 255, 0.28);
   --accent-glow: rgba(107, 138, 255, 0.3);
   --accent-contrast: #FFFFFF;
+  --accent-solid: #3D63F0;
+  --accent-solid-hover: #3456D6;
+  --accent-solid-active: #2F4CC4;
 
+  /* Status text and icons stay light. Solid tokens are the darkened fills. */
   --accent-secondary: #FF7B7B;
   --accent-secondary-subtle: rgba(255, 123, 123, 0.16);
+  --accent-secondary-solid: #C62828;
   --accent-success: #34D399;
   --accent-success-subtle: rgba(52, 211, 153, 0.16);
+  --accent-success-solid: #0F7A4A;
   --accent-warning: #FBBF24;
   --accent-warning-subtle: rgba(251, 191, 36, 0.16);
+  --accent-warning-solid: #926200;
   --accent-danger: #F87171;
   --accent-danger-subtle: rgba(248, 113, 113, 0.16);
+  --accent-danger-solid: #C62828;
 
   --border: #27272A;
   --border-hover: #3F3F46;
+  --border-strong: #6B6B73;
+  --border-strong-hover: #7A7A84;
+  --priority-high: #F87171;
+  --priority-medium: #FBBF24;
+  --priority-low: #34D399;
   --shadow-sm: 0 1px 3px rgba(0,0,0,0.5);
   --shadow-md: 0 4px 12px rgba(0,0,0,0.6);
   --shadow-lg: 0 8px 30px rgba(0,0,0,0.8);
+  --backdrop-scrim: rgba(0, 0, 0, 0.56);
+}
+
+[data-contrast="high"] {
+  --backdrop-scrim: rgba(0, 0, 0, 0.68);
+}
+
+[data-theme="dark"][data-contrast="high"],
+body[data-contrast="high"][data-theme="dark"] {
+  --backdrop-scrim: rgba(0, 0, 0, 0.78);
+}
+
+:lang(ar) {
+  --font-body: 'Noto Naskh Arabic', 'Inter', system-ui, sans-serif;
+  --font-heading: 'Noto Naskh Arabic', serif;
 }
 
 .braindump-card:not(.braindump-list-item) {
@@ -103,4 +162,14 @@
 .braindump-card:not(.braindump-list-item) .tag {
   background: rgba(0,0,0,0.08) !important;
   color: var(--text-primary) !important;
+}
+.braindump-card:not(.braindump-list-item) .card-actions-menu {
+  --text-primary: var(--app-text-primary);
+  --text-secondary: var(--app-text-secondary);
+  --text-tertiary: var(--app-text-tertiary, var(--app-text-secondary));
+  --bg-primary: var(--app-bg-primary);
+  --bg-secondary: var(--app-bg-secondary);
+  --bg-tertiary: var(--app-bg-tertiary);
+  color: var(--text-primary);
+  background: var(--bg-secondary);
 }

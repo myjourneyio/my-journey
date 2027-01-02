@@ -4,6 +4,24 @@
  * ============================================ */
 window.Plugins = (function() {
   const PLUGINS_KEY = 'mj_plugins_config';
+
+  function getLocalDateStr(d = new Date()) {
+    if (typeof window !== 'undefined' && typeof window.getLocalDateStr === 'function') {
+      return window.getLocalDateStr(d);
+    }
+    if (typeof window !== 'undefined' && window.MJStorage && typeof window.MJStorage.getLocalDateStr === 'function') {
+      return window.MJStorage.getLocalDateStr(d);
+    }
+    if (typeof globalThis !== 'undefined' && typeof globalThis.getLocalDateStr === 'function') {
+      return globalThis.getLocalDateStr(d);
+    }
+    const date = (d instanceof Date) ? d : (d ? new Date(d) : new Date());
+    if (isNaN(date.getTime())) return '';
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  }
   
   let config = {
     weatherEnabled: false
@@ -46,6 +64,14 @@ window.Plugins = (function() {
     if (exportBtn) {
       exportBtn.addEventListener('click', exportToObsidian);
     }
+
+    const exportJsonBtn = document.getElementById('plugin-export-json');
+    if (exportJsonBtn) {
+      exportJsonBtn.addEventListener('click', () => {
+        const target = document.getElementById('export-btn');
+        if (target) target.click();
+      });
+    }
   }
 
   function loadConfig() {
@@ -75,21 +101,26 @@ window.Plugins = (function() {
     
     // Braindump Folder
     const braindumpFolder = zip.folder("Brain_Dump");
-    const braindumps = window.Storage.getData('mj_braindump') || [];
+    const braindumps = window.Backup.exportableNotes();
     braindumps.forEach(b => {
       // Create a safe filename
       const title = b.title ? b.title.replace(/[^a-z0-9]/gi, '_').toLowerCase() : 'untitled';
-      const date = new Date(b.createdAt).toISOString().split('T')[0];
-      const filename = `${date}_${title}_${b.id.substring(0,4)}.md`;
+      const date = b.createdAt ? getLocalDateStr(b.createdAt) : getLocalDateStr();
+      const filename = window.Backup.markdownFilename(braindumpFolder, `${date}_${title}_${b.id.substring(0,4)}`);
       
       // Convert HTML back to basic Markdown (very rough conversion for now)
-      let text = b.text
-        .replace(/<p><br><\/p>/g, '\n\n')
-        .replace(/<p>(.*?)<\/p>/g, '$1\n\n')
-        .replace(/<strong>(.*?)<\/strong>/g, '**$1**')
-        .replace(/<em>(.*?)<\/em>/g, '*$1*')
-        .replace(/<br>/g, '\n')
-        .replace(/<[^>]*>?/gm, ''); // strip remaining HTML
+      let text = '';
+      if (b.type === 'checklist' && Array.isArray(b.items)) {
+        text = b.items.map(it => `- [${it.completed ? 'x' : ' '}] ${it.text || ''}`).join('\n');
+      } else {
+        text = (b.text || '')
+          .replace(/<p><br><\/p>/g, '\n\n')
+          .replace(/<p>(.*?)<\/p>/g, '$1\n\n')
+          .replace(/<strong>(.*?)<\/strong>/g, '**$1**')
+          .replace(/<em>(.*?)<\/em>/g, '*$1*')
+          .replace(/<br>/g, '\n')
+          .replace(/<[^>]*>?/gm, ''); // strip remaining HTML
+      }
       
       const content = `---\nid: ${b.id}\ndate: ${date}\ntags: [braindump${b.pinned ? ', pinned' : ''}]\n---\n\n# ${b.title || 'Thought'}\n\n${text}`;
       braindumpFolder.file(filename, content);
@@ -97,11 +128,11 @@ window.Plugins = (function() {
 
     // Journal Folder
     const journalFolder = zip.folder("Journal");
-    const journals = window.Storage.getData('mj_journal') || [];
+    const journals = window.MJStorage.getData('mj_journal') || [];
     journals.forEach(j => {
       const title = j.title ? j.title.replace(/[^a-z0-9]/gi, '_').toLowerCase() : 'entry';
       const date = j.date;
-      const filename = `${date}_${title}.md`;
+      const filename = window.Backup.markdownFilename(journalFolder, `${date}_${title}`);
       
       let tags = j.tags ? j.tags.map(t => t.text).join(', ') : '';
       const content = `---\ndate: ${date}\nmood: ${j.mood}\ntags: [journal, ${tags}]\n---\n\n# ${j.title || 'Journal Entry'}\n\n${j.content}`;

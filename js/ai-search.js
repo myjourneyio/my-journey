@@ -6,17 +6,45 @@ window.AISearch = (function() {
   let extractor = null;
   let isReady = false;
   let isDownloading = false;
-  let embeddingsCache = []; 
+  let isUnavailable = false;
+  let embeddingsCache = [];
+
+  function t(key, fallback) {
+    if (typeof window !== 'undefined' && window.I18n && typeof window.I18n.t === 'function') {
+      const val = window.I18n.t(key);
+      if (val && val !== key) return val;
+    }
+    return fallback || key;
+  }
 
   async function initModel(progressCallback, statusCallback) {
-    if (isReady || isDownloading) return;
+    if (isReady) return true;
+    if (isDownloading) return false;
     isDownloading = true;
 
     try {
-      if (statusCallback) statusCallback('Downloading Local AI model (~25MB)... This only happens once.');
+      if (statusCallback) statusCallback(t('search.ai_model_downloading', 'Downloading Local AI model (~25MB)... This only happens once.'));
       
-      // Dynamically import transformers to not block initial page load
-      const transformers = await import('https://cdn.jsdelivr.net/npm/@xenova/transformers@2.6.0');
+      // Dynamically import transformers from local vendor folder without fetching from a CDN
+      let transformers = null;
+      try {
+        transformers = await import('../vendor/transformers.min.mjs');
+      } catch (e) {
+        try {
+          transformers = await import('./vendor/transformers.min.mjs');
+        } catch (e2) {
+          transformers = null;
+        }
+      }
+
+      if (!transformers || !transformers.pipeline) {
+        console.warn('Local transformers library unavailable; falling back to keyword search.');
+        isDownloading = false;
+        isReady = false;
+        isUnavailable = true;
+        if (statusCallback) statusCallback(t('search.ai_model_unavailable', 'Local AI search unavailable (using keyword search)'));
+        return false;
+      }
       
       transformers.env.allowLocalModels = false;
       transformers.env.useBrowserCache = true;
@@ -25,28 +53,33 @@ window.AISearch = (function() {
         progress_callback: progressCallback
       });
 
-      if (statusCallback) statusCallback('Indexing your personal vault...');
+      if (statusCallback) statusCallback(t('search.ai_model_indexing', 'Indexing your personal vault...'));
       await updateEmbeddings();
       
       isReady = true;
+      isUnavailable = false;
       isDownloading = false;
-      if (statusCallback) statusCallback('AI Search Ready (Local & Private)');
+      if (statusCallback) statusCallback(t('search.ai_model_ready', 'AI Search Ready (Local & Private)'));
+      return true;
       
     } catch (err) {
       console.error('Failed to init local AI:', err);
       isDownloading = false;
-      if (statusCallback) statusCallback('Failed to load AI model.');
+      isUnavailable = true;
+      if (statusCallback) statusCallback(t('search.ai_model_failed', 'Failed to load AI model.'));
+      return false;
     }
   }
 
   async function updateEmbeddings() {
     if (!extractor) return;
-    const allData = window.Storage.getAllItems();
+    const allData = window.MJStorage.getAllItems();
     
     const newCache = [];
     
     allData.braindump.forEach(item => {
-      const text = `${item.title || ''} ${item.text || ''}`.trim();
+      const itemTexts = (Array.isArray(item.items) ? item.items.map(it => it.text || '').join(' ') : '');
+      const text = `${item.title || ''} ${item.text || ''} ${itemTexts}`.trim();
       if(text) newCache.push({ id: item.id, type: 'braindump', text, rawItem: item });
     });
     allData.goals.forEach(item => {
@@ -134,6 +167,7 @@ window.AISearch = (function() {
     findRelated,
     embedText,
     get isReady() { return isReady; }, 
-    get isDownloading() { return isDownloading; } 
+    get isDownloading() { return isDownloading; },
+    get isUnavailable() { return isUnavailable; }
   };
 })();
