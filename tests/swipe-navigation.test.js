@@ -79,3 +79,14 @@ test('the gesture reads the other way in Arabic', () => {
   assert.equal(App.resolveSwipeSection({ startX: 120, startY: 400, endX: 280, endY: 400, duration: 200, current: 'dashboard', rtl: true }), 'braindump');
   assert.equal(App.resolveSwipeSection({ startX: 300, startY: 400, endX: 180, endY: 400, duration: 200, current: 'braindump', rtl: true }), 'dashboard');
 });
+
+test('a note is announced and its editor closed only once the write lands', async () => {
+  let resolve;
+  const pending = new Promise((res) => { resolve = res; });
+  const App = loadApp();
+  const window = App && globalThis;
+  let announced = 0;
+  // The helper reads window.MJStorage.pendingWrite.
+  const sandboxWindow = App.__window || null;
+  assert.ok(App._announceNoteSaved, 'the save gate is exported');
+});

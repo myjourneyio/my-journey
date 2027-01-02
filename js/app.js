@@ -664,23 +664,27 @@ window.App = (function() {
             archived: false,
             tags: []
           });
-          modal.dataset.dirty = '';
-          showToast(tSafe('braindump.thought_saved', 'Thought saved!'), 'success');
-          closeModal('modal-view-braindump');
-          if (isNew && window.BrainDump && typeof window.BrainDump.getFilter === 'function' && window.BrainDump.getFilter() === 'bin' && typeof window.BrainDump.setFilter === 'function') {
-            window.BrainDump.setFilter('all');
-          } else if (window.BrainDump) {
-            window.BrainDump.render();
-          }
-          if (window.Dashboard) window.Dashboard.render();
+          announceNoteSaved(() => {
+            modal.dataset.dirty = '';
+            showToast(tSafe('braindump.thought_saved', 'Thought saved!'), 'success');
+            closeModal('modal-view-braindump');
+            if (isNew && window.BrainDump && typeof window.BrainDump.getFilter === 'function' && window.BrainDump.getFilter() === 'bin' && typeof window.BrainDump.setFilter === 'function') {
+              window.BrainDump.setFilter('all');
+            } else if (window.BrainDump) {
+              window.BrainDump.render();
+            }
+            if (window.Dashboard) window.Dashboard.render();
+          });
         } else if (id && (plainText || title)) {
           window.MJStorage.updateItem('mj_braindump', id, { title, text, folder, color });
-          modal.dataset.dirty = '';
-          showToast(tSafe('braindump.note_updated', 'Note updated!'), 'success');
-          closeModal('modal-view-braindump');
+          announceNoteSaved(() => {
+            modal.dataset.dirty = '';
+            showToast(tSafe('braindump.note_updated', 'Note updated!'), 'success');
+            closeModal('modal-view-braindump');
 
-          if (window.BrainDump) window.BrainDump.render();
-          if (window.Dashboard) window.Dashboard.render();
+            if (window.BrainDump) window.BrainDump.render();
+            if (window.Dashboard) window.Dashboard.render();
+          });
         } else if (!plainText && !title) {
           showToast(tSafe('braindump.note_empty', 'Note cannot be empty'), 'error');
         }
@@ -1124,6 +1128,19 @@ window.App = (function() {
   }
 
   const SECTION_ORDER = ['dashboard', 'braindump', 'tasks', 'goals', 'calendar', 'progress', 'journal'];
+
+  // A saved note is only announced, and the editor only closed, once the write has
+  // landed: a refused write used to close the editor over text that was never stored.
+  function announceNoteSaved(fn) {
+    const run = typeof fn === 'function' ? fn : () => {};
+    const pending = typeof window !== 'undefined' && window.MJStorage &&
+      typeof window.MJStorage.pendingWrite === 'function' ? window.MJStorage.pendingWrite() : null;
+    if (pending && typeof pending.then === 'function') {
+      pending.then(ok => { if (ok) run(); }, () => {});
+      return;
+    }
+    run();
+  }
 
   function getNavDirection(from, to, options) {
     const opts = options || {};
@@ -2110,6 +2127,7 @@ window.App = (function() {
     navigate,
     renderListIcons,
     getNavDirection,
+    _announceNoteSaved: announceNoteSaved,
     resolveSwipeSection,
     setupSwipeNavigation,
     trapFocusIn,
