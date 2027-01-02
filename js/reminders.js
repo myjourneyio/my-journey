@@ -192,6 +192,20 @@ window.Reminders = (function() {
     }
   }
 
+  // Completing something from the reminders panel is only reported once the write has
+  // landed; a refused write used to leave a success message behind a change that did
+  // not happen.
+  function announceWhenSaved(fn) {
+    const run = typeof fn === 'function' ? fn : () => {};
+    const pending = typeof window !== 'undefined' && window.MJStorage &&
+      typeof window.MJStorage.pendingWrite === 'function' ? window.MJStorage.pendingWrite() : null;
+    if (pending && typeof pending.then === 'function') {
+      pending.then(ok => { if (ok) run(); }, () => {});
+      return;
+    }
+    run();
+  }
+
   function getNotifiedRecord() {
     try {
       const raw = localStorage.getItem(NOTIFIED_KEY);
@@ -1127,7 +1141,7 @@ window.Reminders = (function() {
               : 1;
             window.MJStorage.updateItem('mj_habits', habitId, { entries, history, streak });
             if (window.App && window.App.showToast) {
-              window.App.showToast(t('reminders.habit_logged', 'Logged habit: {name}', { name: habit.name }), 'success');
+              announceWhenSaved(() => window.App.showToast(t('reminders.habit_logged', 'Logged habit: {name}', { name: habit.name }), 'success'));
             }
             renderRemindersModal();
             updateRemindersBadge();
@@ -1146,7 +1160,7 @@ window.Reminders = (function() {
           const taskId = taskBtn.dataset.taskId;
           window.MJStorage.updateItem('mj_tasks', taskId, { status: 'done' });
           if (window.App && window.App.showToast) {
-            window.App.showToast(t('reminders.task_completed_toast', 'Task marked as completed'), 'success');
+            announceWhenSaved(() => window.App.showToast(t('reminders.task_completed_toast', 'Task marked as completed'), 'success'));
           }
           renderRemindersModal();
           updateRemindersBadge();
@@ -1221,6 +1235,7 @@ window.Reminders = (function() {
     sendTestNotification,
     buildNativeSchedule,
     buildWeeklyDigest,
+    _announceWhenSaved: announceWhenSaved,
     checkWeeklyDigest,
     syncNativeSchedule,
     testMobilePushReadiness,

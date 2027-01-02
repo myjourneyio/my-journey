@@ -1227,3 +1227,28 @@ test('the weekly digest respects the toggle and stays off on other days', async 
   await new Promise((resolve) => setTimeout(resolve, 10));
   assert.equal(env.toasts.length, 0, 'Tuesday is not the digest day');
 });
+
+test('completing from the reminders panel is announced only once the write lands', async () => {
+  let resolve;
+  const pending = new Promise((res) => { resolve = res; });
+  const env = setupTestEnv({});
+  env.sandbox.window.MJStorage.pendingWrite = () => pending;
+  let announced = 0;
+
+  env.Reminders._announceWhenSaved(() => { announced += 1; });
+  assert.equal(announced, 0, 'nothing is said while the write is in flight');
+
+  resolve(true);
+  await pending;
+  await Promise.resolve();
+  assert.equal(announced, 1, 'the message lands with the write');
+});
+
+test('a refused write from the reminders panel says nothing', async () => {
+  const env = setupTestEnv({});
+  env.sandbox.window.MJStorage.pendingWrite = () => Promise.resolve(false);
+  let announced = 0;
+  env.Reminders._announceWhenSaved(() => { announced += 1; });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(announced, 0);
+});
