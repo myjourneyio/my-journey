@@ -16,7 +16,7 @@ const SOURCE = fs.readFileSync(path.join(__dirname, '..', 'js', 'settings', 'bac
 function load({ workerReply, withWorker = true }) {
   const toasts = [];
   const messages = [];
-  const cacheKeys = ['my-journey-v610'];
+  const cacheKeys = ['my-journey-v613'];
   const deleted = [];
 
   const controller = {
@@ -84,7 +84,7 @@ test('the purge asks the worker to re-cache the shell and waits for its answer',
   const { Backup, toasts, messages, deleted } = load({ workerReply: true });
   await Backup.clearAppCache();
 
-  assert.ok(deleted.includes('my-journey-v610'), 'the purge still clears the caches');
+  assert.ok(deleted.includes('my-journey-v613'), 'the purge still clears the caches');
   assert.deepEqual(messages.map((m) => m.type), ['recache-shell'],
     'the worker must be asked to put the shell back');
   const last = toasts[toasts.length - 1];

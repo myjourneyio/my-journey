@@ -3256,11 +3256,11 @@ test('Batch A+B+C+D i18n parity, sw.js CACHE_NAME v89, pre-caching, and zero emo
     assert.ok(/[\u0600-\u06FF]/.test(arJson[key]), `AR translation for ${key} must contain Arabic script`);
   }
 
-  // sw.js CACHE_NAME is bumped to my-journey-v612 and all scripts in index.html are precached
+  // sw.js CACHE_NAME is bumped to my-journey-v613 and all scripts in index.html are precached
   const swSrc = readRel('sw.js');
   const cacheMatch = swSrc.match(/const\s+CACHE_NAME\s*=\s*['"]([^'"]+)['"]/);
   assert.ok(cacheMatch, 'sw.js must define CACHE_NAME');
-  assert.equal(cacheMatch[1], 'my-journey-v612', 'sw.js CACHE_NAME must be my-journey-v612');
+  assert.equal(cacheMatch[1], 'my-journey-v613', 'sw.js CACHE_NAME must be my-journey-v613');
 
   const scriptTags = [...INDEX_HTML.matchAll(/<script\s+src="([^"]+)"><\/script>/g)].map((m) => m[1]);
   assert.ok(scriptTags.length > 0);
